@@ -1831,3 +1831,10 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   }
   .portfolio-list li > .btn { justify-self: start; }
 }
+
+#settings-view .guide {
+  display: grid;
+  gap: var(--space-2);
+}
+
+#mcp-autostart { accent-color: var(--clay); }

@@ -10,10 +10,7 @@ import (
 )
 
 func NewServer(svc *domain.Service) *sdk.Server {
-	server := sdk.NewServer(&sdk.Implementation{
-		Name:    "mio-money",
-		Version: "0.1.0",
-	}, nil)
+	server := NewReadOnlyServer(svc)
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_snapshot",
@@ -83,6 +80,67 @@ func NewServer(svc *domain.Service) *sdk.Server {
 	})
 
 	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_loan_terms",
+		Description: "Set or reset the repayment terms of a liability account. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanTermsInput) (*sdk.CallToolResult, domain.LoanTerms, error) {
+		terms, err := svc.SetLoanTerms(ctx, domain.SetLoanTermsInput{
+			AccountID:            in.AccountID,
+			AnchorDate:           in.AnchorDate,
+			AnchorPrincipalCents: in.AnchorPrincipalCents,
+			AnnualRate:           in.AnnualRate,
+			Method:               domain.LoanMethod(in.Method),
+			PaymentDay:           in.PaymentDay,
+			RemainingPeriods:     in.RemainingPeriods,
+		})
+		if err != nil {
+			return nil, domain.LoanTerms{}, err
+		}
+		return nil, *terms, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_loan_history",
+		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date (period 1 interest uses actual days / 360), first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanHistoryInput) (*sdk.CallToolResult, domain.LoanHistory, error) {
+		changes := make([]domain.LoanRateChange, len(in.RateChanges))
+		for i, c := range in.RateChanges {
+			changes[i] = domain.LoanRateChange{
+				Date:          c.Date,
+				AnnualRate:    c.AnnualRate,
+				PrincipalRule: domain.PrincipalRule(c.PrincipalRule),
+			}
+		}
+		prepayments := make([]domain.LoanPrepayment, len(in.Prepayments))
+		for i, p := range in.Prepayments {
+			prepayments[i] = domain.LoanPrepayment{Date: p.Date, AmountCents: p.AmountCents, Mode: domain.PrepaymentMode(p.Mode)}
+		}
+		history, err := svc.SetLoanHistory(ctx, domain.SetLoanHistoryInput{
+			AccountID:              in.AccountID,
+			OriginalPrincipalCents: in.OriginalPrincipalCents,
+			DisbursementDate:       in.DisbursementDate,
+			FirstPaymentDate:       in.FirstPaymentDate,
+			TotalPeriods:           in.TotalPeriods,
+			Method:                 domain.LoanMethod(in.Method),
+			InitialAnnualRate:      in.InitialAnnualRate,
+			RateChanges:            changes,
+			Prepayments:            prepayments,
+		})
+		if err != nil {
+			return nil, domain.LoanHistory{}, err
+		}
+		return nil, *history, nil
+	})
+
+	return server
+}
+
+func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
+	server := sdk.NewServer(&sdk.Implementation{
+		Name:    "mio-money",
+		Version: "0.1.0",
+	}, nil)
+
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        "list_accounts",
 		Description: "List all accounts with the date of each account's latest confirmed snapshot.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyInput) (*sdk.CallToolResult, ListAccountsOutput, error) {
@@ -138,25 +196,6 @@ func NewServer(svc *domain.Service) *sdk.Server {
 	})
 
 	sdk.AddTool(server, &sdk.Tool{
-		Name:        "set_loan_terms",
-		Description: "Set or reset the repayment terms of a liability account. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanTermsInput) (*sdk.CallToolResult, domain.LoanTerms, error) {
-		terms, err := svc.SetLoanTerms(ctx, domain.SetLoanTermsInput{
-			AccountID:            in.AccountID,
-			AnchorDate:           in.AnchorDate,
-			AnchorPrincipalCents: in.AnchorPrincipalCents,
-			AnnualRate:           in.AnnualRate,
-			Method:               domain.LoanMethod(in.Method),
-			PaymentDay:           in.PaymentDay,
-			RemainingPeriods:     in.RemainingPeriods,
-		})
-		if err != nil {
-			return nil, domain.LoanTerms{}, err
-		}
-		return nil, *terms, nil
-	})
-
-	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_loan",
 		Description: "Repayment terms plus the computed state as of today: remaining balance, remaining periods, next payment (date, payment, principal, interest) and remaining total interest. Pass schedule:true for every future period.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in GetLoanInput) (*sdk.CallToolResult, domain.LoanView, error) {
@@ -165,39 +204,6 @@ func NewServer(svc *domain.Service) *sdk.Server {
 			return nil, domain.LoanView{}, err
 		}
 		return nil, *view, nil
-	})
-
-	sdk.AddTool(server, &sdk.Tool{
-		Name:        "set_loan_history",
-		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date (period 1 interest uses actual days / 360), first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanHistoryInput) (*sdk.CallToolResult, domain.LoanHistory, error) {
-		changes := make([]domain.LoanRateChange, len(in.RateChanges))
-		for i, c := range in.RateChanges {
-			changes[i] = domain.LoanRateChange{
-				Date:          c.Date,
-				AnnualRate:    c.AnnualRate,
-				PrincipalRule: domain.PrincipalRule(c.PrincipalRule),
-			}
-		}
-		prepayments := make([]domain.LoanPrepayment, len(in.Prepayments))
-		for i, p := range in.Prepayments {
-			prepayments[i] = domain.LoanPrepayment{Date: p.Date, AmountCents: p.AmountCents, Mode: domain.PrepaymentMode(p.Mode)}
-		}
-		history, err := svc.SetLoanHistory(ctx, domain.SetLoanHistoryInput{
-			AccountID:              in.AccountID,
-			OriginalPrincipalCents: in.OriginalPrincipalCents,
-			DisbursementDate:       in.DisbursementDate,
-			FirstPaymentDate:       in.FirstPaymentDate,
-			TotalPeriods:           in.TotalPeriods,
-			Method:                 domain.LoanMethod(in.Method),
-			InitialAnnualRate:      in.InitialAnnualRate,
-			RateChanges:            changes,
-			Prepayments:            prepayments,
-		})
-		if err != nil {
-			return nil, domain.LoanHistory{}, err
-		}
-		return nil, *history, nil
 	})
 
 	sdk.AddTool(server, &sdk.Tool{

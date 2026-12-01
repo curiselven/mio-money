@@ -93,6 +93,7 @@ go run ./examples/stdio-demo
 | `--db` | 系统配置目录下的 `MioMoney/mio.db` | SQLite 文件路径 |
 | `--max-change` | `20` | 账户总额变化超过该百分比时拦截确认 |
 | `--http` | `false` | 用 Streamable HTTP 代替 stdio |
+| `--read-only` | `false` | 与 `--http` 一起使用，只开放查询和只读对账工具 |
 | `--addr` | `127.0.0.1:7420` | HTTP 监听地址 |
 | `--allow` | `127.0.0.1/32,::1/128` | 允许连接的 CIDR，逗号分隔 |
 | `--session-idle` | `30m` | HTTP MCP 空闲会话过期时间，必须大于 0 |
@@ -123,7 +124,17 @@ go run ./examples/stdio-demo
 }
 ```
 
-### HTTP
+### 桌面版 HTTP 自启
+
+桌面版默认在后台启动可写 MCP，监听 `127.0.0.1:7420`。它与 `mio --http` 提供相同的完整工具集。快照先通过 `submit_snapshot` 进入待确认，再由 `confirm_snapshot` 确认。命中桌面的 `--max-change` 阈值或其他异常规则时，交给用户在桌面审核。贷款在桌面启动时同步一次。
+
+服务从数据库同目录的 `mcp-http-token` 读取已有凭据（macOS 默认为 `~/Library/Application Support/MioMoney/mcp-http-token`），文件缺失时使用环境变量 `MIO_HTTP_TOKEN`。凭据至少需要 24 个可见 ASCII 字符，每个 MCP 请求都要通过 Bearer 鉴权，空闲会话 30 分钟后过期。
+
+同一数据库已有独立 Mio 服务时，桌面会复用它，工具权限由已有实例决定。需要全天提供写入时可独立运行 `mio --http`，只需查询时可运行 `mio --http --read-only`。关闭窗口后服务继续运行，退出桌面只关闭它自己启动的实例。遇到其他程序占用端口或凭据配置问题时，「设置」会显示提示。
+
+「设置 → 启动时自动开启 MCP」下次启动生效。用虚构数据并行验证时，对桌面端指定 `--db <临时数据库> --mcp-addr 127.0.0.1:17420`，对 CLI 指定相同的 `--db` 和对应的 `--addr`。
+
+### CLI HTTP
 
 同一个二进制加 `--http`，可以给其他机器上的 Agent 使用：
 

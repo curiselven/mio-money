@@ -93,6 +93,7 @@ The default database is `~/Library/Application Support/MioMoney/mio.db` on macOS
 | `--db` | `MioMoney/mio.db` under the user config directory | SQLite file path |
 | `--max-change` | `20` | Block confirmation when an account total moves more than this percentage |
 | `--http` | `false` | Serve MCP over Streamable HTTP instead of stdio |
+| `--read-only` | `false` | With `--http`, expose only queries and read-only reconciliation |
 | `--addr` | `127.0.0.1:7420` | HTTP listen address |
 | `--allow` | `127.0.0.1/32,::1/128` | Comma-separated CIDRs allowed to connect |
 | `--session-idle` | `30m` | Idle HTTP MCP session lifetime; must be greater than 0 |
@@ -123,7 +124,17 @@ Point your agent at the built binary. Add `--db` to `args` to use another databa
 }
 ```
 
-### HTTP
+### Desktop HTTP autostart
+
+The desktop app starts a writable MCP service in the background on `127.0.0.1:7420` by default. It provides the same tools as `mio --http`. Snapshots start pending with `submit_snapshot`. Calling `confirm_snapshot` applies the desktop's `--max-change` threshold and other anomaly checks. Flagged snapshots require desktop review. Loans sync once at desktop startup.
+
+The service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS). When the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Each MCP request requires bearer authentication. Idle sessions expire after 30 minutes.
+
+The desktop can reuse a Mio service already serving the same database. Clients retain the tools of that instance. For access while the desktop is closed, run `mio --http` for the full tool set or `mio --http --read-only` for queries. Hiding the window keeps the service running. Quitting the app stops only its own listener. Settings shows credential and port conflicts.
+
+The Settings switch takes effect on the next launch. For isolated testing, use a temporary database and `--mcp-addr 127.0.0.1:17420` on the desktop. Point the CLI at the same database and port with `--db` and `--addr`.
+
+### CLI HTTP
 
 Add `--http` to the same binary to serve agents on other machines:
 

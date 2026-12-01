@@ -5,6 +5,9 @@ import { accountEditValues, accountFormVisibility, accountOwnerNote, accountPort
 import { accountRows, allocationTotals } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
+import { bindMCPSettings } from "./mcp_settings.mjs";
+
+const settingsView = document.getElementById("settings-view");
 const overviewView = document.getElementById("overview-view");
 const pendingView = document.getElementById("pending-view");
 const loanView = document.getElementById("loan-view");
@@ -2626,6 +2629,7 @@ async function showView(view) {
     item.classList.toggle("active", active);
     item.setAttribute("aria-selected", String(active));
   }
+  settingsView.hidden = view !== "settings";
   overviewView.hidden = view !== "overview";
   pendingView.hidden = view !== "pending";
   loanView.hidden = view !== "loan";
@@ -2651,7 +2655,15 @@ refresh.addEventListener("click", () => {
   else if (currentView === "pending") showView("pending");
   else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
   else if (currentView === "accounts") showView("accounts");
+  else if (currentView === "settings") loadMCPSettings();
   else previewLoanForm();
 });
 
+const loadMCPSettings = bindMCPSettings({
+  toggle: document.getElementById("mcp-autostart"),
+  note: document.getElementById("mcp-state"),
+  warning: document.getElementById("mcp-warning"),
+}, call, showStatus);
+
 showView("overview");
+loadMCPSettings();

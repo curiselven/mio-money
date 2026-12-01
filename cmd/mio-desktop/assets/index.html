@@ -17,6 +17,9 @@
       <button class="nav-item" type="button" role="tab" data-view="efund" aria-selected="false">导入 · 基金E账户</button>
       <button class="nav-item" type="button" role="tab" data-view="accounts" aria-selected="false">账户管理</button>
       <button id="nav-loan" class="nav-item" type="button" role="tab" data-view="loan" aria-selected="false" hidden>房贷还款计划</button>
+      <button class="nav-item" type="button" role="tab" data-view="settings" aria-selected="false">
+        设置<span id="mcp-warning" class="efund-tag warn-tag" hidden>MCP 未开启</span>
+      </button>
     </nav>
     <div class="spacer"></div>
     <span class="topbar-note">只统计已确认快照 · CNY</span>
@@ -85,6 +88,16 @@
           </div>
         </section>
       </div>
+    </section>
+
+    <section id="settings-view" class="view" hidden>
+      <header class="page-head"><h1>设置</h1></header>
+      <section class="panel guide">
+        <h2>MCP 服务</h2>
+        <label><input type="checkbox" id="mcp-autostart" aria-describedby="mcp-help" disabled> 启动时自动开启 MCP</label>
+        <p id="mcp-help">下次启动 Mio 时生效。</p>
+        <p id="mcp-state" role="status"></p>
+      </section>
     </section>
 
     <section id="pending-view" class="view" hidden>

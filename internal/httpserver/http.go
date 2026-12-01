@@ -19,6 +19,8 @@ type Config struct {
 	Token        string
 	AllowedCIDRs []string
 	SessionIdle  time.Duration
+	peer         *peerIdentity
+	proofRole    string
 }
 
 func (c Config) Validate() error {
@@ -52,6 +54,10 @@ func NewHandler(server *sdk.Server, cfg Config) (http.Handler, error) {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !remoteAllowed(r.RemoteAddr, allowed) {
 			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		if cfg.peer != nil && r.Method == http.MethodHead && r.URL.Path == probePath {
+			cfg.peer.respond(w, r, cfg.proofRole)
 			return
 		}
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")

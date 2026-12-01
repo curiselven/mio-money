@@ -5,3 +5,5 @@
 *.db-shm
 efund-map.json
 /shots/
+mcp-http-token
+mcp-autostart.disabled

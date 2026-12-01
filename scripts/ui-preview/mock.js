@@ -621,11 +621,17 @@
     ],
   };
 
+  let mcpAutoStart = true;
   globalThis.wails = {
     Call: {
       async ByName(rawName, ...args) {
         const name = rawName.replace(/^main\./, "");
         switch (name) {
+          case "MCPService.Get":
+            return { auto_start: mcpAutoStart, message: "可写 MCP 已启动，退出 Mio 时关闭。", warning: false };
+          case "MCPService.SetAutoStart":
+            mcpAutoStart = args[0];
+            return null;
           case "OverviewService.Get":
             return overview;
           case "AccountService.List":
@@ -686,7 +692,7 @@
 
   async function boot() {
     try {
-      if (page === "accounts" || page === "pending") await openPage(page);
+      if (["accounts", "pending", "settings"].includes(page)) await openPage(page);
       else if (page === "import" || page === "import-done") await loadImport();
       document.documentElement.dataset.previewReady = page;
       window.__uiPreviewReady = true;

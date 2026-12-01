@@ -10,6 +10,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/curiselven/mio-money/internal/domain"
+	"github.com/curiselven/mio-money/internal/httpserver"
 	"github.com/curiselven/mio-money/internal/store"
 )
 
@@ -18,6 +19,7 @@ var assets embed.FS
 
 func main() {
 	dbPath := flag.String("db", store.DefaultPath(), "SQLite database path")
+	mcpAddr := flag.String("mcp-addr", httpserver.DefaultAddr, "127.0.0.1 address and port for desktop HTTP MCP")
 	maxChange := flag.Float64("max-change", 20, "anomaly threshold percentage")
 	flag.Parse()
 
@@ -49,6 +51,7 @@ func main() {
 			application.NewService(loans),
 			application.NewService(efundImport),
 			application.NewService(accounts),
+			application.NewService(newMCPService(*dbPath, *mcpAddr, svc)),
 		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),

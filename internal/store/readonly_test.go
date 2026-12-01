@@ -57,3 +57,27 @@ func writeSchemaDB(t *testing.T, version int, parentColumn bool) string {
 	}
 	return path
 }
+
+func TestLiveReadOnlySeesLaterCommitsAndRejectsWrites(t *testing.T) {
+	path := writeSchemaDB(t, 8, true)
+	reader, err := OpenLiveReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reader.Close()
+	writer, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer writer.Close()
+	if _, err := writer.Exec("INSERT INTO accounts(id,name) VALUES ('fixture','虚构账户')"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := reader.db.QueryRow("SELECT COUNT(*) FROM accounts").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("read after commit: count=%d err=%v", count, err)
+	}
+	if _, err := reader.db.Exec("DELETE FROM accounts"); err == nil {
+		t.Fatal("read-only connection accepted a write")
+	}
+}

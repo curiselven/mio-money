@@ -5,7 +5,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
@@ -31,6 +33,20 @@ func OpenReadOnly(path string) (*Store, error) {
 	} else {
 		dsn += "&_pragma=query_only(1)"
 	}
+	return openReadOnly(dsn)
+}
+
+// OpenLiveReadOnly follows commits from the desktop writer even if it starts later.
+func OpenLiveReadOnly(path string) (*Store, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	dsn := url.URL{Scheme: "file", Path: filepath.ToSlash(abs), RawQuery: "mode=ro&_pragma=query_only(1)"}
+	return openReadOnly(dsn.String())
+}
+
+func openReadOnly(dsn string) (*Store, error) {
 	db, err := sql.Open("sqlite", dsn+"&_pragma=busy_timeout(5000)")
 	if err != nil {
 		return nil, fmt.Errorf("只读打开数据库失败（请确认文件完整且未被其他进程锁定）：%w", err)
