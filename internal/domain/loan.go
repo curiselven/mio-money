@@ -250,12 +250,13 @@ func calculationAt(periods []LoanPeriod, asOf string, principal int64, prepaymen
 			continue
 		}
 		paid++
-		out.BalanceCents = p.BalanceCents
+		out.BalanceCents -= p.PrincipalCents
 		out.PaidPrincipalCents += p.PrincipalCents
 		out.PaidInterestCents += p.InterestCents
 	}
 	for _, prepayment := range prepayments {
 		if prepayment.Date <= asOf {
+			out.BalanceCents = max(0, out.BalanceCents-prepayment.AmountCents)
 			out.PrepaidCents += prepayment.AmountCents
 		}
 	}

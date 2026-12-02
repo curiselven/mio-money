@@ -229,6 +229,37 @@ func TestHistoryAt(t *testing.T) {
 	}
 }
 
+// 防止期中提前还款后余额仍停在上次扣款日，或在下次扣款时重复扣减。
+func TestHistoryAtBalanceAfterMidPeriodPrepayment(t *testing.T) {
+	h := domain.LoanHistory{
+		AccountID:              "acc_demo_prepay",
+		OriginalPrincipalCents: 120_000,
+		FirstPaymentDate:       "2032-04-10",
+		TotalPeriods:           4,
+		Method:                 domain.LoanEqualPrincipal,
+		InitialAnnualRate:      "3.00",
+		Prepayments: []domain.LoanPrepayment{
+			{Date: "2032-04-17", AmountCents: 15_000, Mode: domain.PrepayReducePayment},
+		},
+	}
+	for _, tc := range []struct {
+		date string
+		want int64
+	}{
+		{"2032-04-16", 90_000},
+		{"2032-04-17", 75_000},
+		{"2032-05-10", 50_000},
+	} {
+		view, err := domain.LoanHistoryAt(h, tc.date)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.BalanceCents != tc.want {
+			t.Errorf("balance on %s = %d, want %d", tc.date, view.BalanceCents, tc.want)
+		}
+	}
+}
+
 func TestHistoryPaymentDayClampsToMonthEnd(t *testing.T) {
 	h := testHistory()
 	h.FirstPaymentDate = "2026-01-31"
