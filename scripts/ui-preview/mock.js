@@ -14,7 +14,9 @@
     throw new Error("预览等待超时");
   }
 
+  const prefs={confirm_large_changes:true};
   const overview = {
+    include_real_estate: true,
     as_of: "2026-10-18",
     net_cents: w(1260000),
     assets_cents: w(2546800),
@@ -627,6 +629,9 @@
       async ByName(rawName, ...args) {
         const name = rawName.replace(/^main\./, "");
         switch (name) {
+          case "PreferencesService.Get": return prefs;
+          case "PreferencesService.SetConfirmLargeChanges": prefs.confirm_large_changes=args[0]; return;
+          case "PreferencesService.SetIncludeRealEstate": overview.include_real_estate=args[0]; return;
           case "MCPService.Get":
             return { auto_start: mcpAutoStart, message: "可写 MCP 已启动，退出 Mio 时关闭。", warning: false };
           case "MCPService.SetAutoStart":

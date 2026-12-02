@@ -47,11 +47,11 @@
 
 - **Local-first**: everything lives in one SQLite file. Money is always integer cents; quantities are decimal strings, so floating-point error never enters the ledger.
 - **Agent-native**: MCP over stdio or Streamable HTTP. HTTP requires a bearer token and a source CIDR allowlist, listens on loopback by default, and expires idle sessions after 30 minutes.
-- **Writes with brakes**: an agent first calls `submit_snapshot` for a diff preview, then `confirm_snapshot` to make it live. Large total changes, disappearing positions, negative values and currency mismatches are blocked and wait for a human in the desktop "pending" view.
-- **Loan replay**: model a loan from an anchor date or replay it from period 1. It supports 30-day split interest and three principal rules for rate-change periods. Enter prepayments in the desktop full-history form to see interest saved and the change in the number of payments. `--loan-sync` writes liability snapshots for elapsed payment dates.
+- **Snapshot confirmation.** Submissions take effect immediately by default. Enable large-change confirmation in Settings for the existing two-step MCP flow and desktop review of flagged changes.
+- **Loan replay**: model a loan from an anchor date or replay it from period 1. Interest-only loans pay monthly interest and repay principal at maturity. They support rate changes. Other methods also support prepayments. The schedule supports 30-day split interest and three principal rules for rate-change periods. For amortizing loans, enter prepayments in the desktop full-history form to see interest saved and the change in the number of payments. `--loan-sync` writes liability snapshots for elapsed payment dates.
 - **Bank reconciliation**: copy a few monthly payment, principal and interest figures from the bank app; `reconcile_loan_history` infers the rate-change date and principal rule. Reconciliation is read-only; write only after you confirm.
 - **Fund E-account import**: read xlsx or encrypted zip files in the desktop app, map trade accounts to accounts/portfolios, review diffs, and write through the existing snapshot confirmation flow. Targets can be imported one by one; confirmed imports can be undone by snapshot. See [`docs/efund-import.md`](docs/efund-import.md).
-- **One clear overview**: net worth, assets and liabilities, history chart, asset allocation, and per-loan remaining periods, next payment and paid totals in the desktop app.
+- **One clear overview**: net worth, assets and liabilities, history chart, asset allocation, and per-loan remaining periods, next payment and paid totals in the desktop app. Mark properties, mortgages and credit cards in the account editor. The overview remembers whether to include real estate. Credit cards only show a plan action if they already have a plan.
 
 ## Quick start
 
@@ -128,7 +128,7 @@ Point your agent at the built binary. Add `--db` to `args` to use another databa
 
 ### Desktop HTTP autostart
 
-The desktop app starts a writable MCP service in the background on `127.0.0.1:7420` by default. It provides the same tools as `mio --http`. Snapshots start pending with `submit_snapshot`. Calling `confirm_snapshot` applies the desktop's `--max-change` threshold and other anomaly checks. Flagged snapshots require desktop review. Loans sync once at desktop startup.
+The desktop app starts a writable MCP service in the background on `127.0.0.1:7420` by default. It provides the same tools as `mio --http`. The desktop and MCP share the database’s snapshot confirmation setting. Loans sync once at startup and balances reflect scheduled repayments when queried.
 
 The service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS). When the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Each MCP request requires bearer authentication. Idle sessions expire after 30 minutes.
 
@@ -176,7 +176,7 @@ See [`docs/mcp-v1.md`](docs/mcp-v1.md) for every tool, field and anomaly rule, a
 
 Mio does three things: **store data, validate it, and calculate**. Screenshots, broker reads and bank-app reads belong to your own agent. Mio does not store a transaction ledger; it stores snapshots of "what this account held / owed on this date", and compares snapshots to derive changes.
 
-Money is `int64` cents, the database is a single SQLite file, and migrations are explicit SQL. Writes start as `pending` and become `confirmed` only after confirmation; anomaly rules can block confirmation until a human handles it in the desktop app. Loans use the same snapshot model: the repayment schedule generates balances, while snapshots stay undoable and auditable.
+Money is `int64` cents, the database is a single SQLite file, and migrations are explicit SQL. Confirmed snapshots remain auditable and undoable. A manual observation overrides the scheduled loan balance through the next payment, prepayment or new anchor.
 
 ## Roadmap
 

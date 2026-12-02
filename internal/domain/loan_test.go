@@ -164,6 +164,7 @@ func TestPaymentDayOnAnchorMovesToNextMonth(t *testing.T) {
 	}
 }
 
+// 防止锚点计划接受无效的扣款日或还款方式。
 func TestLoanTermValidation(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -174,10 +175,10 @@ func TestLoanTermValidation(t *testing.T) {
 		{"rate negative", func(t *domain.LoanTerms) { t.AnnualRate = "-1" }},
 		{"periods zero", func(t *domain.LoanTerms) { t.RemainingPeriods = 0 }},
 		{"payment day zero", func(t *domain.LoanTerms) { t.PaymentDay = 0 }},
-		{"payment day 29", func(t *domain.LoanTerms) { t.PaymentDay = 29 }},
+		{"payment day 32", func(t *domain.LoanTerms) { t.PaymentDay = 32 }},
 		{"principal zero", func(t *domain.LoanTerms) { t.AnchorPrincipalCents = 0 }},
 		{"bad date", func(t *domain.LoanTerms) { t.AnchorDate = "2026-13-01" }},
-		{"bad method", func(t *domain.LoanTerms) { t.Method = "interest_only" }},
+		{"bad method", func(t *domain.LoanTerms) { t.Method = "unknown" }},
 	}
 	for _, tc := range cases {
 		terms := testLoanTerms()
@@ -346,5 +347,50 @@ func TestSyncLoansSkipsArchivedAccount(t *testing.T) {
 	snapshots, err := st.ListConfirmed(ctx, account.ID, "", "")
 	if err != nil || len(snapshots) != 1 {
 		t.Fatalf("snapshots = %d, err = %v", len(snapshots), err)
+	}
+}
+
+// 防止未同步或重设计划时余额滞后，同时保留同日手工覆盖至下一扣款日。
+func TestBalancesAfterPlanEditAndManualOverride(t *testing.T) {
+	ctx := t.Context()
+	svc, st := newTestServiceAndStore(t)
+	acct, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构贷款", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := domain.SetLoanTermsInput{AccountID: acct.ID, AnchorDate: "2024-01-01", PaymentDay: 20, RemainingPeriods: 3, AnchorPrincipalCents: 30000, AnnualRate: "0", Method: domain.LoanEqualPrincipal}
+	if _, err = svc.SetLoanTerms(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.SyncLoans(ctx, "2024-02-20", acct.ID); err != nil {
+		t.Fatal(err)
+	}
+	input.PaymentDay = 15
+	input.AnchorPrincipalCents = 60000
+	if _, err = svc.SetLoanTerms(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	before, err := svc.NetWorth(ctx, "2024-02-21")
+	if err != nil || before.LiabilitiesCents != 20000 {
+		t.Fatalf("旧同步快照遮住新计划 %+v, %v", before, err)
+	}
+	if err = st.SetConfirmLargeChanges(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	cash := int64(-25000)
+	if _, err = svc.Submit(ctx, domain.SubmitInput{AccountID: acct.ID, AsOf: "2024-02-15", Source: domain.SourceManual, CashCents: &cash}); err != nil {
+		t.Fatal(err)
+	}
+	before, err = svc.NetWorth(ctx, "2024-03-14")
+	if err != nil || before.LiabilitiesCents != 25000 {
+		t.Fatalf("手工余额被旧计划遮住 %+v, %v", before, err)
+	}
+	after, err := svc.Holdings(ctx, acct.ID)
+	if err != nil || len(after) != 1 || after[0].TotalCents != 0 || after[0].AsOf != "2024-03-15" {
+		t.Fatalf("贷款余额未自动结清 %+v, %v", after, err)
+	}
+	history, err := svc.History(ctx, acct.ID, "2024-02-01", "2024-03-15")
+	if err != nil || len(history.Points) != 2 || history.Points[0].ValueCents != cash || history.Points[1].ValueCents != 0 {
+		t.Fatalf("历史余额 %+v, %v", history, err)
 	}
 }

@@ -97,7 +97,7 @@ func validateLoanHistory(h *LoanHistory) error {
 		return errors.New("total_periods must be <= 1200")
 	}
 	if !h.Method.Valid() {
-		return fmt.Errorf("method %q must be equal_installment or equal_principal", h.Method)
+		return fmt.Errorf("method %q must be equal_installment, equal_principal or interest_only", h.Method)
 	}
 	if _, err := loanMonthlyRate(h.InitialAnnualRate); err != nil {
 		return fmt.Errorf("initial_annual_rate: %w", err)
@@ -121,6 +121,9 @@ func validateLoanHistory(h *LoanHistory) error {
 	lastDate, err := historyPaymentDate(h.FirstPaymentDate, h.TotalPeriods)
 	if err != nil {
 		return err
+	}
+	if h.Method == LoanInterestOnly && len(h.Prepayments) > 0 {
+		return errors.New("先息后本暂不支持提前还款，请移除提前还款记录或改用锚点模式录入剩余本金")
 	}
 	for i, prepay := range h.Prepayments {
 		if err := validDate(prepay.Date); err != nil {
@@ -146,12 +149,7 @@ func historyPaymentDate(first string, n int) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("first_payment_date: %w", err)
 	}
-	month := time.Date(start.Year(), start.Month()+time.Month(n-1), 1, 0, 0, 0, 0, time.UTC)
-	day := start.Day()
-	if last := month.AddDate(0, 1, -1).Day(); day > last {
-		day = last
-	}
-	return time.Date(month.Year(), month.Month(), day, 0, 0, 0, 0, time.UTC).Format("2006-01-02"), nil
+	return monthlyDate(start.Year(), start.Month()+time.Month(n-1), start.Day()).Format("2006-01-02"), nil
 }
 
 func historyPaymentDates(first string, n int) ([]string, error) {
@@ -217,11 +215,18 @@ func historyFirstPeriodInterest(principal int64, monthly *big.Rat, days int) int
 // split in time order. The result is rounded to cents once, after summing exact
 // rationals.
 func historyPeriodInterest(balance int64, prevDate, curDate, initial string, changes []LoanRateChange, fallback *big.Rat) (int64, bool) {
+	if len(changes) == 0 {
+		return interestCents(balance, fallback), false
+	}
 	cur, err := time.Parse("2006-01-02", curDate)
 	if err != nil {
 		return interestCents(balance, fallback), false
 	}
 	start := cur.AddDate(0, 0, -30).Format("2006-01-02")
+	return splitPeriodInterest(balance, start, prevDate, curDate, initial, changes, fallback)
+}
+
+func splitPeriodInterest(balance int64, start, prevDate, curDate, initial string, changes []LoanRateChange, fallback *big.Rat) (int64, bool) {
 	points := []string{start}
 	for _, change := range changes {
 		if change.Date > start && (prevDate == "" || change.Date > prevDate) && change.Date < curDate {
@@ -229,7 +234,7 @@ func historyPeriodInterest(balance int64, prevDate, curDate, initial string, cha
 		}
 	}
 	if len(points) == 1 {
-		return interestCents(balance, fallback), false
+		return historyFirstPeriodInterest(balance, fallback, daysBetween(start, curDate)), false
 	}
 	points = append(points, curDate)
 	total := new(big.Rat)
@@ -240,7 +245,7 @@ func historyPeriodInterest(balance int64, prevDate, curDate, initial string, cha
 		}
 		monthly, err := loanMonthlyRate(historyRateAt(changes, initial, points[i+1]))
 		if err != nil {
-			return interestCents(balance, fallback), false
+			return historyFirstPeriodInterest(balance, fallback, daysBetween(start, curDate)), false
 		}
 		part := new(big.Rat).SetInt64(balance)
 		part.Mul(part, monthly)
@@ -302,7 +307,7 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 	base := int64(0)
 	if h.Method == LoanEqualInstallment {
 		payment = installmentPayment(balance, monthly, total)
-	} else {
+	} else if h.Method == LoanEqualPrincipal {
 		base = balance / int64(total)
 	}
 
@@ -326,7 +331,7 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 			if h.Method == LoanEqualInstallment {
 				payment = installmentPayment(balance, monthly, remaining)
 				transitionRule = latestPrincipalRule(changes, date)
-			} else {
+			} else if h.Method == LoanEqualPrincipal {
 				base = balance / int64(remaining)
 			}
 		}
@@ -357,7 +362,7 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 				if h.Method == LoanEqualInstallment {
 					n = periodsToPayoff(balance, payment, monthly)
 				} else {
-					n = int((balance + base - 1) / base)
+					n = int(1 + (balance-1)/max(base, 1))
 				}
 				if n > 0 && afterPeriod+n < total {
 					total = afterPeriod + n
@@ -384,6 +389,8 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 		}
 		var principal int64
 		switch {
+		case h.Method == LoanInterestOnly:
+			principal = 0
 		case h.Method == LoanEqualPrincipal:
 			principal = base
 			if principal < 1 {
@@ -413,7 +420,11 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 			principal = balance
 		}
 		if k == 1 && h.DisbursementDate != "" {
-			interest = historyFirstPeriodInterest(balance, monthly, daysBetween(h.DisbursementDate, date))
+			if h.Method == LoanInterestOnly {
+				interest, rateSplit = splitPeriodInterest(balance, h.DisbursementDate, "", date, h.InitialAnnualRate, changes, monthly)
+			} else {
+				interest = historyFirstPeriodInterest(balance, monthly, daysBetween(h.DisbursementDate, date))
+			}
 		}
 		balance -= principal
 		periods = append(periods, LoanPeriod{

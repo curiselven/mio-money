@@ -175,7 +175,11 @@ func ReconcileLoanHistory(h LoanHistory, samples []BankPeriodSample) ReconcileRe
 				if date <= prev || date > sample.Date {
 					continue
 				}
-				for _, rule := range []PrincipalRule{PrincipalNewSchedule, PrincipalFixedPayment, PrincipalOldSchedule} {
+				rules := []PrincipalRule{PrincipalNewSchedule, PrincipalFixedPayment, PrincipalOldSchedule}
+				if work.Method == LoanInterestOnly {
+					rules = []PrincipalRule{change.PrincipalRule.orDefault()}
+				}
+				for _, rule := range rules {
 					trial := cloneLoanHistory(work)
 					trial.RateChanges[changeIndex] = LoanRateChange{Date: date, AnnualRate: rate, PrincipalRule: rule}
 					trialPeriods, err := LoanHistorySchedule(trial)

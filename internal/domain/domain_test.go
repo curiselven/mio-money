@@ -25,6 +25,9 @@ func newTestServiceAndStore(t *testing.T) (*domain.Service, *store.Store) {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	return domain.NewService(st, 0.2), st
 }
 

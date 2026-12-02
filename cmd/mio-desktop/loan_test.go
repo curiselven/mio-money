@@ -34,6 +34,7 @@ func loanForm(accountID string) LoanFormInput {
 	}
 }
 
+// 防止锚点预览写库或接受无效的扣款日期。
 func TestLoanPreviewDoesNotWrite(t *testing.T) {
 	ctx := context.Background()
 	loans, svc, st := newLoanTest(t)
@@ -62,9 +63,9 @@ func TestLoanPreviewDoesNotWrite(t *testing.T) {
 	}
 
 	invalid := loanForm(account.ID)
-	invalid.PaymentDay = 29
+	invalid.PaymentDay = 32
 	if _, err := loans.Preview(invalid); err == nil {
-		t.Fatal("payment day 29 must fail")
+		t.Fatal("payment day 32 must fail")
 	}
 }
 

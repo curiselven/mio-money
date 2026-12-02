@@ -21,7 +21,18 @@ func (t AccountType) Valid() bool {
 	return false
 }
 
+const (
+	ClassificationRealEstate = "real_estate"
+	ClassificationCreditCard = "credit_card"
+)
+
+type Preferences struct {
+	IncludeRealEstate   bool `json:"include_real_estate"`
+	ConfirmLargeChanges bool `json:"confirm_large_changes"`
+}
+
 type Account struct {
+	Classification  string      `json:"classification,omitempty"`
 	InheritsPurpose bool        `json:"inherits_purpose,omitempty"`
 	ID              string      `json:"id"`
 	Name            string      `json:"name"`

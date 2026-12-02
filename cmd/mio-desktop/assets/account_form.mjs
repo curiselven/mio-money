@@ -1,4 +1,4 @@
-const manageableTypes = new Set(["fund", "mixed", "cash", "stock", "other"]);
+const manageableTypes = new Set(["fund", "mixed", "cash", "stock", "other", "liability"]);
 
 export function accountFormVisibility(open) {
   return {
@@ -16,6 +16,7 @@ export function accountEditValues(item) {
   return {
     name: item.name || "",
     type: item.type,
+    classification: item.classification || "",
     currency: item.currency || "CNY",
     owner: item.owner || "",
     isPortfolio: Boolean(item.parent_id),

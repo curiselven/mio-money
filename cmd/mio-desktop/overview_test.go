@@ -17,6 +17,9 @@ func newOverviewWithStore(t *testing.T) (*OverviewService, *domain.Service, *sto
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	svc := domain.NewService(st, 0.2)
 	return NewOverviewService(svc), svc, st
 }
@@ -37,8 +40,10 @@ func submitConfirmed(t *testing.T, svc *domain.Service, accountID, asOf string, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Confirm(context.Background(), result.SnapshotID); err != nil {
-		t.Fatal(err)
+	if result.Status == domain.StatusPending {
+		if _, err := svc.Confirm(context.Background(), result.SnapshotID); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -53,8 +58,10 @@ func submitCashConfirmed(t *testing.T, svc *domain.Service, accountID, asOf stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Confirm(context.Background(), result.SnapshotID); err != nil {
-		t.Fatal(err)
+	if result.Status == domain.StatusPending {
+		if _, err := svc.Confirm(context.Background(), result.SnapshotID); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -249,6 +256,7 @@ func TestOverviewSkipsArchivedAccounts(t *testing.T) {
 	}
 }
 
+// 防止首页负债与计划本金不同步。
 func TestOverviewShowsLoanBriefing(t *testing.T) {
 	ctx := context.Background()
 	overview, svc := newOverview(t)
@@ -278,7 +286,7 @@ func TestOverviewShowsLoanBriefing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loan.RemainingPeriods != expected.RemainingPeriods ||
+	if got.Accounts[0].ValueCents != -expected.BalanceCents || got.LiabilitiesCents != expected.BalanceCents || loan.RemainingPeriods != expected.RemainingPeriods ||
 		loan.RemainingInterestCents != expected.RemainingInterestCents ||
 		loan.BalanceCents != expected.BalanceCents {
 		t.Fatalf("loan = %+v, expected = %+v", loan, expected)

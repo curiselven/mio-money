@@ -14,10 +14,11 @@ type LoanMethod string
 const (
 	LoanEqualInstallment LoanMethod = "equal_installment"
 	LoanEqualPrincipal   LoanMethod = "equal_principal"
+	LoanInterestOnly     LoanMethod = "interest_only"
 )
 
 func (m LoanMethod) Valid() bool {
-	return m == LoanEqualInstallment || m == LoanEqualPrincipal
+	return m == LoanEqualInstallment || m == LoanEqualPrincipal || m == LoanInterestOnly
 }
 
 // LoanTerms describes one loan. anchor_date/anchor_principal_cents are the
@@ -100,10 +101,10 @@ func validateLoanTerms(t *LoanTerms) error {
 		return err
 	}
 	if !t.Method.Valid() {
-		return fmt.Errorf("method %q must be equal_installment or equal_principal", t.Method)
+		return fmt.Errorf("method %q must be equal_installment, equal_principal or interest_only", t.Method)
 	}
-	if t.PaymentDay < 1 || t.PaymentDay > 28 {
-		return errors.New("payment_day must be between 1 and 28")
+	if t.PaymentDay < 1 || t.PaymentDay > 31 {
+		return errors.New("payment_day must be between 1 and 31")
 	}
 	if t.RemainingPeriods <= 0 {
 		return errors.New("remaining_periods must be > 0")
@@ -112,21 +113,26 @@ func validateLoanTerms(t *LoanTerms) error {
 }
 
 // loanPaymentDates returns the payment dates strictly after anchor_date,
-// stepping monthly on payment_day (<= 28, so no month-length edge cases).
+// clamping the requested payment day independently in each calendar month.
 func loanPaymentDates(anchor string, day, periods int) ([]string, error) {
 	start, err := time.Parse("2006-01-02", anchor)
 	if err != nil {
 		return nil, fmt.Errorf("anchor_date: %w", err)
 	}
-	first := time.Date(start.Year(), start.Month(), day, 0, 0, 0, 0, time.UTC)
-	if !first.After(start) {
-		first = first.AddDate(0, 1, 0)
+	month := start.Month()
+	if !monthlyDate(start.Year(), month, day).After(start) {
+		month++
 	}
 	dates := make([]string, periods)
 	for i := range dates {
-		dates[i] = first.AddDate(0, i, 0).Format("2006-01-02")
+		dates[i] = monthlyDate(start.Year(), month+time.Month(i), day).Format("2006-01-02")
 	}
 	return dates, nil
+}
+
+func monthlyDate(year int, month time.Month, day int) time.Time {
+	last := time.Date(year, month+1, 0, 0, 0, 0, 0, time.UTC)
+	return time.Date(year, month, min(day, last.Day()), 0, 0, 0, 0, time.UTC)
 }
 
 // roundRatCents rounds an exact cents value to whole cents, half away from zero.
@@ -181,8 +187,11 @@ func LoanSchedule(t LoanTerms) ([]LoanPeriod, error) {
 	periods := make([]LoanPeriod, 0, n)
 	balance := t.AnchorPrincipalCents
 
-	if t.Method == LoanEqualPrincipal {
-		base := balance / int64(n)
+	if t.Method != LoanEqualInstallment {
+		var base int64
+		if t.Method == LoanEqualPrincipal {
+			base = balance / int64(n)
+		}
 		for i := 0; i < n; i++ {
 			interest := interestCents(balance, monthly)
 			principal := base

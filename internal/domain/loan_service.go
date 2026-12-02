@@ -411,6 +411,14 @@ func (s *Service) SyncLoans(ctx context.Context, today, accountID string) (*Loan
 		if err != nil {
 			return nil, fmt.Errorf("account %s: %w", history.AccountID, err)
 		}
+		// The schedule row is the balance immediately after the instalment, before same-day prepayments.
+		prepaid := map[string]int64{}
+		for _, p := range history.Prepayments {
+			prepaid[p.Date] += min(p.AmountCents, history.OriginalPrincipalCents-prepaid[p.Date])
+		}
+		for i, p := range periods {
+			periods[i].BalanceCents = max(0, p.BalanceCents-prepaid[p.Date])
+		}
 		created, err := s.syncLoanPeriods(ctx, history.AccountID, currencies[history.AccountID], periods, today)
 		if err != nil {
 			return nil, err

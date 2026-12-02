@@ -506,6 +506,7 @@ func TestHistoryPaidTotalsWithRateChangeAndPrepayment(t *testing.T) {
 	}
 }
 
+// 防止无效条款进入完整还款计划。
 func TestHistoryValidation(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -515,7 +516,7 @@ func TestHistoryValidation(t *testing.T) {
 		{"periods zero", func(h *domain.LoanHistory) { h.TotalPeriods = 0 }},
 		{"periods too many", func(h *domain.LoanHistory) { h.TotalPeriods = 2000 }},
 		{"bad first date", func(h *domain.LoanHistory) { h.FirstPaymentDate = "2026-02-30" }},
-		{"bad method", func(h *domain.LoanHistory) { h.Method = "interest_only" }},
+		{"bad method", func(h *domain.LoanHistory) { h.Method = "unknown" }},
 		{"rate too high", func(h *domain.LoanHistory) { h.InitialAnnualRate = "31" }},
 		{"duplicate change date", func(h *domain.LoanHistory) {
 			h.RateChanges = []domain.LoanRateChange{{Date: "2026-03-01", AnnualRate: "4.5"}, {Date: "2026-03-01", AnnualRate: "4.6"}}
@@ -628,6 +629,7 @@ func TestSetLoanHistorySwitchesMode(t *testing.T) {
 	}
 }
 
+// 防止完整计划依赖锚点，或同日提前还款后的快照与查询余额不一致。
 func TestSyncHistoryWithoutAnchor(t *testing.T) {
 	ctx := context.Background()
 	_, st := newTestServiceAndStore(t)
@@ -636,7 +638,9 @@ func TestSyncHistoryWithoutAnchor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetLoanHistory(ctx, historyInput(account.ID)); err != nil {
+	plan := historyInput(account.ID)
+	plan.Prepayments = []domain.LoanPrepayment{{Date: "2026-03-20", AmountCents: 10000, Mode: domain.PrepayReducePayment}}
+	if _, err := svc.SetLoanHistory(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
 	result, err := svc.SyncLoans(ctx, "2026-03-25", account.ID)
@@ -654,6 +658,10 @@ func TestSyncHistoryWithoutAnchor(t *testing.T) {
 	if latest.AsOf != "2026-03-20" || latest.Source != domain.SourceLoan ||
 		latest.CashCents == nil || *latest.CashCents != -result.Accounts[0].BalanceCents {
 		t.Fatalf("latest = %+v, entry = %+v", latest, result.Accounts[0])
+	}
+	worth, err := svc.NetWorth(ctx, "2026-03-20")
+	if err != nil || worth.LiabilitiesCents != result.Accounts[0].BalanceCents {
+		t.Fatalf("提前还款日余额 %+v, %v", worth, err)
 	}
 }
 
@@ -747,4 +755,31 @@ func TestTransitionPrincipalFixedPayment(t *testing.T) {
 
 func TestTransitionPrincipalOldSchedule(t *testing.T) {
 	testTransitionRule(t, domain.PrincipalOldSchedule)
+}
+
+// 防止先息后本在短月漂移、调息时误还本金，或到期日仍显示欠款。
+func TestInterestOnlyMonthEndAndMaturity(t *testing.T) {
+	const principal = 20_000_000
+	terms := domain.LoanTerms{AnchorDate: "2024-01-31", PaymentDay: 31, RemainingPeriods: 2, AnchorPrincipalCents: principal, Method: domain.LoanInterestOnly, AnnualRate: "3.10"}
+	preview, err := domain.PreviewLoan(terms)
+	if err != nil || preview.NextDate != "2024-02-29" || preview.LastDate != "2024-03-31" || preview.PaymentCents != 51_667 || preview.LastPaymentCents != principal+51_667 {
+		t.Fatalf("锚点预览 %+v, %v", preview, err)
+	}
+	h := domain.LoanHistory{DisbursementDate: "2024-01-01", FirstPaymentDate: "2024-01-31", TotalPeriods: 3, OriginalPrincipalCents: principal, Method: domain.LoanInterestOnly, InitialAnnualRate: "3.10",
+		RateChanges: []domain.LoanRateChange{{Date: "2024-01-16", AnnualRate: "4.10"}, {Date: "2024-02-29", AnnualRate: "6.00"}}}
+	before, err := domain.LoanHistoryAt(h, "2024-03-30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.BalanceCents != principal || before.PaidPrincipalCents != 0 || before.PaidInterestCents != 60_000+68_333 || before.Next == nil || before.Next.Date != "2024-03-31" || before.Next.PaymentCents != principal+100_000 {
+		t.Fatalf("末期前 %+v", before)
+	}
+	at, err := domain.LoanHistoryAt(h, "2024-03-31")
+	if err != nil || at.BalanceCents != 0 || at.Next != nil || at.PaidPrincipalCents != principal {
+		t.Fatalf("到期 %+v, %v", at, err)
+	}
+	h.Prepayments = []domain.LoanPrepayment{{Date: "2024-02-10", AmountCents: 10_000, Mode: domain.PrepayReducePayment}}
+	if _, err = domain.LoanHistorySchedule(h); err == nil || !strings.Contains(err.Error(), "先息后本暂不支持提前还款") {
+		t.Fatalf("提前还款错误 %v", err)
+	}
 }

@@ -49,6 +49,9 @@ func newEfundHarness(t *testing.T) *efundHarness {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	svc := domain.NewService(st, 0.2)
 	return &efundHarness{svc: svc, st: st, service: NewEfundService(svc, st, dbPath), dbPath: dbPath}
 }

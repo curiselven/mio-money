@@ -24,6 +24,7 @@ func (s *Service) ListAccounts(ctx context.Context) ([]AccountSummary, error) {
 			continue
 		}
 		accounts[i].Owner = byID[accounts[i].ParentID].Owner
+		accounts[i].Classification = byID[accounts[i].ParentID].Classification
 	}
 	dates, err := s.repo.LastConfirmedDates(ctx)
 	if err != nil {
@@ -54,23 +55,14 @@ func (s *Service) Holdings(ctx context.Context, accountID string) ([]Holdings, e
 	for _, a := range accounts {
 		byID[a.ID] = a
 	}
-	var snaps []*Snapshot
 	if accountID != "" {
 		if _, err := s.repo.GetAccount(ctx, accountID); err != nil {
 			return nil, err
 		}
-		sn, err := s.repo.LastConfirmedBefore(ctx, accountID, "")
-		if err != nil {
-			return nil, err
-		}
-		if sn != nil {
-			snaps = append(snaps, sn)
-		}
-	} else {
-		snaps, err = s.repo.LatestConfirmedPerAccount(ctx, "")
-		if err != nil {
-			return nil, err
-		}
+	}
+	snaps, err := s.currentBalances(ctx, accountID, "")
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Holdings, 0, len(snaps))
 	for _, sn := range snaps {
@@ -112,32 +104,49 @@ type NetWorth struct {
 }
 
 func (s *Service) NetWorth(ctx context.Context, asOf string) (*NetWorth, error) {
+	return s.NetWorthIncludingRealEstate(ctx, asOf, true)
+}
+
+func (s *Service) NetWorthIncludingRealEstate(ctx context.Context, asOf string, include bool) (*NetWorth, error) {
 	if asOf != "" {
 		if err := validDate(asOf); err != nil {
 			return nil, err
 		}
 	}
-	return s.netWorthAt(ctx, asOf)
-}
-
-func (s *Service) netWorthAt(ctx context.Context, asOf string) (*NetWorth, error) {
 	accounts, err := s.repo.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	byID := map[string]Account{}
-	for _, a := range accounts {
-		byID[a.ID] = a
-	}
-	snaps, err := s.repo.LatestConfirmedPerAccount(ctx, asOf)
+	snaps, err := s.currentBalances(ctx, "", asOf)
 	if err != nil {
 		return nil, err
 	}
+	return calculateNetWorth(asOf, accounts, snaps, include), nil
+}
+
+func includedAccounts(accounts []Account, includeRealEstate bool) map[string]Account {
+	byID := make(map[string]Account, len(accounts))
+	for _, a := range accounts {
+		byID[a.ID] = a
+	}
+	included := make(map[string]Account, len(accounts))
+	for _, a := range accounts {
+		parent := byID[a.ParentID]
+		if a.Archived || parent.Archived || !includeRealEstate && (a.Classification == ClassificationRealEstate || parent.Classification == ClassificationRealEstate) {
+			continue
+		}
+		included[a.ID] = a
+	}
+	return included
+}
+
+func calculateNetWorth(asOf string, accounts []Account, snaps []*Snapshot, includeRealEstate bool) *NetWorth {
+	byID := includedAccounts(accounts, includeRealEstate)
 	out := &NetWorth{AsOf: asOf, ByType: []TypeTotal{}, ByAccount: []AccountValue{}}
 	typeTotals := map[AccountType]*TypeTotal{}
 	for _, sn := range snaps {
-		a := byID[sn.AccountID]
-		if a.Archived {
+		a, ok := byID[sn.AccountID]
+		if !ok {
 			continue
 		}
 		value := sn.TotalCents()
@@ -166,7 +175,7 @@ func (s *Service) netWorthAt(ctx context.Context, asOf string) (*NetWorth, error
 		}
 	}
 	sort.Slice(out.ByAccount, func(i, j int) bool { return out.ByAccount[i].Name < out.ByAccount[j].Name })
-	return out, nil
+	return out
 }
 
 type HistoryPoint struct {
@@ -180,6 +189,10 @@ type History struct {
 }
 
 func (s *Service) History(ctx context.Context, accountID, from, to string) (*History, error) {
+	return s.HistoryIncludingRealEstate(ctx, accountID, from, to, true)
+}
+
+func (s *Service) HistoryIncludingRealEstate(ctx context.Context, accountID, from, to string, include bool) (*History, error) {
 	if from != "" {
 		if err := validDate(from); err != nil {
 			return nil, err
@@ -190,41 +203,36 @@ func (s *Service) History(ctx context.Context, accountID, from, to string) (*His
 			return nil, err
 		}
 	}
-	snaps, err := s.repo.ListConfirmed(ctx, accountID, from, to)
+	snaps, err := s.balanceHistory(ctx, accountID, to)
 	if err != nil {
 		return nil, err
 	}
+	accounts, err := s.repo.ListAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	included := includedAccounts(accounts, include)
 	out := &History{AccountID: accountID, Points: []HistoryPoint{}}
-	if accountID != "" {
-		values := map[string]int64{}
-		for _, sn := range snaps {
-			values[sn.AsOf] = sn.TotalCents()
-		}
-		dates := make([]string, 0, len(values))
-		for d := range values {
-			dates = append(dates, d)
-		}
-		sort.Strings(dates)
-		for _, d := range dates {
-			out.Points = append(out.Points, HistoryPoint{AsOf: d, ValueCents: values[d]})
-		}
-		return out, nil
-	}
-	dates := map[string]bool{}
+	last := map[string]int64{}
+	var total int64
 	for _, sn := range snaps {
-		dates[sn.AsOf] = true
-	}
-	sorted := make([]string, 0, len(dates))
-	for d := range dates {
-		sorted = append(sorted, d)
-	}
-	sort.Strings(sorted)
-	for _, d := range sorted {
-		nw, err := s.netWorthAt(ctx, d)
-		if err != nil {
-			return nil, err
+		if accountID == "" {
+			if _, ok := included[sn.AccountID]; !ok {
+				continue
+			}
 		}
-		out.Points = append(out.Points, HistoryPoint{AsOf: d, ValueCents: nw.NetCents})
+		value := sn.TotalCents()
+		total += value - last[sn.AccountID]
+		last[sn.AccountID] = value
+		if sn.AsOf < from {
+			continue
+		}
+		point := HistoryPoint{AsOf: sn.AsOf, ValueCents: total}
+		if n := len(out.Points); n > 0 && out.Points[n-1].AsOf == sn.AsOf {
+			out.Points[n-1] = point
+		} else {
+			out.Points = append(out.Points, point)
+		}
 	}
 	return out, nil
 }
@@ -243,7 +251,8 @@ type PendingReview struct {
 	Anomalies   []Anomaly `json:"anomalies"`
 }
 
-// PendingReview lists pending snapshots that currently violate an anomaly rule.
+// With review enabled, ordinary pending snapshots are handled by the submitting agent.
+// After disabling it, all outstanding submissions are accessible on the desktop.
 func (s *Service) PendingReview(ctx context.Context) ([]PendingReview, error) {
 	accounts, err := s.repo.ListAccounts(ctx)
 	if err != nil {
@@ -257,6 +266,10 @@ func (s *Service) PendingReview(ctx context.Context) ([]PendingReview, error) {
 	if err != nil {
 		return nil, err
 	}
+	prefs, err := s.repo.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := []PendingReview{}
 	for _, snapshot := range pending {
 		account := byID[snapshot.AccountID]
@@ -265,7 +278,7 @@ func (s *Service) PendingReview(ctx context.Context) ([]PendingReview, error) {
 			return nil, err
 		}
 		anomalies := StructuredAnomalies(prev, snapshot, &account, s.threshold)
-		if len(anomalies) == 0 {
+		if prefs.ConfirmLargeChanges && len(anomalies) == 0 {
 			continue
 		}
 		out = append(out, PendingReview{

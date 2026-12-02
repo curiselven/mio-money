@@ -381,7 +381,10 @@ func (s *EfundService) importTargets(token, onlyKey string) (*EfundImportResult,
 			})
 			continue
 		}
-		_, confirmErr := s.svc.Confirm(ctx, submitted.SnapshotID)
+		var confirmErr error
+		if submitted.Status == domain.StatusPending {
+			_, confirmErr = s.svc.Confirm(ctx, submitted.SnapshotID)
+		}
 		item := EfundImportAccountResult{
 			AccountID: accountID, AccountName: target.AccountName,
 			SnapshotID: submitted.SnapshotID, Anomalies: submitted.Anomalies,

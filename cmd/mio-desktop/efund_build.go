@@ -130,6 +130,10 @@ func (s *EfundService) buildPreview(parsed *efund.Result, mapping *efund.Mapping
 		preview.Groups = append(preview.Groups, view)
 	}
 
+	prefs, err := s.st.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, key := range targetOrder {
 		target := targets[key]
 		items, err := aggregateEfundItems(target.holdings)
@@ -160,6 +164,9 @@ func (s *EfundService) buildPreview(parsed *efund.Result, mapping *efund.Mapping
 			Holdings:  items, AlreadyImported: existing != nil, ImportedStatus: status,
 			ExistingSnapshotID: existingID, ExistingSnapshotSource: existingSource,
 			CashCents: cash, mappingKeys: target.mappingKeys, tradeAccounts: target.tradeAccounts,
+		}
+		if !prefs.ConfirmLargeChanges {
+			targetView.Anomalies = []domain.Anomaly{}
 		}
 		preview.Targets = append(preview.Targets, targetView)
 		preview.TotalMarketValueCents += targetView.MarketValueCents

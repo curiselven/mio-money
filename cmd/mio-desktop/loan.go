@@ -160,6 +160,10 @@ type LoanReconcileInput struct {
 
 // Reconcile runs the wizard on the form's current (possibly unsaved) plan.
 func (s *LoanService) Reconcile(in LoanReconcileInput) (*domain.ReconcileResult, error) {
-	result := domain.ReconcileLoanHistory(in.Plan.history(), in.Samples)
+	history := in.Plan.history()
+	if _, err := domain.LoanHistorySchedule(history); err != nil {
+		return nil, err
+	}
+	result := domain.ReconcileLoanHistory(history, in.Samples)
 	return &result, nil
 }

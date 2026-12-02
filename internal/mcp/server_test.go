@@ -13,6 +13,7 @@ import (
 	"github.com/curiselven/mio-money/internal/store"
 )
 
+// 防止 MCP 的确认状态、净资产口径或贷款读写与领域规则不一致。
 func TestToolsRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open("file:mcp_smoke?mode=memory&cache=shared")
@@ -21,6 +22,9 @@ func TestToolsRoundTrip(t *testing.T) {
 	}
 	defer st.Close()
 
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	server := mioserver.NewServer(domain.NewService(st, 0.2))
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
@@ -190,6 +194,34 @@ func TestToolsRoundTrip(t *testing.T) {
 	if reconciled.Matched != 1 || len(reconciled.Samples) != 1 || !reconciled.Samples[0].Matched {
 		t.Fatalf("reconciled = %+v", reconciled)
 	}
+
+	// 防止设置开关变化后 MCP 仍建待确认快照或沿用桌面的净资产口径。
+	if err := st.SetConfirmLargeChanges(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetIncludeRealEstate(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	call(t, session, "upsert_account", map[string]any{"id": liability.ID, "classification": "real_estate"}, &liability)
+	call(t, session, "submit_snapshot", map[string]any{"account_id": account.ID, "as_of": "2026-11-02", "cash_cents": 1000, "items": []any{}}, &submitted)
+	if submitted.Status != domain.StatusConfirmed || !strings.Contains(submitted.Message, "已直接生效") {
+		t.Fatalf("直接提交 %+v", submitted)
+	}
+	call(t, session, "set_loan_terms", map[string]any{"account_id": liability.ID, "anchor_date": "2026-10-31", "anchor_principal_cents": 20_000_000, "annual_rate": "3.10", "method": "interest_only", "payment_day": 31, "remaining_periods": 12}, &terms)
+	call(t, session, "get_net_worth", map[string]any{"as_of": "2026-11-30"}, &nw)
+	if nw.AssetsCents != 1000 || nw.LiabilitiesCents != 20_000_000 {
+		t.Fatalf("默认口径 %+v", nw)
+	}
+	call(t, session, "get_net_worth", map[string]any{"as_of": "2026-11-30", "exclude_real_estate": true}, &nw)
+	if nw.NetCents != 1000 || len(nw.ByAccount) != 1 {
+		t.Fatalf("排除房贷 %+v", nw)
+	}
+	call(t, session, "set_loan_history", map[string]any{"account_id": liability.ID, "first_payment_date": "2026-01-31", "original_principal_cents": 20_000_000, "initial_annual_rate": "3.10", "method": "interest_only", "total_periods": 2}, &history)
+	call(t, session, "get_loan_history", map[string]any{"account_id": liability.ID, "schedule": true}, &historyView)
+	if len(historyView.Periods) != 2 || historyView.Periods[0].PrincipalCents != 0 || historyView.Periods[1].BalanceCents != 0 {
+		t.Fatalf("先息后本计划 %+v", historyView.Periods)
+	}
+
 }
 
 func call(t *testing.T, session *sdk.ClientSession, name string, args map[string]any, out any) {

@@ -11,7 +11,7 @@ import (
 )
 
 const selectAccount = `SELECT id, name, platform, type, currency, owner, parent_id, effective_purpose_id,
-	inherits_purpose, archived, created_at, updated_at FROM accounts_with_purpose`
+	inherits_purpose, classification, archived, created_at, updated_at FROM accounts_with_purpose`
 
 func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, error) {
 	row := s.db.QueryRowContext(ctx, selectAccount+` WHERE id = ?`, id)
@@ -23,8 +23,8 @@ func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, err
 }
 
 func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, purpose_id, archived, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, purpose_id, classification, archived, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			platform = excluded.platform,
@@ -32,9 +32,10 @@ func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
 			currency = excluded.currency,
 			owner = excluded.owner,
 			parent_id = excluded.parent_id,
-			archived = excluded.archived,
+			classification = excluded.classification,
+            archived = excluded.archived,
 			updated_at = excluded.updated_at`,
-		a.ID, a.Name, a.Platform, a.Type, a.Currency, a.Owner, nullableText(a.ParentID), a.Archived,
+		a.ID, a.Name, a.Platform, a.Type, a.Currency, a.Owner, nullableText(a.ParentID), a.Classification, a.Archived,
 		formatTime(a.CreatedAt), formatTime(a.UpdatedAt))
 	if err != nil && strings.Contains(err.Error(), "accounts_sibling_name_unique") {
 		if a.ParentID == "" {
@@ -89,7 +90,7 @@ func scanAccount(row rowScanner) (*domain.Account, error) {
 	var a domain.Account
 	var created, updated string
 	var parent sql.NullString
-	if err := row.Scan(&a.ID, &a.Name, &a.Platform, &a.Type, &a.Currency, &a.Owner, &parent, &a.PurposeID, &a.InheritsPurpose, &a.Archived, &created, &updated); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.Platform, &a.Type, &a.Currency, &a.Owner, &parent, &a.PurposeID, &a.InheritsPurpose, &a.Classification, &a.Archived, &created, &updated); err != nil {
 		return nil, err
 	}
 	a.ParentID = parent.String

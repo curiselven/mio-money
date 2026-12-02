@@ -23,7 +23,7 @@
       </button>
     </nav>
     <div class="spacer"></div>
-    <span class="topbar-note">只统计已确认快照 · CNY</span>
+    <span class="topbar-note">已确认快照与贷款计划 · CNY</span>
     <button id="refresh" class="btn" type="button">刷新</button>
   </header>
 
@@ -33,13 +33,16 @@
     <section id="overview-view" class="view">
       <section id="overview-empty" class="panel guide" hidden>
         <h2>还没有资产数据</h2>
-        <p>让 Agent 通过 MCP 的 <code>submit_snapshot</code> 写入第一份快照；没有命中异常时让 Agent 用 <code>confirm_snapshot</code> 确认，命中异常的记录会在「待确认」里等你处理。</p>
+        <p>让 Agent 通过 MCP 的 <code>submit_snapshot</code> 写入第一份快照。默认直接生效，可在设置里开启大额变动确认。</p>
       </section>
 
       <div id="overview-body">
         <div class="kpis">
           <section class="panel kpi hero-kpi">
-            <div class="lab">净资产 <span id="net-asof"></span></div>
+            <div class="lab net-worth-heading">
+              <span>净资产 <span id="net-asof"></span></span>
+              <label><input id="include-real-estate" type="checkbox" checked disabled> 包含房产和房贷</label>
+            </div>
             <div id="net-worth" class="kv num">¥0.00</div>
             <div id="net-change" class="delta num" hidden></div>
           </section>
@@ -80,7 +83,7 @@
                   <th class="l">账户</th>
                   <th>金额</th>
                   <th title="账户树最新确认快照 ÷ 总资产">占总资产</th>
-                  <th>最新快照</th>
+                  <th>余额日期</th>
                   <th></th>
                 </tr>
               </thead>
@@ -126,6 +129,11 @@
 
     <section id="settings-view" class="view" hidden>
       <header class="page-head"><h1>设置</h1></header>
+      <section class="panel guide">
+        <h2>快照确认</h2>
+        <label><input type="checkbox" id="confirm-large-changes" disabled> 大额变动需要确认</label>
+        <p>开启后，超过阈值的变动及其他异常快照需要在桌面确认。</p>
+      </section>
       <section class="panel guide">
         <h2>MCP 服务</h2>
         <label><input type="checkbox" id="mcp-autostart" aria-describedby="mcp-help" disabled> 启动时自动开启 MCP</label>
@@ -262,6 +270,14 @@
               <option value="cash">现金</option>
               <option value="stock">股票</option>
               <option value="other">其他</option>
+              <option value="liability" disabled>负债</option>
+            </select>
+          </label>
+          <label class="account-only">账户分类
+            <select name="classification">
+              <option value="">普通账户</option>
+              <option value="real_estate">计入不动产（房产或房贷）</option>
+              <option value="credit_card">信用卡</option>
             </select>
           </label>
           <label class="account-only">币种<input name="currency"></label>

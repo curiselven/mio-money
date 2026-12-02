@@ -47,6 +47,7 @@ func main() {
 		Name: "Mio",
 		Services: []application.Service{
 			application.NewService(pending),
+			application.NewService(&PreferencesService{st}),
 			application.NewService(&PurposeService{svc}),
 			application.NewService(overview),
 			application.NewService(loans),

@@ -16,6 +16,8 @@ var ErrAnomaly = errors.New("anomaly")
 var quantityPattern = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
 
 type Repo interface {
+	Preferences(context.Context) (Preferences, error)
+	InsertSubmittedSnapshot(context.Context, *Snapshot, AuditEntry) error
 	ListPurposes(context.Context) ([]Purpose, error)
 	PurposeBalances(context.Context, string) ([]PurposeProgress, error)
 	InsertPurposeChange(context.Context, *PurposeChange) error
@@ -61,6 +63,10 @@ func NewService(repo Repo, threshold float64) *Service {
 	return &Service{repo: repo, threshold: threshold, now: time.Now}
 }
 
+func (s *Service) Preferences(ctx context.Context) (Preferences, error) {
+	return s.repo.Preferences(ctx)
+}
+
 func (s *Service) Threshold() float64 { return s.threshold }
 
 func validDate(v string) error {
@@ -82,14 +88,14 @@ type SubmitInput struct {
 }
 
 type SubmitResult struct {
+	Message    string         `json:"message"`
 	SnapshotID string         `json:"snapshot_id"`
 	Status     SnapshotStatus `json:"status"`
 	Diff       Diff           `json:"diff"`
 	Anomalies  []string       `json:"anomalies"`
 }
 
-// Submit stores a pending snapshot plus its preview. Pending data never
-// affects holdings or net worth.
+// Submit records a snapshot using the confirmation policy of its database.
 func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, error) {
 	if in.AsOf == "" {
 		return nil, errors.New("as_of is required (YYYY-MM-DD)")
@@ -144,15 +150,24 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, er
 		Items:      items,
 		CreatedAt:  s.now().UTC(),
 	}
-	if err := s.repo.InsertSnapshot(ctx, snapshot); err != nil {
+	prefs, err := s.repo.Preferences(ctx)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.audit(ctx, "submit", snapshot, in.AuditDetail); err != nil {
+	message, action := "快照待确认", "submit"
+	if !prefs.ConfirmLargeChanges {
+		snapshot.Status = StatusConfirmed
+		snapshot.ConfirmedAt = &snapshot.CreatedAt
+		message, action = "快照已直接生效", "confirm_direct"
+	}
+	entry := AuditEntry{Action: action, AccountID: account.ID, SnapshotID: snapshot.ID, Detail: in.AuditDetail, CreatedAt: snapshot.CreatedAt}
+	if err := s.repo.InsertSubmittedSnapshot(ctx, snapshot, entry); err != nil {
 		return nil, err
 	}
 	return &SubmitResult{
 		SnapshotID: snapshot.ID,
-		Status:     StatusPending,
+		Status:     snapshot.Status,
+		Message:    message,
 		Diff:       ComputeDiff(prev, snapshot),
 		Anomalies:  Anomalies(prev, snapshot, account, s.threshold),
 	}, nil
@@ -275,14 +290,15 @@ func (s *Service) UndoSnapshot(ctx context.Context, snapshotID string) (*Snapsho
 }
 
 type UpsertAccountInput struct {
-	ID       string      `json:"id,omitempty"`
-	Name     string      `json:"name,omitempty"`
-	Platform string      `json:"platform,omitempty"`
-	Type     AccountType `json:"type,omitempty"`
-	Currency string      `json:"currency,omitempty"`
-	Owner    *string     `json:"owner,omitempty"`
-	ParentID string      `json:"parent_id,omitempty"`
-	Archived *bool       `json:"archived,omitempty"`
+	Classification *string     `json:"classification,omitempty" jsonschema:"top-level account classification: real_estate for property or mortgage, credit_card for a card liability, empty string to clear"`
+	ID             string      `json:"id,omitempty"`
+	Name           string      `json:"name,omitempty"`
+	Platform       string      `json:"platform,omitempty"`
+	Type           AccountType `json:"type,omitempty"`
+	Currency       string      `json:"currency,omitempty"`
+	Owner          *string     `json:"owner,omitempty"`
+	ParentID       string      `json:"parent_id,omitempty"`
+	Archived       *bool       `json:"archived,omitempty"`
 }
 
 func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Account, error) {
@@ -354,6 +370,9 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 		}
 		if in.Archived != nil {
 			account.Archived = *in.Archived
+		}
+		if err := setAccountClassification(account, in.Classification); err != nil {
+			return nil, err
 		}
 		if err := s.repo.UpsertAccount(ctx, account); err != nil {
 			return nil, err
@@ -457,6 +476,9 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 		}
 	}
 	account.UpdatedAt = now
+	if err := setAccountClassification(account, in.Classification); err != nil {
+		return nil, err
+	}
 	if err := s.repo.UpsertAccount(ctx, account); err != nil {
 		return nil, err
 	}
@@ -483,6 +505,27 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 		}
 	}
 	return account, nil
+}
+
+func setAccountClassification(account *Account, classification *string) error {
+	if classification != nil {
+		account.Classification = *classification
+	}
+	switch account.Classification {
+	case "":
+		return nil
+	case ClassificationRealEstate:
+	case ClassificationCreditCard:
+		if account.Type != AccountLiability {
+			return errors.New("信用卡分类只适用于负债账户")
+		}
+	default:
+		return errors.New("未知账户分类")
+	}
+	if account.ParentID != "" {
+		return errors.New("组合分类跟随上级账户")
+	}
+	return nil
 }
 
 // writableAccount rejects writes to archived accounts and to portfolios whose

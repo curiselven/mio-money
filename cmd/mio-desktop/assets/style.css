@@ -313,6 +313,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .lab { font-size: 11px; color: var(--muted); letter-spacing: 0.4px; }
 .kv { margin-top: var(--space-1); font-size: var(--text-2xl); font-weight: 700; color: var(--ink-strong); letter-spacing: -0.5px; }
 .kv.s { font-size: var(--text-xl); margin-top: var(--space-2); }
+.net-worth-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .hero-kpi .kv { color: var(--clay); }
 .delta { margin-top: 2px; font-size: 12px; }
 .delta.up { color: var(--green); }

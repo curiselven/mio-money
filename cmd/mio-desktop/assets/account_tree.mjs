@@ -1,3 +1,7 @@
+export function showLoanAction(account) {
+  return account.type === "liability" && (account.classification !== "credit_card" || Boolean(account.loan));
+}
+
 export function accountRows(accounts, expanded) {
   const ids = new Set(accounts.map((account) => account.account_id));
   const children = new Map();
@@ -36,7 +40,7 @@ export function allocationTotals(accounts) {
   const totals = new Map();
   for (const account of accounts) {
     const info = rows.get(account.account_id);
-    if (!info.root || account.type === "liability" || info.totalCents <= 0) continue;
+    if (!info.root || account.excluded || account.type === "liability" || info.totalCents <= 0) continue;
     totals.set(account.type, (totals.get(account.type) || 0) + info.totalCents);
   }
   return totals;

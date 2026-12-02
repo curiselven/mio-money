@@ -21,7 +21,9 @@ for (const type of ["fund", "mixed", "cash", "stock", "other"]) {
   assert.equal("platform" in values, false);
 }
 
-assert.throws(() => accountEditValues({ type: "liability" }), /不支持的账户类型/);
+// 防止编辑既有负债时清掉信用卡分类。
+assert.equal(accountEditValues({ type: "liability", classification: "credit_card" }).classification, "credit_card");
+assert.throws(() => accountEditValues({ type: "unknown" }), /不支持的账户类型/);
 assert.throws(() => accountEditValues(null), /账户不存在/);
 
 const portfolio = accountEditValues({ name: "示例组合", type: "fund", parent_id: "acc_parent" });

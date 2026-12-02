@@ -83,8 +83,8 @@ func TestAccountServiceTreeRenameAndArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Confirm(context.Background(), result.SnapshotID); err != nil {
-		t.Fatal(err)
+	if result.Status != domain.StatusConfirmed {
+		t.Fatalf("快照状态 %s", result.Status)
 	}
 	if _, err := accounts.SavePortfolio(PortfolioFormInput{ID: portfolio.ID, Archived: boolp(true)}); err == nil {
 		t.Fatal("portfolio with snapshot was archived")
@@ -191,6 +191,7 @@ func mustListAccounts(t *testing.T, st *store.Store) []domain.Account {
 	return accounts
 }
 
+// 防止编辑既有房贷的分类时丢失负债类型。
 func TestAccountServiceEditsAllManagedTypes(t *testing.T) {
 	st, err := store.Open(filepath.Join(t.TempDir(), "mio.db"))
 	if err != nil {
@@ -225,9 +226,15 @@ func TestAccountServiceEditsAllManagedTypes(t *testing.T) {
 	}
 	for _, item := range tree.Accounts {
 		if item.ID == liability.ID {
-			t.Fatal("liability account appeared in account management")
+			classification := domain.ClassificationRealEstate
+			got, err := accounts.SaveAccount(AccountFormInput{ID: item.ID, Classification: &classification})
+			if err != nil || got.Type != domain.AccountLiability || got.Classification != classification {
+				t.Fatalf("编辑房贷分类: %+v, %v", got, err)
+			}
+			return
 		}
 	}
+	t.Fatal("找不到待分类的负债账户")
 }
 
 func TestAccountServiceListSummarizesLatestSnapshots(t *testing.T) {

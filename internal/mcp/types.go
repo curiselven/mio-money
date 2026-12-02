@@ -32,13 +32,15 @@ type OptionalAccountIDInput struct {
 }
 
 type AsOfInput struct {
-	AsOf string `json:"as_of,omitempty" jsonschema:"optional YYYY-MM-DD; omit for latest"`
+	ExcludeRealEstate bool   `json:"exclude_real_estate,omitempty" jsonschema:"omit flagged real estate and mortgages; default false"`
+	AsOf              string `json:"as_of,omitempty" jsonschema:"optional YYYY-MM-DD; omit for latest"`
 }
 
 type HistoryInput struct {
-	AccountID string `json:"account_id,omitempty" jsonschema:"optional account id; omit for net worth history"`
-	From      string `json:"from,omitempty" jsonschema:"optional start date YYYY-MM-DD"`
-	To        string `json:"to,omitempty" jsonschema:"optional end date YYYY-MM-DD"`
+	ExcludeRealEstate bool   `json:"exclude_real_estate,omitempty" jsonschema:"omit flagged real estate from net worth history; default false"`
+	AccountID         string `json:"account_id,omitempty" jsonschema:"optional account id; omit for net worth history"`
+	From              string `json:"from,omitempty" jsonschema:"optional start date YYYY-MM-DD"`
+	To                string `json:"to,omitempty" jsonschema:"optional end date YYYY-MM-DD"`
 }
 
 type ListAccountsOutput struct {
@@ -76,8 +78,8 @@ type SetLoanTermsInput struct {
 	AnchorDate           string `json:"anchor_date" jsonschema:"start date of these terms, YYYY-MM-DD"`
 	AnchorPrincipalCents int64  `json:"anchor_principal_cents" jsonschema:"remaining principal at anchor_date, integer cents, positive"`
 	AnnualRate           string `json:"annual_rate" jsonschema:"annual interest rate as a decimal string, e.g. \"3.10\" for 3.10%; 0-30"`
-	Method               string `json:"method" jsonschema:"equal_installment (等额本息) or equal_principal (等额本金)"`
-	PaymentDay           int    `json:"payment_day" jsonschema:"monthly payment day, 1-28"`
+	Method               string `json:"method" jsonschema:"equal_installment (等额本息), equal_principal (等额本金), or interest_only (先息后本)"`
+	PaymentDay           int    `json:"payment_day" jsonschema:"monthly payment day, 1-31, clamped to month end"`
 	RemainingPeriods     int    `json:"remaining_periods" jsonschema:"number of payments remaining after anchor_date"`
 }
 
@@ -104,10 +106,10 @@ type SetLoanHistoryInput struct {
 	DisbursementDate       string                `json:"disbursement_date,omitempty" jsonschema:"optional disbursement date, YYYY-MM-DD; first period interest uses actual days / 360"`
 	FirstPaymentDate       string                `json:"first_payment_date" jsonschema:"date of period 1; its day of month is the payment day"`
 	TotalPeriods           int                   `json:"total_periods" jsonschema:"total contracted periods"`
-	Method                 string                `json:"method" jsonschema:"equal_installment or equal_principal"`
+	Method                 string                `json:"method" jsonschema:"equal_installment, equal_principal or interest_only"`
 	InitialAnnualRate      string                `json:"initial_annual_rate" jsonschema:"initial annual rate as a decimal string, e.g. \"4.90\""`
 	RateChanges            []LoanRateChangeInput `json:"rate_changes,omitempty" jsonschema:"rate changes, applied from the first payment strictly after each effective date"`
-	Prepayments            []LoanPrepaymentInput `json:"prepayments,omitempty" jsonschema:"optional prepayments; shorten periods or reduce payment"`
+	Prepayments            []LoanPrepaymentInput `json:"prepayments,omitempty" jsonschema:"optional prepayments; unsupported for interest_only"`
 }
 
 type GetLoanHistoryInput struct {

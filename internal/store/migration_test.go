@@ -78,6 +78,7 @@ func TestLoanMigrationKeepsExistingData(t *testing.T) {
 
 // TestLoanHistoryMigrationKeepsAnchorLoan builds a 0002 database with anchor
 // terms, then opens it so 0003 runs on top without touching the loans row.
+// 防止旧库升级时改变贷款、误标账户或丢失偏好。
 func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v2.db")
@@ -130,10 +131,33 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if err != nil || loan == nil || loan.AnchorPrincipalCents != 100_000_000 {
 		t.Fatalf("loan = %+v, err = %v", loan, err)
 	}
+	account, err := st.GetAccount(ctx, "acc_old")
+	if err != nil || account.Classification != "" {
+		t.Fatalf("旧账户分类 %+v, %v", account, err)
+	}
+	prefs, err := st.Preferences(ctx)
+	if err != nil || !prefs.IncludeRealEstate || prefs.ConfirmLargeChanges {
+		t.Fatalf("升级后的偏好 %+v, %v", prefs, err)
+	}
+	if err = st.SetIncludeRealEstate(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = st.SetConfirmLargeChanges(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer reopened.Close()
+	prefs, err = reopened.Preferences(ctx)
+	if err != nil || prefs.IncludeRealEstate || !prefs.ConfirmLargeChanges {
+		t.Fatalf("重开数据库后 %+v, %v", prefs, err)
+	}
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -223,7 +247,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -287,7 +311,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -352,7 +376,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -405,7 +429,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 9 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {

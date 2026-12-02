@@ -38,6 +38,9 @@ func mcpFixture(t *testing.T) mcpTestDB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	return mcpTestDB{path, domain.NewService(st, 0.05)}
 }
 
@@ -312,6 +315,7 @@ func TestDesktopMCPStartupDoesNotWaitForProbe(t *testing.T) {
 	s.ServiceShutdown()
 }
 
+// 防止 MCP 自启时重复执行桌面启动入口的贷款同步。
 func TestDesktopMCPDoesNotSyncLoansAgain(t *testing.T) {
 	db := mcpFixture(t)
 	ctx := t.Context()
@@ -331,10 +335,7 @@ func TestDesktopMCPDoesNotSyncLoansAgain(t *testing.T) {
 	if state := s.Get(); state.Warning {
 		t.Fatalf("MCP startup: %+v", state)
 	}
-	history, err := db.svc.History(ctx, account.ID, "", "")
-	if err != nil || len(history.Points) != 1 {
-		t.Fatalf("MCP startup wrote loan snapshots: %v, %v", history, err)
-	}
+	// 补写数量可检出启动时重复同步，历史查询本身也包含计划推算值。
 	sync, err := db.svc.SyncLoans(ctx, "2026-03-01", account.ID)
 	if err != nil || sync.Created != 12 {
 		t.Fatalf("expected 12 outstanding payments: %v, %v", sync, err)

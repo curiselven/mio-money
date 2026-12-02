@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { accountRows, allocationTotals } from "./account_tree.mjs";
+import { showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
 
 const accounts = [
   {
@@ -57,4 +57,12 @@ const orphan = accountRows([{ account_id: "acc_orphan", parent_id: "acc_missing"
 assert.equal(orphan.get("acc_orphan").root, true);
 assert.equal(orphan.get("acc_orphan").visible, true);
 
+// 防止信用卡出现设置贷款入口，同时保留历史计划的编辑入口。
+assert.equal(showLoanAction({ type: "liability", classification: "credit_card" }), false);
+assert.equal(showLoanAction({ type: "liability", classification: "credit_card", loan: {} }), true);
+assert.equal(showLoanAction({ type: "liability" }), true);
+assert.equal(showLoanAction({ type: "other" }), false);
+
+// 防止排除房产后资产构成继续计算该账户下的组合。
+assert.equal(allocationTotals(accounts.map(account => ({ ...account, excluded: true }))).size, 0);
 console.log("account_tree: ok");

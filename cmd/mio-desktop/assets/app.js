@@ -2,7 +2,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
   await import("/wails/runtime.js");
 }
 import { accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
-import { accountRows, allocationTotals } from "./account_tree.mjs";
+import { showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
 import { purposeAccountChoices, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
@@ -157,12 +157,14 @@ function renderOverview(overview) {
   overviewBody.hidden = overview.empty;
   if (overview.empty) return;
 
+  includeRealEstate.checked = overview.include_real_estate;
+  includeRealEstate.disabled = false;
   netWorth.textContent = money(overview.net_cents);
   netAsOf.textContent = overview.as_of ? `· 截至 ${overview.as_of}` : "";
   assets.textContent = money(overview.assets_cents);
   liabilities.textContent = money(overview.liabilities_cents);
-  const assetAccounts = overview.accounts.filter((a) => a.type !== "liability");
-  const liabilityAccounts = overview.accounts.filter((a) => a.type === "liability");
+  const assetAccounts = overview.accounts.filter((a) => !a.excluded && a.type !== "liability");
+  const liabilityAccounts = overview.accounts.filter((a) => !a.excluded && a.type === "liability");
   assetCount.textContent = `${assetAccounts.length} 个账户`;
   liabilityCount.textContent = `${liabilityAccounts.length} 个账户`;
   accountCount.textContent = `${overview.accounts.length} 个账户`;
@@ -259,7 +261,7 @@ function renderAccounts(accounts) {
     row.append(value);
 
     const share = document.createElement("span");
-    if (info.root) {
+    if (info.root && !account.excluded) {
       share.className = "num";
       share.textContent = `${info.totalShare.toFixed(1)}%`;
       const bar = document.createElement("span");
@@ -277,7 +279,7 @@ function renderAccounts(accounts) {
     row.append(cell(row, (info.root ? info.totalAsOf : account.as_of) || "—", "num faint"));
     const action = document.createElement("td");
     action.className = "account-action";
-    if (account.type === "liability") {
+    if (showLoanAction(account)) {
       const button = document.createElement("button");
       button.type = "button";
       button.className = account.loan ? "btn small" : "btn small warn loan-setup";
@@ -320,7 +322,7 @@ function renderAccounts(accounts) {
       sub.className = "sub";
       sub.dataset.detailFor = account.account_id;
       if (!info.root) sub.dataset.parent = account.parent_id;
-      sub.append(cell(sub, "现金", "l"));
+      sub.append(cell(sub, account.loan ? "贷款余额" : "现金", "l"));
       sub.append(cell(sub, money(account.cash_cents), "num"));
       sub.append(cell(sub, ""), cell(sub, ""), cell(sub, ""));
       accountsBody.append(sub);
@@ -607,6 +609,7 @@ function renderPending(reviews) {
       card.querySelector(".account").textContent = review.account_name;
       card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`;
       const anomalies = card.querySelector(".anomalies");
+      anomalies.closest("section").hidden = review.anomalies.length === 0;
       for (const anomaly of review.anomalies) {
         const item = document.createElement("li");
         item.textContent = anomaly.message;
@@ -772,7 +775,7 @@ function applyAnchorPreview(form, result, values) {
   form.querySelector(".paid").hidden = true;
   form.querySelector(".schedule-panel").hidden = true;
   text(".pv-payment", money(result.payment_cents), form);
-  text(".pv-payment-note", values.method === "equal_principal"
+  text(".pv-payment-note", values.method !== "equal_installment"
     ? `首期 · 末期 ${money(result.last_payment_cents)}`
     : `下期 ${result.next_date}`, form);
   text(".pv-balance", "—", form);
@@ -1039,7 +1042,7 @@ function reconcileSamples(form) {
 function renderReconcileResult(form, result) {
   const box = form.querySelector(".reconcile-result");
   box.replaceChildren();
-  const equalPrincipal = segValue(form, "loan-method") === "equal_principal";
+  const showPrincipalRule = segValue(form, "loan-method") === "equal_installment";
   const table = document.createElement("table");
   table.className = "reconcile-table";
   const head = document.createElement("tr");
@@ -1059,7 +1062,7 @@ function renderReconcileResult(form, result) {
       signedMoney(sample.principal_diff_cents || 0),
       signedMoney(sample.interest_diff_cents || 0),
       sample.balance_diff_cents == null ? "—" : signedMoney(sample.balance_diff_cents),
-      equalPrincipal ? "—" : sample.principal_rule ? principalRuleLabels[sample.principal_rule] : "—",
+      !showPrincipalRule ? "—" : sample.principal_rule ? principalRuleLabels[sample.principal_rule] : "—",
     ]) {
       const td = document.createElement("td");
       td.textContent = value;
@@ -1078,8 +1081,8 @@ function renderReconcileResult(form, result) {
     listEl.className = "reconcile-suggestions";
     for (const rec of reconcileSuggestions) {
       const item = document.createElement("li");
-      item.textContent = equalPrincipal
-        ? `${rec.change_date} → ${rec.suggested_date}（等额本金只调整日期）`
+      item.textContent = !showPrincipalRule
+        ? `${rec.change_date} → ${rec.suggested_date}（调整日期）`
         : `${rec.change_date} → ${rec.suggested_date} · ${principalRuleLabels[rec.principal_rule] || rec.principal_rule}`;
       listEl.append(item);
     }
@@ -1295,7 +1298,7 @@ function buildLoanForm(account) {
   const mode = existingHistory ? "history" : "anchor";
   const method = terms?.method || existingHistory?.method || "equal_installment";
   form.querySelector(".loan-mode-slot").append(segControl("loan-mode", [["anchor", "锚点模式"], ["history", "从头算"]], mode));
-  form.querySelector(".loan-method-slot").append(segControl("loan-method", [["equal_installment", "等额本息"], ["equal_principal", "等额本金"]], method));
+  form.querySelector(".loan-method-slot").append(segControl("loan-method", [["equal_installment", "等额本息"], ["equal_principal", "等额本金"], ["interest_only", "先息后本"]], method));
 
   const anchor = inputElement("loan-anchor", { type: "date" });
   anchor.value = today;
@@ -1303,7 +1306,7 @@ function buildLoanForm(account) {
   principal.value = terms ? centsToYuan(account.loan.balance_cents) : defaultPrincipal;
   const rate = inputElement("loan-rate", { type: "text", inputmode: "decimal", placeholder: "3.10" });
   rate.value = terms?.annual_rate || "";
-  const day = inputElement("loan-day", { type: "number", min: 1, max: 28 });
+  const day = inputElement("loan-day", { type: "number", min: 1, max: 31 });
   day.value = String(terms?.payment_day || 1);
   const periods = inputElement("loan-periods", { type: "number", min: 1 });
   periods.value = terms ? String(account.loan.remaining_periods) : "";
@@ -1311,7 +1314,7 @@ function buildLoanForm(account) {
     loanField("起算日", anchor),
     loanField("起算日剩余本金（元）", principal),
     loanField("年利率（%）", rate),
-    loanField("每月扣款日（1–28）", day),
+    loanField("每月扣款日（1–31）", day),
     loanField("剩余期数", periods),
   );
 
@@ -2323,7 +2326,7 @@ function renderEfund(preview) {
   if (!preview.can_import) {
     actions.append(efundNode("p", "efund-block", preview.block_reason || "当前不能导入"));
   } else {
-    actions.append(efundNode("p", "efund-hint", "正常会直接生效；命中异常规则会进入「待确认」。"));
+    actions.append(efundNode("p", "efund-hint", "默认直接生效。开启大额变动确认后，异常快照会进入「待确认」。"));
   }
   const buttons = efundNode("div", "efund-actions");
   const save = efundNode("button", "btn efund-save-map", "保存映射");
@@ -2425,7 +2428,7 @@ function renderAccountTree(tree) {
     head.append(left);
     const figures = efundNode("div", "account-figures");
     figures.append(
-      efundNode("span", "account-figures-label", "最新快照合计"),
+      efundNode("span", "account-figures-label", top.type === "liability" ? "当前余额" : "最新快照合计"),
       efundNode("span", "account-value num", top.latest_value_cents == null ? "—" : money(top.latest_value_cents)),
       efundNode("span", "account-date num", top.latest_as_of || "—"),
     );
@@ -2437,7 +2440,7 @@ function renderAccountTree(tree) {
     const add = efundNode("button", "btn small pri", "新建组合");
     add.type = "button";
     add.addEventListener("click", () => openPortfolioCreate(top.id));
-    if (!top.archived && !top.has_snapshots) actions.append(add);
+    if (top.type !== "liability" && !top.archived && !top.has_snapshots) actions.append(add);
     actions.append(edit);
     head.append(actions);
     block.append(head);
@@ -2478,7 +2481,7 @@ function fillAccountOptions(tree) {
   }
   const parent = portfolioCreateForm.elements.parent_id;
   parent.replaceChildren();
-  for (const top of tree.accounts.filter((item) => !item.archived && !item.has_snapshots)) {
+  for (const top of tree.accounts.filter((item) => item.type !== "liability" && !item.archived && !item.has_snapshots)) {
     const option = document.createElement("option");
     option.value = top.id;
     option.textContent = top.name;
@@ -2513,6 +2516,10 @@ function syncAccountEdit() {
       throw new Error(`编辑表单缺少账户类型选项：${values.type}`);
     }
     typeSelect.value = values.type;
+    typeSelect.disabled = values.type === "liability";
+    const classification = accountEditForm.elements.classification;
+    classification.querySelector('[value="credit_card"]').hidden = values.type !== "liability";
+    classification.value = values.classification;
     accountEditForm.elements.currency.value = values.currency;
     accountEditForm.elements.owner.value = values.owner;
     const archive = accountEditForm.querySelector(".account-archive");
@@ -2624,7 +2631,8 @@ accountEditForm.addEventListener("submit", async (event) => {
       await call("AccountService.SaveAccount", {
         id: item.id,
         name: elements.name.value.trim(),
-        type: elements.type.value,
+        type: item.type === "liability" ? undefined : elements.type.value,
+        classification: elements.classification.value,
         currency: elements.currency.value.trim() || "CNY",
         owner: elements.owner.value.trim(),
       });
@@ -2755,6 +2763,36 @@ assignForm.addEventListener("submit", event => {
 
 /* ---------- navigation ---------- */
 
+const includeRealEstate = document.getElementById("include-real-estate");
+const confirmLargeChanges = document.getElementById("confirm-large-changes");
+
+includeRealEstate.addEventListener("change", async () => {
+  const enabled = includeRealEstate.checked;
+  includeRealEstate.disabled = true;
+  try {
+    await call("PreferencesService.SetIncludeRealEstate", enabled);
+  } catch (error) {
+    includeRealEstate.checked = !enabled;
+    showStatus(errorText(error), "error");
+    includeRealEstate.disabled = false;
+    return;
+  }
+  if (currentView === "overview") await showView("overview");
+});
+
+confirmLargeChanges.addEventListener("change", async () => {
+  const enabled = confirmLargeChanges.checked;
+  confirmLargeChanges.disabled = true;
+  try {
+    await call("PreferencesService.SetConfirmLargeChanges", enabled);
+  } catch (error) {
+    confirmLargeChanges.checked = !enabled;
+    showStatus(errorText(error), "error");
+  } finally {
+    confirmLargeChanges.disabled = false;
+  }
+});
+
 async function reloadOverview() {
   renderOverview(await call("OverviewService.Get"));
 }
@@ -2779,7 +2817,13 @@ async function showView(view) {
   try {
     if (view === "overview") await reloadOverview();
     else if (view === "pending") await reloadPending();
-    else if (view === "accounts") await reloadAccounts();
+    else if (view === "settings") {
+      confirmLargeChanges.disabled = true;
+      const prefs = await call("PreferencesService.Get");
+      confirmLargeChanges.checked = prefs.confirm_large_changes;
+      confirmLargeChanges.disabled = false;
+      await loadMCPSettings();
+    } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
     else if (view === "efund" && efundPreview) renderEfund(efundPreview);
   } catch (error) {
@@ -2796,7 +2840,7 @@ refresh.addEventListener("click", () => {
   else if (currentView === "pending") showView("pending");
   else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
   else if (currentView === "accounts" || currentView === "purposes") showView(currentView);
-  else if (currentView === "settings") loadMCPSettings();
+  else if (currentView === "settings") showView("settings");
   else previewLoanForm();
 });
 
@@ -2806,5 +2850,15 @@ const loadMCPSettings = bindMCPSettings({
   warning: document.getElementById("mcp-warning"),
 }, call, showStatus);
 
+function refreshOverviewAtMidnight() {
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  setTimeout(() => {
+    refreshOverviewAtMidnight();
+    if (currentView === "overview") showView("overview");
+  }, midnight.getTime() - Date.now());
+}
+
 showView("overview");
+refreshOverviewAtMidnight();
 loadMCPSettings();

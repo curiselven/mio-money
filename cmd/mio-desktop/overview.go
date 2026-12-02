@@ -18,31 +18,34 @@ func NewOverviewService(svc *domain.Service) *OverviewService {
 }
 
 type OverviewAccount struct {
-	AccountID    string               `json:"account_id"`
-	Name         string               `json:"name"`
-	Type         domain.AccountType   `json:"type"`
-	AsOf         string               `json:"as_of,omitempty"`
-	ValueCents   int64                `json:"value_cents"`
-	SharePercent float64              `json:"share_percent"`
-	CashCents    *int64               `json:"cash_cents,omitempty"`
-	Items        []domain.Item        `json:"items"`
-	Loan         *domain.LoanBriefing `json:"loan,omitempty"`
-	ParentID     string               `json:"parent_id,omitempty"`
-	Depth        int                  `json:"depth"`
-	HasChildren  bool                 `json:"has_children"`
+	Classification string               `json:"classification,omitempty"`
+	Excluded       bool                 `json:"excluded,omitempty"`
+	AccountID      string               `json:"account_id"`
+	Name           string               `json:"name"`
+	Type           domain.AccountType   `json:"type"`
+	AsOf           string               `json:"as_of,omitempty"`
+	ValueCents     int64                `json:"value_cents"`
+	SharePercent   float64              `json:"share_percent"`
+	CashCents      *int64               `json:"cash_cents,omitempty"`
+	Items          []domain.Item        `json:"items"`
+	Loan           *domain.LoanBriefing `json:"loan,omitempty"`
+	ParentID       string               `json:"parent_id,omitempty"`
+	Depth          int                  `json:"depth"`
+	HasChildren    bool                 `json:"has_children"`
 }
 
 type Overview struct {
-	AsOf             string                `json:"as_of,omitempty"`
-	NetCents         int64                 `json:"net_cents"`
-	AssetsCents      int64                 `json:"assets_cents"`
-	LiabilitiesCents int64                 `json:"liabilities_cents"`
-	ChangeCents      *int64                `json:"change_cents,omitempty"`
-	ChangePercent    *float64              `json:"change_percent,omitempty"`
-	Accounts         []OverviewAccount     `json:"accounts"`
-	History          []domain.HistoryPoint `json:"history"`
-	PendingCount     int                   `json:"pending_count"`
-	Empty            bool                  `json:"empty"`
+	IncludeRealEstate bool                  `json:"include_real_estate"`
+	AsOf              string                `json:"as_of,omitempty"`
+	NetCents          int64                 `json:"net_cents"`
+	AssetsCents       int64                 `json:"assets_cents"`
+	LiabilitiesCents  int64                 `json:"liabilities_cents"`
+	ChangeCents       *int64                `json:"change_cents,omitempty"`
+	ChangePercent     *float64              `json:"change_percent,omitempty"`
+	Accounts          []OverviewAccount     `json:"accounts"`
+	History           []domain.HistoryPoint `json:"history"`
+	PendingCount      int                   `json:"pending_count"`
+	Empty             bool                  `json:"empty"`
 }
 
 func (s *OverviewService) Get() (*Overview, error) {
@@ -51,11 +54,15 @@ func (s *OverviewService) Get() (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
-	netWorth, err := s.svc.NetWorth(ctx, "")
+	prefs, err := s.svc.Preferences(ctx)
 	if err != nil {
 		return nil, err
 	}
-	history, err := s.svc.History(ctx, "", "", "")
+	netWorth, err := s.svc.NetWorthIncludingRealEstate(ctx, "", prefs.IncludeRealEstate)
+	if err != nil {
+		return nil, err
+	}
+	history, err := s.svc.HistoryIncludingRealEstate(ctx, "", "", "", prefs.IncludeRealEstate)
 	if err != nil {
 		return nil, err
 	}
@@ -88,13 +95,14 @@ func (s *OverviewService) Get() (*Overview, error) {
 	}
 
 	out := &Overview{
-		NetCents:         netWorth.NetCents,
-		AssetsCents:      netWorth.AssetsCents,
-		LiabilitiesCents: netWorth.LiabilitiesCents,
-		Accounts:         make([]OverviewAccount, 0, len(active)),
-		History:          history.Points,
-		PendingCount:     len(pending) + len(purposeChanges),
-		Empty:            len(active) == 0 && len(history.Points) == 0,
+		IncludeRealEstate: prefs.IncludeRealEstate,
+		NetCents:          netWorth.NetCents,
+		AssetsCents:       netWorth.AssetsCents,
+		LiabilitiesCents:  netWorth.LiabilitiesCents,
+		Accounts:          make([]OverviewAccount, 0, len(active)),
+		History:           history.Points,
+		PendingCount:      len(pending) + len(purposeChanges),
+		Empty:             len(active) == 0 && len(history.Points) == 0,
 	}
 	if len(history.Points) > 0 {
 		out.AsOf = history.Points[len(history.Points)-1].AsOf
@@ -115,7 +123,8 @@ func (s *OverviewService) Get() (*Overview, error) {
 		value := h.TotalCents
 		share := 0.0
 		// Gross assets keep leveraged asset accounts at or below 100%.
-		if out.AssetsCents != 0 {
+		excluded := !prefs.IncludeRealEstate && account.Classification == domain.ClassificationRealEstate
+		if !excluded && out.AssetsCents != 0 {
 			share = float64(value) / float64(out.AssetsCents) * 100
 		}
 		items := h.Items
@@ -123,10 +132,11 @@ func (s *OverviewService) Get() (*Overview, error) {
 			items = []domain.Item{}
 		}
 		out.Accounts = append(out.Accounts, OverviewAccount{
-			AccountID:    account.ID,
-			Name:         account.Name,
-			Type:         account.Type,
-			AsOf:         account.LastSnapshotAsOf,
+			AccountID:      account.ID,
+			Name:           account.Name,
+			Type:           account.Type,
+			AsOf:           h.AsOf,
+			Classification: account.Classification, Excluded: excluded,
 			ValueCents:   value,
 			SharePercent: share,
 			CashCents:    h.CashCents,

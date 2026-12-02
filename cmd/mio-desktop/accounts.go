@@ -15,6 +15,7 @@ type AccountService struct {
 }
 
 type AccountManageItem struct {
+	Classification   string             `json:"classification,omitempty"`
 	ID               string             `json:"id"`
 	Name             string             `json:"name"`
 	Platform         string             `json:"platform,omitempty"`
@@ -37,13 +38,14 @@ type AccountTree struct {
 }
 
 type AccountFormInput struct {
-	ID       string             `json:"id,omitempty"`
-	Name     string             `json:"name"`
-	Platform string             `json:"platform,omitempty"`
-	Type     domain.AccountType `json:"type,omitempty"`
-	Currency string             `json:"currency,omitempty"`
-	Owner    *string            `json:"owner,omitempty"`
-	Archived *bool              `json:"archived,omitempty"`
+	Classification *string            `json:"classification,omitempty"`
+	ID             string             `json:"id,omitempty"`
+	Name           string             `json:"name"`
+	Platform       string             `json:"platform,omitempty"`
+	Type           domain.AccountType `json:"type,omitempty"`
+	Currency       string             `json:"currency,omitempty"`
+	Owner          *string            `json:"owner,omitempty"`
+	Archived       *bool              `json:"archived,omitempty"`
 }
 
 type PortfolioFormInput struct {
@@ -83,9 +85,6 @@ func (s *AccountService) List() (*AccountTree, error) {
 		if account.Owner != "" {
 			owners[account.Owner] = true
 		}
-		if account.Type == domain.AccountLiability {
-			continue
-		}
 		hasSnapshots, err := s.st.HasAnySnapshot(ctx, account.ID)
 		if err != nil {
 			return nil, err
@@ -95,7 +94,7 @@ func (s *AccountService) List() (*AccountTree, error) {
 			return nil, err
 		}
 		item := AccountManageItem{
-			ID: account.ID, Name: account.Name, Platform: account.Platform,
+			Classification: account.Classification, ID: account.ID, Name: account.Name, Platform: account.Platform,
 			Type: account.Type, Currency: account.Currency, Owner: account.Owner,
 			ParentID: account.ParentID, Archived: account.Archived,
 			HasSnapshots: hasSnapshots, HasChildren: hasChildren,
@@ -155,7 +154,7 @@ func (s *AccountService) SaveAccount(in AccountFormInput) (*domain.Account, erro
 	}
 	return s.svc.UpsertAccount(context.Background(), domain.UpsertAccountInput{
 		ID: in.ID, Name: in.Name, Platform: in.Platform, Type: in.Type,
-		Currency: in.Currency, Owner: in.Owner, Archived: in.Archived,
+		Currency: in.Currency, Owner: in.Owner, Archived: in.Archived, Classification: in.Classification,
 	})
 }
 

@@ -106,8 +106,10 @@ func run() error {
 		return err
 	}
 
-	if err := s.tool("confirm_snapshot", map[string]any{"snapshot_id": submitted.SnapshotID}, nil); err != nil {
-		return err
+	if submitted.Status == "pending" {
+		if err := s.tool("confirm_snapshot", map[string]any{"snapshot_id": submitted.SnapshotID}, nil); err != nil {
+			return err
+		}
 	}
 	if err := s.tool("get_net_worth", map[string]any{"as_of": "2026-11-01"}, nil); err != nil {
 		return err

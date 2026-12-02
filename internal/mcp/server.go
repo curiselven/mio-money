@@ -38,7 +38,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_snapshot",
-		Description: "Store a pending snapshot of one account and return a diff preview. Nothing goes live until confirm_snapshot. Amounts are integer cents. quantity is a decimal string. Empty items means the position is fully closed.",
+		Description: "Submit a snapshot and return its status and diff. By default it is confirmed immediately. When confirmation is enabled it is pending: show the preview and confirm after user approval; anomalies require desktop review. Amounts are integer cents. quantity is a decimal string. Empty items means the position is fully closed.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SubmitSnapshotInput) (*sdk.CallToolResult, domain.SubmitResult, error) {
 		if in.Source == string(domain.SourceEfundImport) || in.Source == string(domain.SourceLoan) {
 			return nil, domain.SubmitResult{}, errors.New("该来源不能通过 MCP submit_snapshot 写入")
@@ -61,7 +61,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "confirm_snapshot",
-		Description: "Make a pending snapshot live. Refuses when an anomaly rule is hit (large total change, disappearing position, negative quantity/value, currency mismatch); the user must confirm on the desktop app.",
+		Description: "Only call for a pending snapshot. Make it live. Refuses when an anomaly rule is hit (large total change, disappearing position, negative quantity/value, currency mismatch); the user must confirm on the desktop app.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SnapshotIDInput) (*sdk.CallToolResult, domain.Snapshot, error) {
 		snapshot, err := svc.Confirm(ctx, in.SnapshotID)
 		if err != nil {
@@ -105,7 +105,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_loan_terms",
-		Description: "Set or reset the repayment terms of a liability account. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
+		Description: "Set or reset the repayment terms of a liability account. Supports interest_only with principal due at maturity. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanTermsInput) (*sdk.CallToolResult, domain.LoanTerms, error) {
 		terms, err := svc.SetLoanTerms(ctx, domain.SetLoanTermsInput{
 			AccountID:            in.AccountID,
@@ -124,7 +124,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_loan_history",
-		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date (period 1 interest uses actual days / 360), first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
+		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date (period 1 interest uses actual days / 360), first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. For interest_only, principal is due at maturity and prepayments are unsupported. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanHistoryInput) (*sdk.CallToolResult, domain.LoanHistory, error) {
 		changes := make([]domain.LoanRateChange, len(in.RateChanges))
 		for i, c := range in.RateChanges {
@@ -185,7 +185,7 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_holdings",
-		Description: "Current holdings from the latest confirmed snapshot, for one account or all accounts when account_id is omitted.",
+		Description: "Current holdings from confirmed observations and scheduled loan balances, for one account or all accounts when account_id is omitted.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in OptionalAccountIDInput) (*sdk.CallToolResult, HoldingsOutput, error) {
 		holdings, err := svc.Holdings(ctx, in.AccountID)
 		if err != nil {
@@ -196,9 +196,9 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_net_worth",
-		Description: "Net worth = assets - liabilities, grouped by account type and account. Uses each account's latest confirmed snapshot on or before as_of; omit as_of for the latest data. Liability values are reported as positive liabilities_cents.",
+		Description: "Net worth = assets - liabilities, grouped by account type and account. Includes real estate by default; set exclude_real_estate to omit marked accounts. Uses confirmed observations and scheduled loan balances at as_of (default current). Liability values are reported as positive liabilities_cents.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in AsOfInput) (*sdk.CallToolResult, domain.NetWorth, error) {
-		nw, err := svc.NetWorth(ctx, in.AsOf)
+		nw, err := svc.NetWorthIncludingRealEstate(ctx, in.AsOf, !in.ExcludeRealEstate)
 		if err != nil {
 			return nil, domain.NetWorth{}, err
 		}
@@ -207,9 +207,9 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_history",
-		Description: "Time series of confirmed snapshot values. With account_id: that account's total per date. Without: net worth per date. from/to are optional YYYY-MM-DD bounds.",
+		Description: "Time series of effective account values including scheduled loan balances. With account_id: that account's total per date. Without: net worth per date. from/to are optional YYYY-MM-DD bounds.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in HistoryInput) (*sdk.CallToolResult, domain.History, error) {
-		history, err := svc.History(ctx, in.AccountID, in.From, in.To)
+		history, err := svc.HistoryIncludingRealEstate(ctx, in.AccountID, in.From, in.To, !in.ExcludeRealEstate)
 		if err != nil {
 			return nil, domain.History{}, err
 		}

@@ -12,6 +12,14 @@ import (
 )
 
 func (s *Store) InsertSnapshot(ctx context.Context, sn *domain.Snapshot) error {
+	return s.insertSnapshot(ctx, sn, nil)
+}
+
+func (s *Store) InsertSubmittedSnapshot(ctx context.Context, sn *domain.Snapshot, entry domain.AuditEntry) error {
+	return s.insertSnapshot(ctx, sn, &entry)
+}
+
+func (s *Store) insertSnapshot(ctx context.Context, sn *domain.Snapshot, entry *domain.AuditEntry) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -29,6 +37,12 @@ func (s *Store) InsertSnapshot(ctx context.Context, sn *domain.Snapshot) error {
 			(snapshot_id, position, name, code, quantity, market_value_cents, cost_cents, note)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 			sn.ID, i, it.Name, it.Code, it.Quantity, it.MarketValueCents, nullableCents(it.CostCents), it.Note); err != nil {
+			return err
+		}
+	}
+	if entry != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at) VALUES (?,?,?,?,?)`,
+			entry.Action, entry.AccountID, entry.SnapshotID, entry.Detail, formatTime(entry.CreatedAt)); err != nil {
 			return err
 		}
 	}
@@ -193,7 +207,7 @@ func (s *Store) ListConfirmed(ctx context.Context, accountID, from, to string) (
 		q += ` AND s.as_of <= ?`
 		args = append(args, to)
 	}
-	q += ` ORDER BY s.as_of, s.confirmed_at`
+	q += ` ORDER BY s.as_of, s.confirmed_at, s.rowid`
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, err
