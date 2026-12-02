@@ -58,7 +58,7 @@ func ServeReadOnly(ctx context.Context, ln net.Listener, dbPath, token string, r
 	if err := st.CheckReadOnlySchema(ctx); err != nil {
 		return err
 	}
-	return serveMCP(ctx, ln, dbPath, mcp.NewReadOnlyServer(domain.NewService(st, 0)), LocalConfig(token), readOnlyProof, ready)
+	return serveMCP(ctx, ln, dbPath, mcp.NewReadOnlyServer(domain.NewService(st, 0), st), LocalConfig(token), readOnlyProof, ready)
 }
 
 func LocalConfig(token string) Config {
@@ -66,8 +66,8 @@ func LocalConfig(token string) Config {
 }
 
 // ServeWritable uses the caller's database, anomaly threshold and startup loan sync.
-func ServeWritable(ctx context.Context, ln net.Listener, dbPath string, svc *domain.Service, cfg Config, ready func()) error {
-	return serveMCP(ctx, ln, dbPath, mcp.NewServer(svc), cfg, writableProof, ready)
+func ServeWritable(ctx context.Context, ln net.Listener, dbPath string, svc *domain.Service, st *store.Store, cfg Config, ready func()) error {
+	return serveMCP(ctx, ln, dbPath, mcp.NewServer(svc, st), cfg, writableProof, ready)
 }
 
 func serveMCP(ctx context.Context, ln net.Listener, dbPath string, server *sdk.Server, cfg Config, proofRole string, ready func()) error {

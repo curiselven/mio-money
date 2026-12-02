@@ -157,7 +157,7 @@ func newTestServer(t *testing.T, sessionIdle time.Duration) (*httptest.Server, *
 	t.Cleanup(func() { st.Close() })
 
 	handler, err := httpserver.NewHandler(
-		mioserver.NewServer(domain.NewService(st, 0.2)),
+		mioserver.NewServer(domain.NewService(st, 0.2), st),
 		httpserver.Config{
 			Token:        testToken,
 			AllowedCIDRs: []string{"127.0.0.1/32", "::1/128"},

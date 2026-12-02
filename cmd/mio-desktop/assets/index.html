@@ -7,30 +7,43 @@
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <header class="topbar">
+  <aside class="sidebar">
     <span class="logo">MIO<i>.</i></span>
-    <nav class="nav" role="tablist" aria-label="页面">
-      <button class="nav-item active" type="button" role="tab" data-view="overview" aria-selected="true">总览</button>
-      <button class="nav-item" type="button" role="tab" data-view="purposes" aria-selected="false">用途</button>
-      <button class="nav-item" type="button" role="tab" data-view="pending" aria-selected="false">
-        待确认<span id="pending-count" class="count" hidden></span>
-      </button>
-      <button class="nav-item" type="button" role="tab" data-view="efund" aria-selected="false">导入 · 基金E账户</button>
-      <button class="nav-item" type="button" role="tab" data-view="accounts" aria-selected="false">账户管理</button>
-      <button id="nav-loan" class="nav-item" type="button" role="tab" data-view="loan" aria-selected="false" hidden>房贷还款计划</button>
-      <button class="nav-item" type="button" role="tab" data-view="settings" aria-selected="false">
-        设置<span id="mcp-warning" class="efund-tag warn-tag" hidden>MCP 未开启</span>
-      </button>
+    <nav class="sidebar-nav" aria-label="主导航">
+      <section id="asset-nav" aria-label="资产" hidden>
+        <h2>资产</h2>
+        <button class="nav-item active" type="button" data-view="overview">总览</button>
+        <button class="nav-item" type="button" data-view="purposes">用途</button>
+        <button class="nav-item" type="button" data-view="pending">
+          待确认<span id="pending-count" class="count" hidden></span>
+        </button>
+        <button class="nav-item" type="button" data-view="efund">导入 · 基金E账户</button>
+        <button class="nav-item" type="button" data-view="accounts">账户管理</button>
+        <button id="nav-loan" class="nav-item" type="button" data-view="loan" hidden>房贷还款计划</button>
+      </section>
+      <section id="content-nav" aria-label="内容" hidden>
+        <h2>内容</h2>
+        <button class="nav-item" type="button" data-view="inbox">收集箱</button>
+        <button class="nav-item" type="button" data-view="topics">选题</button>
+        <button class="nav-item" type="button" data-view="drafts">草稿</button>
+        <button class="nav-item" type="button" data-view="board">看板</button>
+      </section>
+      <footer class="sidebar-footer">
+        <button class="nav-item" type="button" data-view="settings">设置</button>
+        <span id="mcp-connection" class="connection">MCP 状态读取中</span>
+        <span id="mcp-warning" class="efund-tag warn-tag" hidden>MCP 未开启</span>
+      </footer>
     </nav>
-    <div class="spacer"></div>
-    <span class="topbar-note">已确认快照与贷款计划 · CNY</span>
-    <button id="refresh" class="btn" type="button">刷新</button>
-  </header>
+  </aside>
 
-  <div id="status" class="status" role="status" hidden></div>
-
-  <main class="wrap">
-    <section id="overview-view" class="view">
+  <div class="workspace">
+    <div id="status" class="status" role="status" hidden></div>
+    <main class="wrap">
+    <div id="workspace-tools" class="workspace-tools">
+      <span class="muted" id="asset-note">已确认快照与贷款计划 · CNY</span>
+      <button id="refresh" class="btn small" type="button">刷新</button>
+    </div>
+    <section id="overview-view" class="view" hidden>
       <section id="overview-empty" class="panel guide" hidden>
         <h2>还没有资产数据</h2>
         <p>让 Agent 通过 MCP 的 <code>submit_snapshot</code> 写入第一份快照。默认直接生效，可在设置里开启大额变动确认。</p>
@@ -129,8 +142,36 @@
       <p class="page-sub">分配账户或组合的用途，请在「账户管理」中选择「编辑」。</p>
     </section>
 
+    <section id="content-view" class="view" hidden>
+      <header class="page-head">
+        <div><p class="eyebrow">内容</p><h1 id="content-title"></h1><p id="content-sub" class="page-sub"></p></div>
+        <button id="content-rescan" class="btn" type="button">重新扫描</button>
+      </header>
+      <div id="content-results" aria-live="polite"></div>
+      <dialog id="article-dialog" class="panel" aria-labelledby="article-title">
+        <header class="ph"><h2 id="article-title">文章预览</h2><form method="dialog"><button class="btn small">关闭</button></form></header>
+        <div class="article-paper"><p id="article-path" class="page-sub"></p><article id="article-body"></article></div>
+      </dialog>
+    </section>
+
     <section id="settings-view" class="view" hidden>
-      <header class="page-head"><h1>设置</h1></header>
+      <header class="page-head"><div><h1>设置</h1><p class="page-sub">管理本机的功能模块、文库和 MCP 服务。</p></div></header>
+      <section class="panel guide">
+        <h2>功能模块</h2>
+        <div class="module-grid">
+          <label class="module-option"><span><strong>资产</strong><small>账户、贷款、用途与待确认</small></span><input id="module-assets" type="checkbox" role="switch" disabled></label>
+          <label class="module-option"><span><strong>内容</strong><small>收集箱、写作看板与文章预览</small></span><input id="module-content" type="checkbox" role="switch" disabled></label>
+        </div>
+        <p>至少保留一个模块。关闭后，本地数据和设置会保留。</p>
+      </section>
+      <form id="vault-form" class="panel guide" hidden>
+        <h2>文库与扫描目录</h2>
+        <label class="field-label" for="vault-root">文库根目录</label>
+        <div class="vault-path"><input id="vault-root" class="in" placeholder="~/Documents/vault"><button id="choose-vault" class="btn" type="button">选择文件夹</button></div>
+        <p>每行填写一个相对目录或 Markdown 文件路径。文件所在的目录决定它在看板中的位置。</p>
+        <div class="module-grid" id="vault-mappings"></div>
+        <div class="form-actions"><span id="vault-note" role="status"></span><button class="btn pri" type="submit">保存文库设置</button></div>
+      </form>
       <section class="panel guide">
         <h2>变更确认</h2>
         <label><input type="checkbox" id="confirm-large-changes" disabled> 大额变动需要确认</label>
@@ -313,6 +354,7 @@
       <div id="loan-form-host"></div>
     </section>
   </main>
+  </div>
 
   <template id="card">
     <article class="card">

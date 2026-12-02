@@ -34,5 +34,6 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看平台、分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=pending`
 - `?page=purposes`
+- `?page=board`、`?page=article`、`?page=settings`（虚构文库的看板、文章预览与模块设置）
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

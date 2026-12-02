@@ -1,5 +1,5 @@
 // Loading MCP state is independent of rendering the overview.
-export function bindMCPSettings({ toggle, note, warning }, call, showStatus) {
+export function bindMCPSettings({ toggle, note, warning, connection }, call, showStatus) {
   let busy = false;
   toggle.addEventListener("change", async () => {
     const enabled = toggle.checked;
@@ -22,11 +22,15 @@ export function bindMCPSettings({ toggle, note, warning }, call, showStatus) {
     toggle.disabled = true;
     try {
       const settings = await call("MCPService.Get");
+      connection.textContent = settings.connected ? "MCP 已连接" : "MCP 未连接";
+      connection.classList.toggle("connected", Boolean(settings.connected));
       toggle.checked = settings.auto_start;
       note.textContent = settings.message;
       warning.hidden = !settings.warning;
       toggle.disabled = false;
     } catch {
+      connection.textContent = "MCP 状态未知";
+      connection.classList.remove("connected");
       note.textContent = "无法读取 MCP 设置，请刷新重试。";
       warning.hidden = false;
     } finally {

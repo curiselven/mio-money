@@ -68,7 +68,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 |---|---|---|
 | Mio 桌面自启 | 完整读写工具集，共用桌面的数据库和异常阈值 | 桌面启动入口执行一次 |
 | `mio`（stdio）或 `mio --http` | 完整读写工具集 | CLI 启动入口执行一次 |
-| `mio --http --read-only` | SQLite 只读连接，仅开放下方「读取」中的工具 | 跳过 |
+| `mio --http --read-only` | SQLite 只读连接，开放资产查询和已启用的文库查询 | 跳过 |
 
 桌面默认在后台监听 `127.0.0.1:7420`，设置开关在下次启动时生效。桌面实例和只读 CLI 从数据库同目录的 `mcp-http-token` 读取凭据，文件缺失时使用 `MIO_HTTP_TOKEN`。可写 CLI 使用 `MIO_HTTP_TOKEN`。MCP 请求须携带 Bearer token，桌面自启服务的空闲会话在 30 分钟后过期。
 
@@ -102,6 +102,19 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
+
+### 本地文库（只读）
+
+在桌面设置中开启「内容」并指定文库和扫描映射后，桌面、CLI 的 stdio 和 HTTP 模式都可以读取文章。关闭内容后，重新列举工具时以下四项会消失，已有会话也无法继续读取。资产开关控制桌面入口，资产工具沿用原有规则。
+
+| 工具 | 输入 | 返回 |
+| --- | --- | --- |
+| `content_list` | `{}` | 文章标题、文库相对路径、状态、字数 |
+| `content_search` | `{"title":"纸舟"}` | 标题包含指定文字的清单 |
+| `content_read` | `{"path":"wechat/topics/boat.md"}` | 单篇文章的信息和原始 Markdown |
+| `content_inbox` | `{}` | 状态为 `inbox` 的清单 |
+
+每次查询从映射路径读取文件。重叠映射取最具体的路径，状态取值为 `inbox`、`topics`、`drafts`、`published`。文库内部的符号链接跳过。图片目录不列为文章，桌面预览可按文章或文库相对路径显示已有 PNG、JPEG、GIF 和 WebP。单次正文和单张图片预览上限均为 32 MiB。Mio 仅在自己的数据库里保存开关、文库路径和映射。
 
 ### 用途和目标
 

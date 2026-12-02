@@ -12,16 +12,19 @@ import (
 
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/httpserver"
+	"github.com/curiselven/mio-money/internal/store"
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
 type MCPSettings struct {
+	Connected bool   `json:"connected"`
 	AutoStart bool   `json:"auto_start"`
 	Message   string `json:"message"`
 	Warning   bool   `json:"warning"`
 }
 
 type MCPService struct {
+	store    *store.Store
 	svc      *domain.Service
 	dbPath   string
 	addr     string
@@ -33,8 +36,8 @@ type MCPService struct {
 	settings MCPSettings
 }
 
-func newMCPService(dbPath, addr string, svc *domain.Service) *MCPService {
-	return &MCPService{svc: svc, dbPath: dbPath, addr: addr, ready: make(chan struct{}), done: make(chan struct{})}
+func newMCPService(dbPath, addr string, svc *domain.Service, st *store.Store) *MCPService {
+	return &MCPService{store: st, svc: svc, dbPath: dbPath, addr: addr, ready: make(chan struct{}), done: make(chan struct{})}
 }
 
 func (s *MCPService) ServiceStartup(parent context.Context, _ application.ServiceOptions) error {
@@ -61,53 +64,62 @@ func (s *MCPService) run(ctx context.Context) {
 	_, err := os.Stat(s.disabledPath())
 	switch {
 	case err == nil:
-		s.report("本次启动已跳过 MCP。", false)
+		s.report("本次启动已跳过 MCP。", mcpOffline)
 		return
 	case !errors.Is(err, os.ErrNotExist):
-		s.report("无法读取 MCP 设置，请检查数据目录权限。", true)
+		s.report("无法读取 MCP 设置，请检查数据目录权限。", mcpWarning)
 		return
 	}
 	s.settings.AutoStart = true
 	host, _, err := net.SplitHostPort(s.addr)
 	if err != nil || host != "127.0.0.1" {
-		s.report("桌面 MCP 只允许监听 127.0.0.1，请检查启动参数。", true)
+		s.report("桌面 MCP 只允许监听 127.0.0.1，请检查启动参数。", mcpWarning)
 		return
 	}
 	token, tokenErr := httpserver.ReadToken(s.dbPath)
 	ln, err := httpserver.ListenLoopback(s.addr)
 	if errors.Is(err, syscall.EADDRINUSE) {
 		if httpserver.IsMioPeer(ctx, s.addr, s.dbPath, token) {
-			s.report("正在使用已有的 Mio MCP 服务。", false)
+			s.report("正在使用已有的 Mio MCP 服务。", mcpConnected)
 		} else if ctx.Err() != nil {
-			s.report("MCP 已停止。", false)
+			s.report("MCP 已停止。", mcpOffline)
 		} else {
-			s.report("MCP 端口已占用，未能验证为当前数据库的 Mio 服务。请检查占用程序后重启 Mio。", true)
+			s.report("MCP 端口已占用，未能验证为当前数据库的 Mio 服务。请检查占用程序后重启 Mio。", mcpWarning)
 		}
 		return
 	}
 	if err != nil {
-		s.report("无法监听本机 MCP 端口，请检查网络设置后重启 Mio。", true)
+		s.report("无法监听本机 MCP 端口，请检查网络设置后重启 Mio。", mcpWarning)
 		return
 	}
 	if tokenErr != nil {
 		ln.Close()
-		s.report(tokenErr.Error(), true)
+		s.report(tokenErr.Error(), mcpWarning)
 		return
 	}
-	if err := httpserver.ServeWritable(ctx, ln, s.dbPath, s.svc, httpserver.LocalConfig(token), func() {
-		s.report("可写 MCP 已启动，退出 Mio 时关闭。", false)
+	if err := httpserver.ServeWritable(ctx, ln, s.dbPath, s.svc, s.store, httpserver.LocalConfig(token), func() {
+		s.report("可写 MCP 已启动，退出 Mio 时关闭。", mcpConnected)
 	}); err != nil {
-		s.report("MCP 启动或运行失败，请检查数据库和本机端口后重启 Mio。", true)
+		s.report("MCP 启动或运行失败，请检查数据库和本机端口后重启 Mio。", mcpWarning)
 	}
 }
 
-func (s *MCPService) report(message string, warning bool) {
-	if warning {
+type mcpState int
+
+const (
+	mcpOffline mcpState = iota
+	mcpConnected
+	mcpWarning
+)
+
+func (s *MCPService) report(message string, state mcpState) {
+	if state == mcpWarning {
 		log.Printf("MCP: %s", message)
 	}
 	s.mu.Lock()
 	s.settings.Message = message
-	s.settings.Warning = warning
+	s.settings.Warning = state == mcpWarning
+	s.settings.Connected = state == mcpConnected
 	s.mu.Unlock()
 	s.once.Do(func() { close(s.ready) })
 }

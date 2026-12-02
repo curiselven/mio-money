@@ -27,6 +27,7 @@ const fictionalToken = "fictional-mio-test-credential"
 type mcpTestDB struct {
 	path string
 	svc  *domain.Service
+	st   *store.Store
 }
 
 func mcpFixture(t *testing.T) mcpTestDB {
@@ -41,7 +42,7 @@ func mcpFixture(t *testing.T) mcpTestDB {
 	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	return mcpTestDB{path, domain.NewService(st, 0.05)}
+	return mcpTestDB{path, domain.NewService(st, 0.05), st}
 }
 
 func freeAddress(t *testing.T) string {
@@ -56,7 +57,7 @@ func freeAddress(t *testing.T) string {
 
 func (db mcpTestDB) startDesktop(t *testing.T, addr string) *MCPService {
 	t.Helper()
-	s := newMCPService(db.path, addr, db.svc)
+	s := newMCPService(db.path, addr, db.svc, db.st)
 	if err := s.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +185,7 @@ func TestDesktopMCPReusesExternalService(t *testing.T) {
 				if mode == "read-only" {
 					done <- httpserver.ServeReadOnly(externalCtx, ln, db.path, fictionalToken, onReady)
 				} else {
-					done <- httpserver.ServeWritable(externalCtx, ln, db.path, db.svc, httpserver.LocalConfig(fictionalToken), onReady)
+					done <- httpserver.ServeWritable(externalCtx, ln, db.path, db.svc, db.st, httpserver.LocalConfig(fictionalToken), onReady)
 				}
 			}()
 			defer func() { stop(); <-done }()
@@ -298,7 +299,7 @@ func TestDesktopMCPStartupDoesNotWaitForProbe(t *testing.T) {
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { close(entered); <-r.Context().Done() }))
 	defer slow.Close()
 	u, _ := url.Parse(slow.URL)
-	s := newMCPService(db.path, u.Host, db.svc)
+	s := newMCPService(db.path, u.Host, db.svc, db.st)
 	began := time.Now()
 	if err := s.ServiceStartup(t.Context(), application.ServiceOptions{}); err != nil {
 		t.Fatal(err)

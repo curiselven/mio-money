@@ -25,7 +25,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	server := mioserver.NewServer(domain.NewService(st, 0.2))
+	server := mioserver.NewServer(domain.NewService(st, 0.2), st)
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
 		t.Fatal(err)
@@ -266,7 +266,7 @@ func TestMCPRejectsDesktopOnlySources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := mioserver.NewServer(svc)
+	server := mioserver.NewServer(svc, st)
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
 		t.Fatal(err)
@@ -303,7 +303,7 @@ func TestMCPUpsertPortfolioFollowsParent(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	server := mioserver.NewServer(domain.NewService(st, 0.2))
+	server := mioserver.NewServer(domain.NewService(st, 0.2), st)
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
 		t.Fatal(err)

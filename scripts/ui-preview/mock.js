@@ -690,11 +690,28 @@
   };
 
   let mcpAutoStart = true;
+  const articles = [
+    { title: "纸舟实验", path: "ideas/card.md", status: "inbox", words: 12 },
+    { title: "纸桥的跨度", path: "writing/topics/bridge.md", status: "topics", words: 28 },
+    { title: "折纸风车", path: "writing/drafts/windmill.md", status: "drafts", words: 17 },
+    { title: "小船下水", path: "writing/published/boat.md", status: "published", words: 32 },
+  ];
+  let modules = { assets: true, content: true, root: "~/Documents/vault",
+    mappings: articles.map(({ path, status }) => ({ path: path.slice(0, path.lastIndexOf("/")), status })) };
   globalThis.wails = {
     Call: {
       async ByName(rawName, ...args) {
         const name = rawName.replace(/^main\./, "");
         switch (name) {
+          case "ContentService.Settings": return modules;
+          case "ContentService.SaveSettings": modules = args[0]; return;
+          case "ContentService.ChooseRoot": return "~/Documents/vault";
+          case "ContentService.CheckRoot": return;
+          case "ContentService.List": return articles;
+          case "ContentService.Read": {
+            const item = articles.find(entry => entry.path === args[0]);
+            return { ...item, body: "# " + item.title + "\n\n这是一篇用于预览的虚构手记。" };
+          }
           case "PreferencesService.Get": return prefs;
           case "PreferencesService.AccountLayout":
             return JSON.parse(localStorage.getItem("mio-preview-layout") || '{"mode":"manual"}');
@@ -711,7 +728,7 @@
           case "PreferencesService.SetConfirmLargeChanges": prefs.confirm_large_changes=args[0]; return;
           case "PreferencesService.SetIncludeRealEstate": overview.include_real_estate=args[0]; return;
           case "MCPService.Get":
-            return { auto_start: mcpAutoStart, message: "可写 MCP 已启动，退出 Mio 时关闭。", warning: false };
+            return { auto_start: mcpAutoStart, connected: true, message: "可写 MCP 已启动，退出 Mio 时关闭。", warning: false };
           case "MCPService.SetAutoStart":
             mcpAutoStart = args[0];
             return null;
@@ -792,7 +809,7 @@
     const nav = document.querySelector(`.nav-item[data-view="${target}"]`);
     await waitFor(() => nav);
     nav.click();
-    await waitFor(() => !document.getElementById(`${target}-view`).hidden);
+    await waitFor(() => !document.getElementById(target === "board" ? "content-view" : `${target}-view`).hidden);
   }
 
   async function loadImport() {
@@ -828,6 +845,13 @@
         const editor = '[data-edit-id="acc_broker"]';
         await waitFor(() => document.querySelector(editor));
         document.querySelector(editor).click();
+      } else if (page === "board" || page === "article") {
+        await openPage("board");
+        await waitFor(() => document.querySelector(".article-link"));
+        if (page === "article") {
+          document.querySelector(".article-link").click();
+          await waitFor(() => document.querySelector("#article-body p"));
+        }
       } else if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
       else if (page === "import" || page === "import-done") await loadImport();
       document.documentElement.dataset.previewReady = page;

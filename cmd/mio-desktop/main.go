@@ -48,12 +48,13 @@ func main() {
 		Services: []application.Service{
 			application.NewService(pending),
 			application.NewService(&PreferencesService{st}),
+			application.NewService(&ContentService{st}),
 			application.NewService(&PurposeService{svc}),
 			application.NewService(overview),
 			application.NewService(loans),
 			application.NewService(efundImport),
 			application.NewService(accounts),
-			application.NewService(newMCPService(*dbPath, *mcpAddr, svc)),
+			application.NewService(newMCPService(*dbPath, *mcpAddr, svc, st)),
 		},
 		Assets: application.AssetOptions{
 			Handler:        application.AssetFileServerFS(assets),

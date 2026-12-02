@@ -43,6 +43,10 @@ func TestReadOnlyAcceptsSchemaBeforeAccountLayout(t *testing.T) {
 	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
 		t.Fatal(err)
 	}
+	settings, err := st.ModuleSettings(t.Context())
+	if err != nil || !settings.Assets || settings.Content {
+		t.Fatalf("old database modules: %+v %v", settings, err)
+	}
 }
 
 func writeSchemaDB(t *testing.T, version int, parentColumn bool) string {

@@ -107,6 +107,7 @@
 
 | Token | 值 | 用途 |
 |---|---|---|
+| `--sidebar-width` | `152px` | 桌面分组导航宽度 |
 | `--account-snapshot-col` | `156px` | 账户管理快照列的金额与日期 |
 | `--account-action-col` | `120px` | 用途页进度条宽度 |
 
@@ -263,7 +264,7 @@
 
 ## 页面布局
 
-- 顶栏 `.topbar`：固定 52px，左侧品牌，中间导航，右侧全局状态。导航项选中用 `--clay` 下边框。
+- 侧栏 `.sidebar` 按资产与内容分组，底部保留设置和 MCP 状态。当前页面使用 `--clay-soft` 底色。
 - 主内容 `.wrap`：最大宽度 1100px，水平居中，内边距 `--space-4 --space-5 --space-6`。
 - 首页：KPI 四列 `.kpis`，下接图表 + 配置 `.row2`，再接账户表 `.table-wrap`。
 - 双栏 `.row2`：主栏 `minmax(0, 1fr)`，侧栏 330px；920px 以下变单列。

@@ -6,6 +6,8 @@ import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationT
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
+import { availableView, contentViews } from "./content.mjs";
+import { bindContent } from "./content_view.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
@@ -3025,15 +3027,27 @@ async function reloadOverview() {
   renderOverview(await call("OverviewService.Get"));
 }
 
+const content = bindContent(call, efundNode, errorText, showStatus, showView, modules => {
+  const next = availableView(currentView, modules);
+  if (next !== currentView) showView(next);
+});
+document.getElementById("content-rescan").addEventListener("click", () => content.list(currentView));
+
 async function showView(view, successMessage = "") {
+  view = availableView(view, content.settings);
   if (view === "loan" && !loanAccount) view = "overview";
   if (currentView === "efund" && view !== "efund") resetEfundSession();
   currentView = view;
   for (const item of navItems) {
     const active = item.dataset.view === view;
     item.classList.toggle("active", active);
-    item.setAttribute("aria-selected", String(active));
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
   }
+  const isContent = contentViews.includes(view);
+  document.getElementById("content-view").hidden = !isContent;
+  document.getElementById("workspace-tools").hidden = isContent;
+  document.getElementById("asset-note").hidden = view === "settings";
   settingsView.hidden = view !== "settings";
   overviewView.hidden = view !== "overview";
   pendingView.hidden = view !== "pending";
@@ -3043,9 +3057,11 @@ async function showView(view, successMessage = "") {
   purposesView.hidden = view !== "purposes";
   hideStatus();
   try {
-    if (view === "overview") await reloadOverview();
+    if (isContent) await content.list(view);
+    else if (view === "overview") await reloadOverview();
     else if (view === "pending") await reloadPending();
     else if (view === "settings") {
+      content.checkRoot();
       confirmLargeChanges.disabled = true;
       const prefs = await call("PreferencesService.Get");
       confirmLargeChanges.checked = prefs.confirm_large_changes;
@@ -3077,6 +3093,7 @@ const loadMCPSettings = bindMCPSettings({
   toggle: document.getElementById("mcp-autostart"),
   note: document.getElementById("mcp-state"),
   warning: document.getElementById("mcp-warning"),
+  connection: document.getElementById("mcp-connection"),
 }, call, showStatus);
 
 function refreshOverviewAtMidnight() {
@@ -3088,6 +3105,13 @@ function refreshOverviewAtMidnight() {
   }, midnight.getTime() - Date.now());
 }
 
-showView("overview");
+try {
+  await content.loadSettings();
+  await showView("overview");
+} catch (error) {
+  content.renderModules();
+  await showView("overview");
+  showStatus("无法读取模块设置，请重新打开应用。" + errorText(error), "error");
+}
 refreshOverviewAtMidnight();
 loadMCPSettings();

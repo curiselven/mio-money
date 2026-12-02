@@ -102,14 +102,14 @@ func main() {
 		if err != nil {
 			log.Fatalf("http server: %v", err)
 		}
-		if err := httpserver.ServeWritable(ctx, ln, *dbPath, svc, httpCfg, func() {
+		if err := httpserver.ServeWritable(ctx, ln, *dbPath, svc, st, httpCfg, func() {
 			log.Printf("mio HTTP MCP listening on %s", ln.Addr())
 		}); err != nil {
 			log.Fatalf("http server: %v", err)
 		}
 		return
 	}
-	if err := mioserver.NewServer(svc).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
+	if err := mioserver.NewServer(svc, st).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("mcp server: %v", err)
 	}
 }

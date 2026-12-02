@@ -69,8 +69,8 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Version 12 only adds desktop preferences. A v11 database still supports all CLI queries.
-	if current == 12 {
+	// Versions 12 and 13 add optional settings. Asset queries still support v11.
+	if current == 12 || current == 13 {
 		current = 11
 	}
 	if version < current {
