@@ -40,7 +40,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"submit_snapshot", "confirm_snapshot", "reject_snapshot", "undo_snapshot", "upsert_account",
 		"list_accounts", "get_holdings", "get_net_worth", "get_history", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
-		"reconcile_loan_history",
+		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))
@@ -91,6 +91,40 @@ func TestToolsRoundTrip(t *testing.T) {
 	call(t, session, "get_net_worth", map[string]any{"as_of": "2026-11-01"}, &nw)
 	if nw.NetCents != 300_000 {
 		t.Fatalf("net worth = %+v", nw)
+	}
+
+	var create domain.PurposeChange
+	call(t, session, "submit_purpose_change", map[string]any{"action": "create", "name": "虚构出游", "target_cents": 400000}, &create)
+	if create.Status != domain.StatusPending || create.After == nil {
+		t.Fatalf("create: %+v", create)
+	}
+	var queue mioserver.PendingOutput
+	call(t, session, "list_pending", map[string]any{}, &queue)
+	if len(queue.PurposeChanges) != 1 || queue.PurposeChanges[0].ID != create.ID {
+		t.Fatalf("queue: %+v", queue)
+	}
+	var resolved domain.PurposeChange
+	call(t, session, "confirm_purpose_change", map[string]any{"change_id": create.ID}, &resolved)
+	if resolved.Status != domain.StatusConfirmed {
+		t.Fatalf("confirm: %+v", resolved)
+	}
+	var assign domain.PurposeChange
+	call(t, session, "submit_purpose_change", map[string]any{"action": "assign", "account_id": account.ID, "purpose_id": create.After.ID}, &assign)
+	var progress mioserver.PurposeProgressOutput
+	query := map[string]any{"purpose_id": create.After.ID}
+	call(t, session, "get_purpose_progress", query, &progress)
+	if len(progress.Purposes) != 1 || progress.Purposes[0].TotalCents != 0 {
+		t.Fatalf("pending assignment changed progress: %+v", progress)
+	}
+	call(t, session, "confirm_purpose_change", map[string]any{"change_id": assign.ID}, &resolved)
+	call(t, session, "get_purpose_progress", query, &progress)
+	if got := progress.Purposes[0]; got.TotalCents != 300000 || got.Percent == nil || *got.Percent != 75 {
+		t.Fatalf("progress: %+v", got)
+	}
+	call(t, session, "submit_purpose_change", map[string]any{"action": "delete", "purpose_id": create.After.ID}, &create)
+	call(t, session, "reject_purpose_change", map[string]any{"change_id": create.ID, "reason": "虚构原因"}, &resolved)
+	if resolved.Status != domain.StatusRejected {
+		t.Fatalf("reject: %+v", resolved)
 	}
 
 	var liability domain.Account
@@ -163,6 +197,9 @@ func call(t *testing.T, session *sdk.ClientSession, name string, args map[string
 	result, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: name, Arguments: args})
 	if err != nil {
 		t.Fatalf("%s: %v", name, err)
+	}
+	if result.IsError {
+		t.Fatalf("%s: %+v", name, result.Content)
 	}
 	raw, err := json.Marshal(result.StructuredContent)
 	if err != nil {

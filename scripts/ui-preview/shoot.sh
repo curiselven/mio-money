@@ -118,7 +118,7 @@ run_with_timeout() {
 }
 
 failed=""
-for page in home import import-done accounts pending; do
+for page in home import import-done accounts pending purposes; do
   rm -f "$out/$page.png"
   page_rc=0
   run_with_timeout "$chrome" \

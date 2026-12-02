@@ -22,16 +22,18 @@ func (t AccountType) Valid() bool {
 }
 
 type Account struct {
-	ID        string      `json:"id"`
-	Name      string      `json:"name"`
-	Platform  string      `json:"platform,omitempty"`
-	Type      AccountType `json:"type"`
-	Currency  string      `json:"currency"`
-	Owner     string      `json:"owner,omitempty"`
-	ParentID  string      `json:"parent_id,omitempty"`
-	Archived  bool        `json:"archived"`
-	CreatedAt time.Time   `json:"created_at"`
-	UpdatedAt time.Time   `json:"updated_at"`
+	InheritsPurpose bool        `json:"inherits_purpose,omitempty"`
+	ID              string      `json:"id"`
+	Name            string      `json:"name"`
+	Platform        string      `json:"platform,omitempty"`
+	Type            AccountType `json:"type"`
+	Currency        string      `json:"currency"`
+	Owner           string      `json:"owner,omitempty"`
+	ParentID        string      `json:"parent_id,omitempty"`
+	PurposeID       string      `json:"purpose_id"`
+	Archived        bool        `json:"archived"`
+	CreatedAt       time.Time   `json:"created_at"`
+	UpdatedAt       time.Time   `json:"updated_at"`
 }
 
 type SnapshotStatus string

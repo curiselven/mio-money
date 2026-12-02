@@ -13,6 +13,30 @@ func NewServer(svc *domain.Service) *sdk.Server {
 	server := NewReadOnlyServer(svc)
 
 	sdk.AddTool(server, &sdk.Tool{
+		Name:        "submit_purpose_change",
+		Description: "Preview a pending purpose creation, update, deletion or account assignment. Update replaces both name and target (omit target_cents to clear). Delete moves assigned accounts to unclassified. Show the preview to the user before confirming.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in domain.PurposeChangeInput) (*sdk.CallToolResult, *domain.PurposeChange, error) {
+		change, err := svc.SubmitPurposeChange(ctx, in)
+		return nil, change, err
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "confirm_purpose_change",
+		Description: "Apply a pending purpose change after the user confirms the preview. A stale preview must be discarded and resubmitted.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PurposeChangeIDInput) (*sdk.CallToolResult, *domain.PurposeChange, error) {
+		change, err := svc.ConfirmPurposeChange(ctx, in.ChangeID)
+		return nil, change, err
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "reject_purpose_change",
+		Description: "Discard a pending purpose change with an optional reason.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in RejectPurposeChangeInput) (*sdk.CallToolResult, *domain.PurposeChange, error) {
+		change, err := svc.RejectPurposeChange(ctx, in.ChangeID, in.Reason)
+		return nil, change, err
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_snapshot",
 		Description: "Store a pending snapshot of one account and return a diff preview. Nothing goes live until confirm_snapshot. Amounts are integer cents. quantity is a decimal string. Empty items means the position is fully closed.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SubmitSnapshotInput) (*sdk.CallToolResult, domain.SubmitResult, error) {
@@ -141,6 +165,14 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 	}, nil)
 
 	sdk.AddTool(server, &sdk.Tool{
+		Name:        "get_purpose_progress",
+		Description: "Totals from the latest confirmed snapshot of each active non-liability account, grouped by purpose. total_cents and target_cents are CNY. Other currencies have separate totals. Percent is present only for configured targets.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PurposeProgressInput) (*sdk.CallToolResult, PurposeProgressOutput, error) {
+		rows, err := svc.PurposeProgress(ctx, in.PurposeID)
+		return nil, PurposeProgressOutput{Purposes: rows}, err
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        "list_accounts",
 		Description: "List all accounts with the date of each account's latest confirmed snapshot.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyInput) (*sdk.CallToolResult, ListAccountsOutput, error) {
@@ -186,13 +218,14 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "list_pending",
-		Description: "List snapshots waiting for confirmation.",
+		Description: "List snapshots and purpose changes waiting for confirmation.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyInput) (*sdk.CallToolResult, PendingOutput, error) {
 		pending, err := svc.Pending(ctx)
 		if err != nil {
 			return nil, PendingOutput{}, err
 		}
-		return nil, PendingOutput{Snapshots: pending}, nil
+		changes, err := svc.PendingPurposeChanges(ctx)
+		return nil, PendingOutput{Snapshots: pending, PurposeChanges: changes}, err
 	})
 
 	sdk.AddTool(server, &sdk.Tool{

@@ -112,7 +112,7 @@ func TestDesktopMCPStartsWritableAndStopsOnQuit(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	want := []string{"confirm_snapshot", "get_history", "get_holdings", "get_loan", "get_loan_history", "get_net_worth", "list_accounts", "list_pending", "reconcile_loan_history", "reject_snapshot", "set_loan_history", "set_loan_terms", "submit_snapshot", "undo_snapshot", "upsert_account"}
+	want := []string{"confirm_purpose_change", "confirm_snapshot", "get_history", "get_holdings", "get_loan", "get_loan_history", "get_net_worth", "get_purpose_progress", "list_accounts", "list_pending", "reconcile_loan_history", "reject_purpose_change", "reject_snapshot", "set_loan_history", "set_loan_terms", "submit_purpose_change", "submit_snapshot", "undo_snapshot", "upsert_account"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("desktop tools: %v", names)
 	}
@@ -203,9 +203,15 @@ func TestDesktopMCPReusesExternalService(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			canWrite := slices.ContainsFunc(tools.Tools, func(tool *sdk.Tool) bool { return tool.Name == "submit_snapshot" })
-			if canWrite != (mode == "writable") {
-				t.Fatalf("reused %s service: submit_snapshot available=%t", mode, canWrite)
+			for _, name := range []string{"submit_snapshot", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change"} {
+				canWrite := slices.ContainsFunc(tools.Tools, func(tool *sdk.Tool) bool { return tool.Name == name })
+				if canWrite != (mode == "writable") {
+					t.Fatalf("reused %s service: %s available=%t", mode, name, canWrite)
+				}
+			}
+			progress, err := session.CallTool(t.Context(), &sdk.CallToolParams{Name: "get_purpose_progress", Arguments: map[string]any{"purpose_id": "unclassified"}})
+			if err != nil || progress.IsError {
+				t.Fatalf("reused %s service: progress %+v, %v", mode, progress, err)
 			}
 			if httpserver.IsMioPeer(t.Context(), addr, mcpFixture(t).path, fictionalToken) || httpserver.IsMioPeer(t.Context(), addr, db.path, "fictional-other-credential") {
 				t.Fatal("incorrect database or credential accepted")

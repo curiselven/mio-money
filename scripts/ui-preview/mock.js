@@ -636,6 +636,20 @@
             return overview;
           case "AccountService.List":
             return effectiveAccountTree();
+          case "PurposeService.Pending":
+            return [];
+          case "PurposeService.Get":
+            return {
+              purposes: [
+                { id: "emergency", name: "应急金", total_cents: w(32000), target_cents: w(50000), percent: 64 },
+                { id: "investment", name: "长期投资", total_cents: w(1210000), target_cents: w(1000000), percent: 121 },
+                { id: "retirement", name: "养老", total_cents: w(600000) },
+                { id: "education", name: "子女教育", total_cents: 0 },
+                { id: "daily", name: "日常开销", total_cents: w(6000), other_totals_cents: {USD: 27500} },
+                { id: "unclassified", name: "未分类", total_cents: w(698800) },
+              ],
+              accounts: overview.accounts.map(a => ({id: a.account_id, name: a.name, parent_id: a.parent_id, purpose_id: "unclassified"})),
+            };
           case "PendingService.List":
             return pending;
           case "EfundService.Preview":
@@ -692,7 +706,7 @@
 
   async function boot() {
     try {
-      if (["accounts", "pending", "settings"].includes(page)) await openPage(page);
+      if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
       else if (page === "import" || page === "import-done") await loadImport();
       document.documentElement.dataset.previewReady = page;
       window.__uiPreviewReady = true;

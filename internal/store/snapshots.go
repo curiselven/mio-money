@@ -69,6 +69,8 @@ func (s *Store) UpdateSnapshotStatus(ctx context.Context, id string, status doma
 	return nil
 }
 
+const latestConfirmedOrder = ` ORDER BY as_of DESC, confirmed_at DESC, rowid DESC LIMIT 1`
+
 // LastConfirmedBefore returns the latest confirmed snapshot with as_of <= date.
 // Empty date means no upper bound.
 func (s *Store) LastConfirmedBefore(ctx context.Context, accountID, date string) (*domain.Snapshot, error) {
@@ -79,7 +81,7 @@ func (s *Store) LastConfirmedBefore(ctx context.Context, accountID, date string)
 		q += ` AND as_of <= ?`
 		args = append(args, date)
 	}
-	q += ` ORDER BY as_of DESC, confirmed_at DESC, rowid DESC LIMIT 1`
+	q += latestConfirmedOrder
 	sn, err := scanSnapshot(s.db.QueryRowContext(ctx, q, args...))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

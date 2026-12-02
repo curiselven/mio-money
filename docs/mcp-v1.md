@@ -26,6 +26,8 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | id | string | 是 | 系统生成 |
 | name | string | 是 | 如「支付宝」「且慢」「华泰证券」 |
 | parent_id | string | 否 | 上级账户 id；非空表示这是组合 |
+| purpose_id | string | 读取 | 当前生效的用途 ID，未分类为 `unclassified` |
+| inherits_purpose | bool | 读取 | 为 true 时，组合用途跟随上级账户 |
 | platform | string | 否 | 平台标识，如 alipay / qieman / broker |
 | type | enum | 是 | cash / fund / stock / mixed / liability / other |
 | currency | string | 是 | 默认 CNY |
@@ -80,6 +82,9 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `confirm_snapshot(snapshot_id)` | 确认生效；命中异常规则时拒绝并提示去桌面端 |
 | `reject_snapshot(snapshot_id, reason?)` | 丢弃 |
 | `undo_snapshot(account_id)` | 撤回该账户最近一次确认 |
+| `submit_purpose_change(action, purpose_id?, account_id?, name?, target_cents?)` | 提交待确认的用途变更，返回变更 id 和前后预览 |
+| `confirm_purpose_change(change_id)` | 用户确认预览后生效。预览依据已变化时，丢弃后重新提交 |
+| `reject_purpose_change(change_id, reason?)` | 丢弃待确认的变更，保存原因 |
 | `upsert_account(...)` | 新建或修改账户 |
 | `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
 | `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
@@ -91,10 +96,21 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `get_holdings(account_id?)` | 当前（最近一次已确认）持仓，可按账户过滤 |
 | `get_net_worth(as_of?)` | 净资产 = 资产 − 负债，按类型和账户分组 |
 | `get_history(account_id?, from?, to?)` | 净资产或账户市值的时间序列 |
-| `list_pending()` | 待确认的快照 |
+| `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
+| `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款 + 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
+
+### 用途和目标
+
+`create` 提交名称和可选目标。`update` 用完整的新名称和目标替换原设置，省略 `target_cents` 表示清除目标。目标为正整数分。`delete` 删除用途后，原属账户归入「未分类」。系统保留「未分类」的名称，允许为它设目标。
+
+`assign` 指定 `account_id` 和 `purpose_id`，一个账户只采用一个用途。组合默认跟随上级，传入具体用途可覆盖，传 `inherit` 恢复跟随，传 `unclassified` 明确归入未分类。所有变更均须确认，提交和丢弃期间查询仍返回原数据。迁移后的旧账户从未分类开始。
+
+查询对每个活跃资产账户或组合取最新已确认快照，将现金和持仓市值计入一次。`total_cents` 是人民币合计，外币余额按快照币种列在 `other_totals_cents`。设有目标才返回 `target_cents` 和 `percent`，百分比可以超过 100%。
+
+例如，将虚构账户分配到应急金时，先用 `submit_purpose_change` 提交 `{"action":"assign","account_id":"acc_example","purpose_id":"emergency"}`。向用户展示返回的 `before` 和 `after`，同意后将返回的 `id` 作为 `change_id` 交给 `confirm_purpose_change`。用 `get_purpose_progress` 查询 `{"purpose_id":"emergency"}` 即可查看结果。
 
 ## V1 不做
 

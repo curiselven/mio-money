@@ -67,6 +67,10 @@ func (s *OverviewService) Get() (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
+	purposeChanges, err := s.svc.PendingPurposeChanges(ctx)
+	if err != nil {
+		return nil, err
+	}
 	loans, err := s.svc.LoanBriefings(ctx)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 		LiabilitiesCents: netWorth.LiabilitiesCents,
 		Accounts:         make([]OverviewAccount, 0, len(active)),
 		History:          history.Points,
-		PendingCount:     len(pending),
+		PendingCount:     len(pending) + len(purposeChanges),
 		Empty:            len(active) == 0 && len(history.Points) == 0,
 	}
 	if len(history.Points) > 0 {

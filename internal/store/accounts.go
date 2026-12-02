@@ -10,9 +10,11 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
+const selectAccount = `SELECT id, name, platform, type, currency, owner, parent_id, effective_purpose_id,
+	inherits_purpose, archived, created_at, updated_at FROM accounts_with_purpose`
+
 func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, error) {
-	row := s.db.QueryRowContext(ctx, `SELECT id, name, platform, type, currency, owner, parent_id, archived, created_at, updated_at
-		FROM accounts WHERE id = ?`, id)
+	row := s.db.QueryRowContext(ctx, selectAccount+` WHERE id = ?`, id)
 	a, err := scanAccount(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("account %s: %w", id, ErrNotFound)
@@ -21,8 +23,8 @@ func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, err
 }
 
 func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, archived, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, purpose_id, archived, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
 			platform = excluded.platform,
@@ -44,8 +46,7 @@ func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
 }
 
 func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, name, platform, type, currency, owner, parent_id, archived, created_at, updated_at
-		FROM accounts ORDER BY created_at, id`)
+	rows, err := s.db.QueryContext(ctx, selectAccount+` ORDER BY created_at, id`)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +89,7 @@ func scanAccount(row rowScanner) (*domain.Account, error) {
 	var a domain.Account
 	var created, updated string
 	var parent sql.NullString
-	if err := row.Scan(&a.ID, &a.Name, &a.Platform, &a.Type, &a.Currency, &a.Owner, &parent, &a.Archived, &created, &updated); err != nil {
+	if err := row.Scan(&a.ID, &a.Name, &a.Platform, &a.Type, &a.Currency, &a.Owner, &parent, &a.PurposeID, &a.InheritsPurpose, &a.Archived, &created, &updated); err != nil {
 		return nil, err
 	}
 	a.ParentID = parent.String

@@ -16,6 +16,12 @@ var ErrAnomaly = errors.New("anomaly")
 var quantityPattern = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
 
 type Repo interface {
+	ListPurposes(context.Context) ([]Purpose, error)
+	PurposeBalances(context.Context, string) ([]PurposeProgress, error)
+	InsertPurposeChange(context.Context, *PurposeChange) error
+	PendingPurposeChanges(context.Context) ([]PurposeChange, error)
+	ResolvePurposeChange(context.Context, string, SnapshotStatus, string) (*PurposeChange, error)
+
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error
 	ListAccounts(ctx context.Context) ([]Account, error)
@@ -286,6 +292,7 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 		if name == "" {
 			return nil, errors.New("name is required when creating an account")
 		}
+		purposeID := UnclassifiedID
 		if in.ParentID != "" {
 			parent, err := s.repo.GetAccount(ctx, in.ParentID)
 			if err != nil {
@@ -309,6 +316,7 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 			}
 			in.Type = parent.Type
 			in.Currency = parent.Currency
+			purposeID = parent.PurposeID
 			owner := parent.Owner
 			in.Owner = &owner
 			if in.Platform == "" {
@@ -332,15 +340,17 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 			owner = *in.Owner
 		}
 		account := &Account{
-			ID:        newID("acc"),
-			Name:      name,
-			Platform:  in.Platform,
-			Type:      in.Type,
-			Currency:  currency,
-			Owner:     owner,
-			ParentID:  in.ParentID,
-			CreatedAt: now,
-			UpdatedAt: now,
+			ID:              newID("acc"),
+			PurposeID:       purposeID,
+			InheritsPurpose: in.ParentID != "",
+			Name:            name,
+			Platform:        in.Platform,
+			Type:            in.Type,
+			Currency:        currency,
+			Owner:           owner,
+			ParentID:        in.ParentID,
+			CreatedAt:       now,
+			UpdatedAt:       now,
 		}
 		if in.Archived != nil {
 			account.Archived = *in.Archived

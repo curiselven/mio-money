@@ -5,6 +5,7 @@ import { accountEditValues, accountFormVisibility, accountOwnerNote, accountPort
 import { accountRows, allocationTotals } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
+import { purposeAccountChoices, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 
 const settingsView = document.getElementById("settings-view");
@@ -114,12 +115,6 @@ function signedPercent(percent) {
 function centsToYuan(cents) {
   const abs = Math.abs(cents);
   return `${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
-}
-
-function yuanToCents(text) {
-  const match = /^(\d+)(?:\.(\d{1,2}))?$/.exec(String(text).trim());
-  if (!match) return null;
-  return Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
 }
 
 function errorText(error) {
@@ -573,10 +568,13 @@ function openPanel(card, review, mode) {
   const reasonField = panel.querySelector(".reason-field");
   const submit = panel.querySelector(".confirm-submit");
   const isReject = mode === "reject";
+  const purpose = Boolean(review.action);
   card.querySelector(".actions").hidden = true;
   panel.hidden = false;
   panel.dataset.mode = mode;
-  panel.querySelector(".confirm-text").textContent = isReject
+  panel.querySelector(".confirm-text").textContent = purpose
+    ? purposeChangeText(review, money)
+    : isReject
     ? "确认丢弃这份快照？它不会写入正式数据。"
     : "确认将这份快照写入正式数据？命中的异常规则会记入日志，之后可撤回。";
   reasonField.hidden = !isReject;
@@ -586,10 +584,10 @@ function openPanel(card, review, mode) {
     const reason = panel.querySelector(".reason").value.trim();
     runPending(async () => {
       if (isReject) {
-        await call("PendingService.Reject", review.snapshot_id, reason);
+        await call(purpose ? "PurposeService.Reject" : "PendingService.Reject", purpose ? review.id : review.snapshot_id, reason);
         showStatus("已丢弃");
       } else {
-        await call("PendingService.Approve", review.snapshot_id);
+        await call(purpose ? "PurposeService.Confirm" : "PendingService.Approve", purpose ? review.id : review.snapshot_id);
         showStatus("已确认生效");
       }
       await reloadPending();
@@ -604,15 +602,22 @@ function renderPending(reviews) {
   setPendingCount(reviews.length);
   for (const review of reviews) {
     const card = cardTemplate.content.firstElementChild.cloneNode(true);
-    card.querySelector(".account").textContent = review.account_name;
-    card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`;
-    const anomalies = card.querySelector(".anomalies");
-    for (const anomaly of review.anomalies) {
-      const item = document.createElement("li");
-      item.textContent = anomaly.message;
-      anomalies.append(item);
+    if (review.action) {
+      card.querySelector(".account").textContent = "用途变更";
+      card.querySelector(".meta").textContent = purposeChangeText(review, money);
+      card.querySelector(".anomalies").closest("section").hidden = true;
+      card.querySelector(".diff").closest("section").hidden = true;
+    } else {
+      card.querySelector(".account").textContent = review.account_name;
+      card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`;
+      const anomalies = card.querySelector(".anomalies");
+      for (const anomaly of review.anomalies) {
+        const item = document.createElement("li");
+        item.textContent = anomaly.message;
+        anomalies.append(item);
+      }
+      renderDiff(card.querySelector(".diff"), review.diff);
     }
-    renderDiff(card.querySelector(".diff"), review.diff);
     card.querySelector(".approve").addEventListener("click", () => openPanel(card, review, "approve"));
     card.querySelector(".reject").addEventListener("click", () => openPanel(card, review, "reject"));
     card.querySelector(".confirm-cancel").addEventListener("click", () => closePanels());
@@ -621,7 +626,8 @@ function renderPending(reviews) {
 }
 
 async function reloadPending() {
-  renderPending(await call("PendingService.List"));
+  const [snapshots, changes] = await Promise.all([call("PendingService.List"), call("PurposeService.Pending")]);
+  renderPending([...changes, ...snapshots]);
 }
 
 /* ---------- loan form ---------- */
@@ -2614,6 +2620,97 @@ accountEditForm.querySelector(".account-archive").addEventListener("click", asyn
   }
 });
 
+/* ---------- purposes ---------- */
+
+const purposesView = document.getElementById("purposes-view");
+const purposeRows = document.getElementById("purpose-rows");
+const purposeEditor = document.getElementById("purpose-editor");
+const purposeForm = document.getElementById("purpose-form");
+const assignForm = document.getElementById("purpose-assign");
+const deletePurpose = document.getElementById("purpose-delete");
+
+function editPurpose(p) {
+  purposeForm.dataset.id = p?.id || "";
+  text("#purpose-editor-title", p ? `编辑用途 · ${p.name}` : "新建用途");
+  purposeForm.elements.purposeName.value = p?.name || "";
+  purposeForm.elements.purposeName.readOnly = p?.id === "unclassified";
+  purposeForm.elements.target.value = p?.target_cents == null ? "" : centsToYuan(p.target_cents);
+  deletePurpose.hidden = !p || p.id === "unclassified";
+  purposeEditor.hidden = false;
+  (purposeForm.elements.purposeName.readOnly ? purposeForm.elements.target : purposeForm.elements.purposeName).focus();
+}
+
+async function reloadPurposes() {
+  const { purposes, accounts } = await call("PurposeService.Get");
+  purposeEditor.hidden = true;
+  purposeRows.replaceChildren();
+  for (const p of purposes) {
+    const row = purposeRows.insertRow();
+    const name = row.insertCell();
+    name.className = "l account-name";
+    name.textContent = p.name;
+    const total = row.insertCell();
+    total.className = "num";
+    total.textContent = money(p.total_cents);
+    for (const [currency, cents] of Object.entries(p.other_totals_cents || {})) {
+      total.append(efundNode("div", "account-date", `${currency} ${(cents / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`));
+    }
+    const goal = row.insertCell();
+    const progress = row.insertCell();
+    goal.className = progress.className = "num";
+    const bar = purposeProgressBar(p);
+    if (bar) {
+      goal.textContent = money(p.target_cents);
+      const meter = efundNode("progress", "purpose-progress");
+      meter.max = 100;
+      meter.value = bar.value;
+      meter.setAttribute("aria-label", `${p.name}完成进度`);
+      meter.setAttribute("aria-valuetext", bar.label);
+      progress.append(bar.label, meter);
+    }
+    const edit = efundNode("button", "btn text", "编辑");
+    edit.type = "button";
+    edit.setAttribute("aria-label", `编辑${p.name}`);
+    edit.addEventListener("click", () => editPurpose(p));
+    row.insertCell().append(edit);
+  }
+  const choices = purposeAccountChoices(accounts);
+  const account = assignForm.elements.account;
+  account.replaceChildren(...choices.map(c => {
+    const option = new Option(c.label, c.id);
+    option.dataset.purpose = c.purposeID;
+    if (c.parentID) option.dataset.parent = c.parentID;
+    return option;
+  }));
+  if (!choices.length) account.add(new Option("暂无可分配账户", ""));
+  account.onchange = () => {
+    const selected = account.selectedOptions[0];
+    const options = purposes.map(p => new Option(p.name, p.id));
+    if (selected?.dataset.parent) options.unshift(new Option("跟随上级账户", "inherit"));
+    assignForm.elements.purpose.replaceChildren(...options);
+    assignForm.elements.purpose.value = selected?.dataset.purpose || "unclassified";
+  };
+  account.onchange();
+  assignForm.querySelector("button").disabled = choices.length === 0;
+}
+
+async function submitPurpose(input) {
+  await call("PurposeService.Submit", input);
+  await showView("pending");
+}
+
+document.getElementById("purpose-new").addEventListener("click", () => editPurpose(null));
+document.getElementById("purpose-cancel").addEventListener("click", () => { purposeEditor.hidden = true; });
+purposeForm.addEventListener("submit", event => {
+  event.preventDefault();
+  runPending(() => submitPurpose(purposeDefinition(purposeForm.dataset.id, purposeForm.elements.purposeName.value, purposeForm.elements.target.value)));
+});
+deletePurpose.addEventListener("click", () => runPending(() => submitPurpose({ action: "delete", purpose_id: purposeForm.dataset.id })));
+assignForm.addEventListener("submit", event => {
+  event.preventDefault();
+  runPending(() => submitPurpose({ action: "assign", account_id: assignForm.elements.account.value, purpose_id: assignForm.elements.purpose.value }));
+});
+
 /* ---------- navigation ---------- */
 
 async function reloadOverview() {
@@ -2635,11 +2732,13 @@ async function showView(view) {
   loanView.hidden = view !== "loan";
   efundView.hidden = view !== "efund";
   accountsView.hidden = view !== "accounts";
+  purposesView.hidden = view !== "purposes";
   hideStatus();
   try {
     if (view === "overview") await reloadOverview();
     else if (view === "pending") await reloadPending();
     else if (view === "accounts") await reloadAccounts();
+    else if (view === "purposes") await reloadPurposes();
     else if (view === "efund" && efundPreview) renderEfund(efundPreview);
   } catch (error) {
     showStatus(errorText(error), "error");
@@ -2654,7 +2753,7 @@ refresh.addEventListener("click", () => {
   if (currentView === "overview") showView("overview");
   else if (currentView === "pending") showView("pending");
   else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
-  else if (currentView === "accounts") showView("accounts");
+  else if (currentView === "accounts" || currentView === "purposes") showView(currentView);
   else if (currentView === "settings") loadMCPSettings();
   else previewLoanForm();
 });

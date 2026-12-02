@@ -11,6 +11,7 @@
     <span class="logo">MIO<i>.</i></span>
     <nav class="nav" role="tablist" aria-label="页面">
       <button class="nav-item active" type="button" role="tab" data-view="overview" aria-selected="true">总览</button>
+      <button class="nav-item" type="button" role="tab" data-view="purposes" aria-selected="false">用途</button>
       <button class="nav-item" type="button" role="tab" data-view="pending" aria-selected="false">
         待确认<span id="pending-count" class="count" hidden></span>
       </button>
@@ -90,6 +91,39 @@
       </div>
     </section>
 
+    <section id="purposes-view" class="view" hidden>
+      <header class="page-head">
+        <div><h1>用途与目标</h1><p class="page-sub">按最新已确认快照汇总。负债和归档账户除外，外币单列，目标以人民币计。</p></div>
+      </header>
+      <section class="panel">
+        <div class="ph"><h2>用途进度</h2><button id="purpose-new" class="btn small" type="button">新建用途</button></div>
+        <div class="table-wrap"><table class="accounts-table">
+          <thead><tr><th class="l">用途</th><th>当前合计</th><th>目标金额</th><th>完成进度</th><th>操作</th></tr></thead>
+          <tbody id="purpose-rows"></tbody>
+        </table></div>
+      </section>
+      <section id="purpose-editor" class="panel" hidden>
+        <div class="ph"><h2 id="purpose-editor-title">编辑用途</h2></div>
+        <form id="purpose-form" class="account-form">
+          <label>用途名称<input name="purposeName" required></label>
+          <label>目标金额（元，可留空）<input name="target" inputmode="decimal" placeholder="如 50000.00"></label>
+          <div class="form-actions">
+            <button id="purpose-delete" class="btn warn" type="button">提交删除</button>
+            <button id="purpose-cancel" class="btn" type="button">取消</button>
+            <button class="btn pri" type="submit">提交待确认</button>
+          </div>
+        </form>
+      </section>
+      <section class="panel">
+        <div class="ph"><h2>分配账户用途</h2><span>组合默认跟随上级账户，也可单独分配</span></div>
+        <form id="purpose-assign" class="account-form">
+          <label>账户或组合<select name="account" required></select></label>
+          <label>用途<select name="purpose" required></select></label>
+          <div class="form-actions"><button class="btn" type="submit">提交分配</button></div>
+        </form>
+      </section>
+    </section>
+
     <section id="settings-view" class="view" hidden>
       <header class="page-head"><h1>设置</h1></header>
       <section class="panel guide">
@@ -104,17 +138,17 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">核对</p>
-          <h1>待确认快照</h1>
-          <p class="page-sub">被异常规则拦下的记录。逐条比较变化，确认生效后才写入正式数据。</p>
+          <h1>待确认</h1>
+          <p class="page-sub">核对异常快照和用途变更，确认后生效。</p>
         </div>
         <span class="page-note">同屏逐条处理</span>
       </header>
       <section class="panel pending-panel">
-        <div class="ph"><h2>需要你确认</h2><span>确认后才会更新资产</span></div>
+        <div class="ph"><h2>需要你确认</h2><span>确认后生效</span></div>
         <div id="list" class="list"></div>
         <div id="empty" class="empty" hidden>
-          <strong>没有待确认快照</strong>
-          <span>命中异常规则的提交会出现在这里，普通提交会直接生效。</span>
+          <strong>没有待确认记录</strong>
+          <span>需要核对的快照和用途变更会出现在这里。</span>
         </div>
       </section>
     </section>

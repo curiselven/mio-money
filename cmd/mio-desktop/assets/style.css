@@ -1838,3 +1838,20 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 }
 
 #mcp-autostart { accent-color: var(--clay); }
+
+#purposes-view > .panel + .panel { margin-top: var(--space-3); }
+.purpose-progress {
+  width: var(--account-action-col);
+  max-width: 100%;
+  height: var(--space-2);
+  margin-left: var(--space-2);
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+  vertical-align: middle;
+}
+.purpose-progress::-webkit-progress-bar { background: var(--line); }
+.purpose-progress::-webkit-progress-value { background: var(--gold); }
+.purpose-progress::-moz-progress-bar { background: var(--gold); }

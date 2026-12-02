@@ -49,8 +49,26 @@ type HoldingsOutput struct {
 	Holdings []domain.Holdings `json:"holdings"`
 }
 
+type PurposeProgressInput struct {
+	PurposeID string `json:"purpose_id,omitempty" jsonschema:"optional purpose id; omit for all, or use unclassified"`
+}
+
+type PurposeProgressOutput struct {
+	Purposes []domain.PurposeProgress `json:"purposes"`
+}
+
+type PurposeChangeIDInput struct {
+	ChangeID string `json:"change_id"`
+}
+
+type RejectPurposeChangeInput struct {
+	ChangeID string `json:"change_id"`
+	Reason   string `json:"reason,omitempty"`
+}
+
 type PendingOutput struct {
-	Snapshots []*domain.Snapshot `json:"snapshots"`
+	PurposeChanges []domain.PurposeChange `json:"purpose_changes"`
+	Snapshots      []*domain.Snapshot     `json:"snapshots"`
 }
 
 type SetLoanTermsInput struct {
