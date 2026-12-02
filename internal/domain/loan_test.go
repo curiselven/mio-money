@@ -2,6 +2,7 @@ package domain_test
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,8 +21,10 @@ func testLoanTerms() domain.LoanTerms {
 	}
 }
 
+// 防止等额还款误用先息后本的日计数基准。
 func TestEqualInstallmentSchedule(t *testing.T) {
 	terms := testLoanTerms()
+	terms.DayCount = domain.Act365
 	periods, err := domain.LoanSchedule(terms)
 	if err != nil {
 		t.Fatal(err)
@@ -71,8 +74,10 @@ func TestEqualInstallmentSchedule(t *testing.T) {
 	}
 }
 
+// 防止等额还款误用先息后本的日计数基准。
 func TestEqualPrincipalSchedule(t *testing.T) {
 	terms := testLoanTerms()
+	terms.DayCount = domain.Act365
 	terms.Method = domain.LoanEqualPrincipal
 	periods, err := domain.LoanSchedule(terms)
 	if err != nil {
@@ -392,5 +397,61 @@ func TestBalancesAfterPlanEditAndManualOverride(t *testing.T) {
 	history, err := svc.History(ctx, acct.ID, "2024-02-01", "2024-03-15")
 	if err != nil || len(history.Points) != 2 || history.Points[0].ValueCents != cash || history.Points[1].ValueCents != 0 {
 		t.Fatalf("历史余额 %+v, %v", history, err)
+	}
+}
+
+// 防止 30/31/28 天的期息与对账单不一致。
+func TestInterestOnlyAct360Statement(t *testing.T) {
+	for _, tc := range []struct {
+		start, due string
+		interest   int64
+	}{
+		{"2026-06-22", "2026-07-22", 51_667},
+		{"2026-07-22", "2026-08-22", 53_389},
+		{"2027-02-22", "2027-03-22", 48_222},
+	} {
+		periods, err := domain.LoanSchedule(domain.LoanTerms{
+			AnchorDate: tc.start, AnchorPrincipalCents: 20_000_000, AnnualRate: "3.10",
+			Method: domain.LoanInterestOnly, DayCount: domain.Act360, PaymentDay: 22, RemainingPeriods: 1,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p := periods[0]; p.Date != tc.due || p.InterestCents != tc.interest {
+			t.Errorf("%s 至 %s 应计 %d 分，实际扣款日 %s、利息 %d 分", tc.start, tc.due, tc.interest, p.Date, p.InterestCents)
+		}
+	}
+}
+
+// 防止跨年、平年二月或省略放款日时误用固定月息，并核对两种年度基准。
+func TestInterestOnlyActualDays(t *testing.T) {
+	dates := []string{"2026-12-22", "2027-01-22", "2027-02-22", "2027-03-22"}
+	for _, tc := range []struct {
+		basis    domain.DayCount
+		interest []int64
+	}{
+		{"", []int64{51_667, 53_389, 53_389, 48_222}},
+		{domain.Act365, []int64{50_959, 52_658, 52_658, 47_562}},
+	} {
+		terms := domain.LoanTerms{
+			AnchorDate: "2026-11-22", PaymentDay: 22, RemainingPeriods: len(dates),
+			AnchorPrincipalCents: 20_000_000, Method: domain.LoanInterestOnly, AnnualRate: "3.10", DayCount: tc.basis,
+		}
+		anchor, err := domain.LoanSchedule(terms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history, err := domain.LoanHistorySchedule(domain.LoanHistory{
+			FirstPaymentDate: dates[0], TotalPeriods: len(dates), OriginalPrincipalCents: terms.AnchorPrincipalCents,
+			Method: terms.Method, InitialAnnualRate: terms.AnnualRate, DayCount: tc.basis,
+		})
+		if err != nil || !slices.Equal(anchor, history) {
+			t.Fatalf("%q 两种模式不一致：%+v / %+v, %v", tc.basis, anchor, history, err)
+		}
+		for i, due := range dates {
+			if p := anchor[i]; p.Date != due || p.InterestCents != tc.interest[i] {
+				t.Errorf("%q %s：期息应为 %d 分，得到 %+v", tc.basis, due, tc.interest[i], p)
+			}
+		}
 	}
 }

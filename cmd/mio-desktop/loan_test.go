@@ -307,3 +307,39 @@ func TestLoanReconcileUsesFormPlan(t *testing.T) {
 		t.Fatalf("result = %+v, err = %v", result, err)
 	}
 }
+
+// 防止表单预览或保存丢失计息基准，并确保短首期从实际起息日起算。
+func TestLoanFormDayCount(t *testing.T) {
+	loans, svc, _ := newLoanTest(t)
+	account, err := svc.UpsertAccount(t.Context(), domain.UpsertAccountInput{Name: "示例借款", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	terms := LoanFormInput{
+		AccountID: account.ID, AnchorDate: "2026-12-21", PaymentDay: 22, RemainingPeriods: 2,
+		AnchorPrincipalCents: 20_000_000, AnnualRate: "3.10", Method: "interest_only", DayCount: domain.Act365,
+	}
+	history := LoanHistoryFormInput{
+		AccountID: account.ID, DisbursementDate: terms.AnchorDate, FirstPaymentDate: "2026-12-22", TotalPeriods: 2,
+		OriginalPrincipalCents: terms.AnchorPrincipalCents, InitialAnnualRate: terms.AnnualRate, Method: terms.Method, DayCount: terms.DayCount,
+	}
+	if p, err := loans.Preview(terms); err != nil || p.PaymentCents != 1699 {
+		t.Fatalf("锚点首期 %+v, %v", p, err)
+	}
+	if p, err := loans.PreviewHistory(history); err != nil || p.Periods[0].InterestCents != 1699 {
+		t.Fatalf("历史首期 %+v, %v", p, err)
+	}
+	if saved, err := loans.Save(terms); err != nil || saved.DayCount != domain.Act365 {
+		t.Fatalf("保存锚点 %+v, %v", saved, err)
+	}
+	if saved, err := loans.SaveHistory(history); err != nil || saved.DayCount != domain.Act365 {
+		t.Fatalf("保存历史 %+v, %v", saved, err)
+	}
+	terms.DayCount, history.DayCount = "unknown", "unknown"
+	if _, err := loans.Preview(terms); err == nil || !strings.Contains(err.Error(), "计息基准") {
+		t.Fatalf("锚点基准错误 %v", err)
+	}
+	if _, err := loans.PreviewHistory(history); err == nil || !strings.Contains(err.Error(), "计息基准") {
+		t.Fatalf("历史基准错误 %v", err)
+	}
+}

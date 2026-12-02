@@ -684,6 +684,7 @@ function readAnchorForm(form) {
     anchor_principal_cents: principal,
     annual_rate: form.querySelector(".loan-rate").value.trim(),
     method: segValue(form, "loan-method"),
+    day_count: form.querySelector(".loan-day-count").value,
     payment_day: Number(form.querySelector(".loan-day").value),
     remaining_periods: Number(form.querySelector(".loan-periods").value),
   };
@@ -720,6 +721,7 @@ function readHistoryForm(form) {
     first_payment_date: form.querySelector(".loan-first-date").value.trim(),
     total_periods: Number(form.querySelector(".loan-total-periods").value),
     method: segValue(form, "loan-method"),
+    day_count: form.querySelector(".loan-day-count").value,
     initial_annual_rate: form.querySelector(".loan-initial-rate").value.trim(),
     rate_changes: changes,
     prepayments: prepayments.values,
@@ -1226,6 +1228,12 @@ function buildLoanForm(account) {
           <div class="loan-fields">
             <div class="loan-field"><span>模式</span><div class="loan-mode-slot"></div></div>
             <div class="loan-field"><span>还款方式</span><div class="loan-method-slot"></div></div>
+            <label class="loan-field loan-day-count-field" hidden><span>计息基准</span>
+              <select class="in loan-day-count">
+                <option value="act_360">ACT/360（默认）</option>
+                <option value="act_365">ACT/365</option>
+              </select>
+            </label>
             <div class="loan-anchor-fields"></div>
             <div class="loan-history-fields"></div>
           </div>
@@ -1300,6 +1308,10 @@ function buildLoanForm(account) {
   form.querySelector(".loan-mode-slot").append(segControl("loan-mode", [["anchor", "锚点模式"], ["history", "从头算"]], mode));
   form.querySelector(".loan-method-slot").append(segControl("loan-method", [["equal_installment", "等额本息"], ["equal_principal", "等额本金"], ["interest_only", "先息后本"]], method));
 
+  const dayCountField = form.querySelector(".loan-day-count-field");
+  dayCountField.hidden = method !== "interest_only";
+  form.querySelector(".loan-day-count").value = existingHistory?.day_count || terms?.day_count || "act_360";
+
   const anchor = inputElement("loan-anchor", { type: "date" });
   anchor.value = today;
   const principal = inputElement("loan-principal", { type: "text", inputmode: "decimal", placeholder: "1000000.00" });
@@ -1345,6 +1357,7 @@ function buildLoanForm(account) {
     if (segButton) {
       const seg = segButton.closest(".seg");
       setSeg(seg, segButton.dataset.seg);
+      if (seg.classList.contains("loan-method")) dayCountField.hidden = seg.dataset.value !== "interest_only";
       if (seg.classList.contains("loan-mode")) syncLoanMode(form);
       schedulePreview();
     }

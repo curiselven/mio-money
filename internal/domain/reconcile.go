@@ -68,6 +68,10 @@ func periodPrevDate(periods []LoanPeriod, index int, h LoanHistory) string {
 	if index > 0 {
 		return periods[index-1].Date
 	}
+	if h.Method == LoanInterestOnly {
+		start, _ := h.interestOnlyStart() // The schedule has already validated the dates.
+		return start
+	}
 	if h.DisbursementDate != "" {
 		return h.DisbursementDate
 	}

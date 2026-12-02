@@ -762,7 +762,7 @@ func TestInterestOnlyMonthEndAndMaturity(t *testing.T) {
 	const principal = 20_000_000
 	terms := domain.LoanTerms{AnchorDate: "2024-01-31", PaymentDay: 31, RemainingPeriods: 2, AnchorPrincipalCents: principal, Method: domain.LoanInterestOnly, AnnualRate: "3.10"}
 	preview, err := domain.PreviewLoan(terms)
-	if err != nil || preview.NextDate != "2024-02-29" || preview.LastDate != "2024-03-31" || preview.PaymentCents != 51_667 || preview.LastPaymentCents != principal+51_667 {
+	if err != nil || preview.NextDate != "2024-02-29" || preview.LastDate != "2024-03-31" || preview.PaymentCents != 49_944 || preview.LastPaymentCents != principal+53_389 {
 		t.Fatalf("锚点预览 %+v, %v", preview, err)
 	}
 	h := domain.LoanHistory{DisbursementDate: "2024-01-01", FirstPaymentDate: "2024-01-31", TotalPeriods: 3, OriginalPrincipalCents: principal, Method: domain.LoanInterestOnly, InitialAnnualRate: "3.10",
@@ -771,15 +771,32 @@ func TestInterestOnlyMonthEndAndMaturity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.BalanceCents != principal || before.PaidPrincipalCents != 0 || before.PaidInterestCents != 60_000+68_333 || before.Next == nil || before.Next.Date != "2024-03-31" || before.Next.PaymentCents != principal+100_000 {
+	if before.BalanceCents != principal || before.PaidPrincipalCents != 0 || before.PaidInterestCents != 60_000+66_056 || before.Next == nil || before.Next.Date != "2024-03-31" || before.Next.PaymentCents != principal+103_333 {
 		t.Fatalf("末期前 %+v", before)
 	}
 	at, err := domain.LoanHistoryAt(h, "2024-03-31")
-	if err != nil || at.BalanceCents != 0 || at.Next != nil || at.PaidPrincipalCents != principal {
+	if err != nil || at.BalanceCents != 0 || at.Next != nil || at.PaidPrincipalCents != principal || at.PaidInterestCents != 60_000+66_056+103_333 {
 		t.Fatalf("到期 %+v, %v", at, err)
 	}
 	h.Prepayments = []domain.LoanPrepayment{{Date: "2024-02-10", AmountCents: 10_000, Mode: domain.PrepayReducePayment}}
 	if _, err = domain.LoanHistorySchedule(h); err == nil || !strings.Contains(err.Error(), "先息后本暂不支持提前还款") {
 		t.Fatalf("提前还款错误 %v", err)
+	}
+}
+
+// 防止期内调息漏算首尾天数，或每段先舍入导致一分钱偏差。
+func TestInterestOnlySplitRoundsOnce(t *testing.T) {
+	h := domain.LoanHistory{
+		FirstPaymentDate: "2026-12-22", TotalPeriods: 2, OriginalPrincipalCents: 20_000_000,
+		Method: domain.LoanInterestOnly, InitialAnnualRate: "3.10", DayCount: domain.Act365,
+		RateChanges: []domain.LoanRateChange{{Date: "2026-12-26", AnnualRate: "4.10"}},
+	}
+	periods, err := domain.LoanHistorySchedule(h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 4 天按 3.10%，27 天按 4.10%。分段先舍入会得到 674.53 元。
+	if p := periods[1]; !p.RateSplit || p.InterestCents != 67_452 {
+		t.Fatalf("调息期 %+v", p)
 	}
 }

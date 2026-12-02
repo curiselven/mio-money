@@ -10,7 +10,7 @@ import (
 )
 
 const loanHistoryColumns = `account_id, original_principal_cents, first_payment_date, total_periods,
-	method, initial_annual_rate, rate_changes, prepayments, disbursement_date, created_at, updated_at`
+	method, day_count, initial_annual_rate, rate_changes, prepayments, disbursement_date, created_at, updated_at`
 
 // GetLoanHistory returns the account's full-history plan, or nil when absent.
 func (s *Store) GetLoanHistory(ctx context.Context, accountID string) (*domain.LoanHistory, error) {
@@ -49,19 +49,20 @@ func (s *Store) UpsertLoanHistory(ctx context.Context, h *domain.LoanHistory) er
 		return err
 	}
 	_, err = s.db.ExecContext(ctx, `INSERT INTO loan_histories(`+loanHistoryColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(account_id) DO UPDATE SET
 			original_principal_cents = excluded.original_principal_cents,
 			disbursement_date = excluded.disbursement_date,
 			first_payment_date = excluded.first_payment_date,
 			total_periods = excluded.total_periods,
 			method = excluded.method,
+			day_count = excluded.day_count,
 			initial_annual_rate = excluded.initial_annual_rate,
 			rate_changes = excluded.rate_changes,
 			prepayments = excluded.prepayments,
 			updated_at = excluded.updated_at`,
 		h.AccountID, h.OriginalPrincipalCents, h.FirstPaymentDate, h.TotalPeriods,
-		h.Method, h.InitialAnnualRate, string(changes), string(prepayments), nullableText(h.DisbursementDate),
+		h.Method, h.DayCount.OrDefault(), h.InitialAnnualRate, string(changes), string(prepayments), nullableText(h.DisbursementDate),
 		formatTime(h.CreatedAt), formatTime(h.UpdatedAt))
 	return err
 }
@@ -81,7 +82,7 @@ func scanLoanHistory(row rowScanner) (*domain.LoanHistory, error) {
 	var changes, prepayments, created, updated string
 	var disbursement sql.NullString
 	if err := row.Scan(&h.AccountID, &h.OriginalPrincipalCents, &h.FirstPaymentDate, &h.TotalPeriods,
-		&h.Method, &h.InitialAnnualRate, &changes, &prepayments, &disbursement, &created, &updated); err != nil {
+		&h.Method, &h.DayCount, &h.InitialAnnualRate, &changes, &prepayments, &disbursement, &created, &updated); err != nil {
 		return nil, err
 	}
 	if disbursement.Valid {

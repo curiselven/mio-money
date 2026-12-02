@@ -61,6 +61,7 @@ type LoanHistory struct {
 	FirstPaymentDate       string           `json:"first_payment_date"`
 	TotalPeriods           int              `json:"total_periods"`
 	Method                 LoanMethod       `json:"method"`
+	DayCount               DayCount         `json:"day_count"`
 	InitialAnnualRate      string           `json:"initial_annual_rate"`
 	RateChanges            []LoanRateChange `json:"rate_changes"`
 	Prepayments            []LoanPrepayment `json:"prepayments"`
@@ -99,7 +100,10 @@ func validateLoanHistory(h *LoanHistory) error {
 	if !h.Method.Valid() {
 		return fmt.Errorf("method %q must be equal_installment, equal_principal or interest_only", h.Method)
 	}
-	if _, err := loanMonthlyRate(h.InitialAnnualRate); err != nil {
+	if err := h.DayCount.validate(); err != nil {
+		return err
+	}
+	if _, err := loanPeriodicRate(h.InitialAnnualRate, 12); err != nil {
 		return fmt.Errorf("initial_annual_rate: %w", err)
 	}
 	seen := map[string]bool{}
@@ -107,7 +111,7 @@ func validateLoanHistory(h *LoanHistory) error {
 		if err := validDate(change.Date); err != nil {
 			return fmt.Errorf("rate_changes[%d].date: %w", i, err)
 		}
-		if _, err := loanMonthlyRate(change.AnnualRate); err != nil {
+		if _, err := loanPeriodicRate(change.AnnualRate, 12); err != nil {
 			return fmt.Errorf("rate_changes[%d].annual_rate: %w", i, err)
 		}
 		if change.PrincipalRule != "" && !change.PrincipalRule.Valid() {
@@ -144,12 +148,20 @@ func validateLoanHistory(h *LoanHistory) error {
 
 // historyPaymentDate returns the date of period n (1-based), preserving the
 // first payment's day of month, clamped to the end of shorter months.
+// Period 0 is the previous contractual payment date.
 func historyPaymentDate(first string, n int) (string, error) {
 	start, err := time.Parse("2006-01-02", first)
 	if err != nil {
 		return "", fmt.Errorf("first_payment_date: %w", err)
 	}
 	return monthlyDate(start.Year(), start.Month()+time.Month(n-1), start.Day()).Format("2006-01-02"), nil
+}
+
+func (h LoanHistory) interestOnlyStart() (string, error) {
+	if h.DisbursementDate != "" {
+		return h.DisbursementDate, nil
+	}
+	return historyPaymentDate(h.FirstPaymentDate, 0)
 }
 
 func historyPaymentDates(first string, n int) ([]string, error) {
@@ -194,8 +206,7 @@ func latestPrincipalRule(changes []LoanRateChange, date string) PrincipalRule {
 }
 
 // historyFirstPeriodInterest uses the domestic actual/360 convention:
-// principal * annual rate * actual days / 360. Expressed with the monthly rate
-// that is monthly * days / 30; switch the 30 to 365/12 * 30 here for actual/365.
+// amortizing loans use monthly rate * days / 30 for a partial period.
 func historyFirstPeriodInterest(principal int64, monthly *big.Rat, days int) int64 {
 	interest := new(big.Rat).SetInt64(principal)
 	interest.Mul(interest, monthly)
@@ -223,10 +234,6 @@ func historyPeriodInterest(balance int64, prevDate, curDate, initial string, cha
 		return interestCents(balance, fallback), false
 	}
 	start := cur.AddDate(0, 0, -30).Format("2006-01-02")
-	return splitPeriodInterest(balance, start, prevDate, curDate, initial, changes, fallback)
-}
-
-func splitPeriodInterest(balance int64, start, prevDate, curDate, initial string, changes []LoanRateChange, fallback *big.Rat) (int64, bool) {
 	points := []string{start}
 	for _, change := range changes {
 		if change.Date > start && (prevDate == "" || change.Date > prevDate) && change.Date < curDate {
@@ -243,7 +250,7 @@ func splitPeriodInterest(balance int64, start, prevDate, curDate, initial string
 		if days <= 0 {
 			continue
 		}
-		monthly, err := loanMonthlyRate(historyRateAt(changes, initial, points[i+1]))
+		monthly, err := loanPeriodicRate(historyRateAt(changes, initial, points[i+1]), 12)
 		if err != nil {
 			return historyFirstPeriodInterest(balance, fallback, daysBetween(start, curDate)), false
 		}
@@ -293,13 +300,20 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 	}
 	changes := append([]LoanRateChange(nil), h.RateChanges...)
 	sort.SliceStable(changes, func(i, j int) bool { return changes[i].Date < changes[j].Date })
+	if h.Method == LoanInterestOnly {
+		start, err := h.interestOnlyStart()
+		if err != nil {
+			return nil, err
+		}
+		return interestOnlySchedule(h.OriginalPrincipalCents, start, dates, h.InitialAnnualRate, changes, h.DayCount)
+	}
 	prepays := append([]LoanPrepayment(nil), h.Prepayments...)
 	sort.SliceStable(prepays, func(i, j int) bool { return prepays[i].Date < prepays[j].Date })
 
 	balance := h.OriginalPrincipalCents
 	total := h.TotalPeriods
 	rate := h.InitialAnnualRate
-	monthly, err := loanMonthlyRate(rate)
+	monthly, err := loanPeriodicRate(rate, 12)
 	if err != nil {
 		return nil, err
 	}
@@ -323,7 +337,7 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 			previousMonthly = monthly
 			previousPayment = payment
 			rate = nextRate
-			monthly, err = loanMonthlyRate(rate)
+			monthly, err = loanPeriodicRate(rate, 12)
 			if err != nil {
 				return nil, err
 			}
@@ -389,8 +403,6 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 		}
 		var principal int64
 		switch {
-		case h.Method == LoanInterestOnly:
-			principal = 0
 		case h.Method == LoanEqualPrincipal:
 			principal = base
 			if principal < 1 {
@@ -420,11 +432,7 @@ func LoanHistorySchedule(h LoanHistory) ([]LoanPeriod, error) {
 			principal = balance
 		}
 		if k == 1 && h.DisbursementDate != "" {
-			if h.Method == LoanInterestOnly {
-				interest, rateSplit = splitPeriodInterest(balance, h.DisbursementDate, "", date, h.InitialAnnualRate, changes, monthly)
-			} else {
-				interest = historyFirstPeriodInterest(balance, monthly, daysBetween(h.DisbursementDate, date))
-			}
+			interest = historyFirstPeriodInterest(balance, monthly, daysBetween(h.DisbursementDate, date))
 		}
 		balance -= principal
 		periods = append(periods, LoanPeriod{
@@ -459,6 +467,7 @@ func LoanHistoryAt(h LoanHistory, asOf string) (*LoanHistoryView, error) {
 	if err != nil {
 		return nil, err
 	}
+	h.DayCount = h.DayCount.OrDefault()
 	return &LoanHistoryView{
 		History:         h,
 		LoanCalculation: *calculationAt(periods, asOf, h.OriginalPrincipalCents, h.Prepayments),

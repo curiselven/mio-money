@@ -9,6 +9,7 @@ import (
 	"github.com/curiselven/mio-money/internal/store"
 )
 
+// 防止升级后无法读回快照或数据库版本错误。
 func TestRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	st, err := store.Open("file:store_roundtrip?mode=memory&cache=shared")
@@ -75,7 +76,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("audit: %v", err)
 	}
 
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("schema version = %d, err=%v", version, err)
 	}
 }

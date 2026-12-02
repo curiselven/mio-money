@@ -105,7 +105,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_loan_terms",
-		Description: "Set or reset the repayment terms of a liability account. Supports interest_only with principal due at maturity. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
+		Description: "Set or reset the repayment terms of a liability account. For interest_only, interest accrues over actual calendar days using day_count and principal is due at maturity. Use the current remaining principal to model a rate change or prepayment. If anchor_date has no snapshot yet, a confirmed snapshot with cash_cents = -anchor_principal_cents (source loan_schedule) is written. Amounts are integer cents; annual_rate is a decimal string like \"3.10\".",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanTermsInput) (*sdk.CallToolResult, domain.LoanTerms, error) {
 		terms, err := svc.SetLoanTerms(ctx, domain.SetLoanTermsInput{
 			AccountID:            in.AccountID,
@@ -113,6 +113,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 			AnchorPrincipalCents: in.AnchorPrincipalCents,
 			AnnualRate:           in.AnnualRate,
 			Method:               domain.LoanMethod(in.Method),
+			DayCount:             in.DayCount,
 			PaymentDay:           in.PaymentDay,
 			RemainingPeriods:     in.RemainingPeriods,
 		})
@@ -124,7 +125,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_loan_history",
-		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date (period 1 interest uses actual days / 360), first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. For interest_only, principal is due at maturity and prepayments are unsupported. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
+		Description: "Replace the account's plan with a full-history plan replayed from period 1 like a bank: initial principal, optional disbursement date, first payment date, total periods, method, initial annual rate, rate changes and optional prepayments. For interest_only, day_count applies to every actual-day segment, principal is due at maturity and prepayments are unsupported. A rate change applies from the first payment strictly after its effective date. This removes any anchor-mode terms for the account; existing snapshots are kept.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetLoanHistoryInput) (*sdk.CallToolResult, domain.LoanHistory, error) {
 		changes := make([]domain.LoanRateChange, len(in.RateChanges))
 		for i, c := range in.RateChanges {
@@ -145,6 +146,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 			FirstPaymentDate:       in.FirstPaymentDate,
 			TotalPeriods:           in.TotalPeriods,
 			Method:                 domain.LoanMethod(in.Method),
+			DayCount:               in.DayCount,
 			InitialAnnualRate:      in.InitialAnnualRate,
 			RateChanges:            changes,
 			Prepayments:            prepayments,
@@ -230,7 +232,7 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_loan",
-		Description: "Repayment terms plus the computed state as of today: remaining balance, remaining periods, next payment (date, payment, principal, interest) and remaining total interest. Pass schedule:true for every future period.",
+		Description: "Repayment terms including day_count plus the computed state as of today: remaining balance, remaining periods, next payment (date, payment, principal, interest) and remaining total interest. Pass schedule:true for every future period.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in GetLoanInput) (*sdk.CallToolResult, domain.LoanView, error) {
 		view, err := svc.Loan(ctx, in.AccountID, in.Schedule)
 		if err != nil {
@@ -241,7 +243,7 @@ func NewReadOnlyServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_loan_history",
-		Description: "Full-history loan state as of today: paid periods, balance, next payment and remaining interest, plus the period detail. Pass from/to (1-based) for a slice or schedule:true for all periods.",
+		Description: "Full-history plan including day_count and loan state as of today: paid periods, balance, next payment and remaining interest, plus the period detail. Pass from/to (1-based) for a slice or schedule:true for all periods.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in GetLoanHistoryInput) (*sdk.CallToolResult, domain.LoanHistoryView, error) {
 		view, err := svc.LoanHistory(ctx, in.AccountID)
 		if err != nil {

@@ -74,13 +74,14 @@ type PendingOutput struct {
 }
 
 type SetLoanTermsInput struct {
-	AccountID            string `json:"account_id" jsonschema:"liability account id"`
-	AnchorDate           string `json:"anchor_date" jsonschema:"start date of these terms, YYYY-MM-DD"`
-	AnchorPrincipalCents int64  `json:"anchor_principal_cents" jsonschema:"remaining principal at anchor_date, integer cents, positive"`
-	AnnualRate           string `json:"annual_rate" jsonschema:"annual interest rate as a decimal string, e.g. \"3.10\" for 3.10%; 0-30"`
-	Method               string `json:"method" jsonschema:"equal_installment (等额本息), equal_principal (等额本金), or interest_only (先息后本)"`
-	PaymentDay           int    `json:"payment_day" jsonschema:"monthly payment day, 1-31, clamped to month end"`
-	RemainingPeriods     int    `json:"remaining_periods" jsonschema:"number of payments remaining after anchor_date"`
+	AccountID            string          `json:"account_id" jsonschema:"liability account id"`
+	AnchorDate           string          `json:"anchor_date" jsonschema:"start date of these terms, YYYY-MM-DD"`
+	AnchorPrincipalCents int64           `json:"anchor_principal_cents" jsonschema:"remaining principal at anchor_date, integer cents, positive"`
+	AnnualRate           string          `json:"annual_rate" jsonschema:"annual interest rate as a decimal string, e.g. \"3.10\" for 3.10%; 0-30"`
+	Method               string          `json:"method" jsonschema:"equal_installment (等额本息), equal_principal (等额本金), or interest_only (先息后本)"`
+	DayCount             domain.DayCount `json:"day_count,omitempty" jsonschema:"interest_only day-count basis: act_360 (default) or act_365"`
+	PaymentDay           int             `json:"payment_day" jsonschema:"monthly payment day, 1-31, clamped to month end"`
+	RemainingPeriods     int             `json:"remaining_periods" jsonschema:"number of payments remaining after anchor_date"`
 }
 
 type GetLoanInput struct {
@@ -103,10 +104,11 @@ type LoanPrepaymentInput struct {
 type SetLoanHistoryInput struct {
 	AccountID              string                `json:"account_id" jsonschema:"liability account id"`
 	OriginalPrincipalCents int64                 `json:"original_principal_cents" jsonschema:"original loan principal, integer cents"`
-	DisbursementDate       string                `json:"disbursement_date,omitempty" jsonschema:"optional disbursement date, YYYY-MM-DD; first period interest uses actual days / 360"`
+	DisbursementDate       string                `json:"disbursement_date,omitempty" jsonschema:"optional accrual start, YYYY-MM-DD; for interest_only defaults to one contractual month before first payment"`
 	FirstPaymentDate       string                `json:"first_payment_date" jsonschema:"date of period 1; its day of month is the payment day"`
 	TotalPeriods           int                   `json:"total_periods" jsonschema:"total contracted periods"`
 	Method                 string                `json:"method" jsonschema:"equal_installment, equal_principal or interest_only"`
+	DayCount               domain.DayCount       `json:"day_count,omitempty" jsonschema:"interest_only day-count basis: act_360 (default) or act_365"`
 	InitialAnnualRate      string                `json:"initial_annual_rate" jsonschema:"initial annual rate as a decimal string, e.g. \"4.90\""`
 	RateChanges            []LoanRateChangeInput `json:"rate_changes,omitempty" jsonschema:"rate changes, applied from the first payment strictly after each effective date"`
 	Prepayments            []LoanPrepaymentInput `json:"prepayments,omitempty" jsonschema:"optional prepayments; unsupported for interest_only"`

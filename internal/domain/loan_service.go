@@ -11,6 +11,7 @@ type SetLoanTermsInput struct {
 	AnchorPrincipalCents int64      `json:"anchor_principal_cents"`
 	AnnualRate           string     `json:"annual_rate"`
 	Method               LoanMethod `json:"method"`
+	DayCount             DayCount   `json:"day_count,omitempty"`
 	PaymentDay           int        `json:"payment_day"`
 	RemainingPeriods     int        `json:"remaining_periods"`
 	// Origin records where the change came from ("mcp", "desktop"); blank is mcp.
@@ -34,6 +35,7 @@ func (s *Service) SetLoanTerms(ctx context.Context, in SetLoanTermsInput) (*Loan
 		AnchorPrincipalCents: in.AnchorPrincipalCents,
 		AnnualRate:           in.AnnualRate,
 		Method:               in.Method,
+		DayCount:             in.DayCount.OrDefault(),
 		PaymentDay:           in.PaymentDay,
 		RemainingPeriods:     in.RemainingPeriods,
 		CreatedAt:            now,
@@ -105,6 +107,7 @@ type SetLoanHistoryInput struct {
 	FirstPaymentDate       string           `json:"first_payment_date"`
 	TotalPeriods           int              `json:"total_periods"`
 	Method                 LoanMethod       `json:"method"`
+	DayCount               DayCount         `json:"day_count,omitempty"`
 	InitialAnnualRate      string           `json:"initial_annual_rate"`
 	RateChanges            []LoanRateChange `json:"rate_changes"`
 	Prepayments            []LoanPrepayment `json:"prepayments"`
@@ -131,6 +134,7 @@ func (s *Service) SetLoanHistory(ctx context.Context, in SetLoanHistoryInput) (*
 		FirstPaymentDate:       in.FirstPaymentDate,
 		TotalPeriods:           in.TotalPeriods,
 		Method:                 in.Method,
+		DayCount:               in.DayCount.OrDefault(),
 		InitialAnnualRate:      in.InitialAnnualRate,
 		RateChanges:            in.RateChanges,
 		Prepayments:            in.Prepayments,

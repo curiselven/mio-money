@@ -9,6 +9,7 @@ import (
 	"testing"
 )
 
+// 防止只读模式接受版本过旧或缺少必要列的数据库。
 func TestCheckReadOnlySchemaRejectsOldDatabase(t *testing.T) {
 	for _, tc := range []struct {
 		name         string
@@ -16,7 +17,7 @@ func TestCheckReadOnlySchemaRejectsOldDatabase(t *testing.T) {
 		parentColumn bool
 	}{
 		{"old-version", 6, false},
-		{"missing-parent-column", 10, false},
+		{"missing-parent-column", 11, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st, err := OpenReadOnly(writeSchemaDB(t, tc.version, tc.parentColumn))

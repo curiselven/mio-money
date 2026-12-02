@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"math/big"
@@ -21,6 +22,24 @@ func (m LoanMethod) Valid() bool {
 	return m == LoanEqualInstallment || m == LoanEqualPrincipal || m == LoanInterestOnly
 }
 
+type DayCount string
+
+const (
+	Act360 DayCount = "act_360"
+	Act365 DayCount = "act_365"
+)
+
+func (d DayCount) OrDefault() DayCount {
+	return cmp.Or(d, Act360)
+}
+
+func (d DayCount) validate() error {
+	if d.OrDefault() != Act360 && d != Act365 {
+		return fmt.Errorf("无效的计息基准 %q，请选择 act_360 或 act_365", d)
+	}
+	return nil
+}
+
 // LoanTerms describes one loan. anchor_date/anchor_principal_cents are the
 // remaining principal at that date (the first day of this terms set), so
 // resetting rate or prepaying means storing a new terms row over the old one.
@@ -30,6 +49,7 @@ type LoanTerms struct {
 	AnchorPrincipalCents int64      `json:"anchor_principal_cents"`
 	AnnualRate           string     `json:"annual_rate"`
 	Method               LoanMethod `json:"method"`
+	DayCount             DayCount   `json:"day_count"`
 	PaymentDay           int        `json:"payment_day"`
 	RemainingPeriods     int        `json:"remaining_periods"`
 	CreatedAt            time.Time  `json:"created_at"`
@@ -74,8 +94,8 @@ type LoanPreview struct {
 
 var loanRatePattern = regexp.MustCompile(`^\d+(\.\d+)?$`)
 
-// loanMonthlyRate parses "3.10" (annual percent) into 31/12000.
-func loanMonthlyRate(annual string) (*big.Rat, error) {
+// loanPeriodicRate converts an annual percentage to an exact monthly or daily rate.
+func loanPeriodicRate(annual string, periodsPerYear int64) (*big.Rat, error) {
 	v := strings.TrimSpace(annual)
 	if !loanRatePattern.MatchString(v) {
 		return nil, fmt.Errorf("annual_rate %q must be a plain decimal like \"3.10\"", annual)
@@ -87,7 +107,7 @@ func loanMonthlyRate(annual string) (*big.Rat, error) {
 	if rate.Cmp(big.NewRat(30, 1)) > 0 {
 		return nil, fmt.Errorf("annual_rate %s is out of range, must be 0-30 (percent)", v)
 	}
-	return rate.Quo(rate, big.NewRat(1200, 1)), nil
+	return rate.Quo(rate, big.NewRat(100*periodsPerYear, 1)), nil
 }
 
 func validateLoanTerms(t *LoanTerms) error {
@@ -97,11 +117,14 @@ func validateLoanTerms(t *LoanTerms) error {
 	if t.AnchorPrincipalCents <= 0 {
 		return errors.New("anchor_principal_cents must be > 0")
 	}
-	if _, err := loanMonthlyRate(t.AnnualRate); err != nil {
+	if _, err := loanPeriodicRate(t.AnnualRate, 12); err != nil {
 		return err
 	}
 	if !t.Method.Valid() {
 		return fmt.Errorf("method %q must be equal_installment, equal_principal or interest_only", t.Method)
+	}
+	if err := t.DayCount.validate(); err != nil {
+		return err
 	}
 	if t.PaymentDay < 1 || t.PaymentDay > 31 {
 		return errors.New("payment_day must be between 1 and 31")
@@ -149,8 +172,8 @@ func roundRatCents(r *big.Rat) int64 {
 	return q.Int64()
 }
 
-func interestCents(balance int64, monthly *big.Rat) int64 {
-	return roundRatCents(new(big.Rat).Mul(new(big.Rat).SetInt64(balance), monthly))
+func interestCents(balance int64, rate *big.Rat) int64 {
+	return roundRatCents(new(big.Rat).Mul(new(big.Rat).SetInt64(balance), rate))
 }
 
 // installmentPayment is the standard equal-installment payment, rounded to cents.
@@ -170,16 +193,64 @@ func installmentPayment(principal int64, monthly *big.Rat, periods int) int64 {
 	return roundRatCents(payment.Quo(payment, denom))
 }
 
+// interestOnlySchedule accrues over (start, due] and rounds once per payment.
+func interestOnlySchedule(principal int64, start string, dates []string, rate string, changes []LoanRateChange, dayCount DayCount) ([]LoanPeriod, error) {
+	basis := int64(360)
+	if dayCount == Act365 {
+		basis = 365
+	}
+	daily, err := loanPeriodicRate(rate, basis)
+	if err != nil {
+		return nil, err
+	}
+	periods := make([]LoanPeriod, len(dates))
+	for i, due := range dates {
+		periodRate := new(big.Rat)
+		split := false
+		for len(changes) > 0 && changes[0].Date < due {
+			change := changes[0]
+			if change.Date > start {
+				days := int64(daysBetween(start, change.Date))
+				periodRate.Add(periodRate, new(big.Rat).Mul(daily, big.NewRat(days, 1)))
+				start = change.Date
+				split = true
+			}
+			rate = change.AnnualRate
+			daily, err = loanPeriodicRate(rate, basis)
+			if err != nil {
+				return nil, err
+			}
+			changes = changes[1:]
+		}
+		days := int64(daysBetween(start, due))
+		periodRate.Add(periodRate, new(big.Rat).Mul(daily, big.NewRat(days, 1)))
+		interest := interestCents(principal, periodRate)
+		periods[i] = LoanPeriod{
+			Number: i + 1, Date: due, AnnualRate: rate, RateSplit: split,
+			InterestCents: interest, PaymentCents: interest, BalanceCents: principal,
+		}
+		start = due
+	}
+	last := &periods[len(periods)-1]
+	last.PrincipalCents = principal
+	last.PaymentCents += principal
+	last.BalanceCents = 0
+	return periods, nil
+}
+
 // LoanSchedule returns every remaining payment from the anchor terms.
 func LoanSchedule(t LoanTerms) ([]LoanPeriod, error) {
 	if err := validateLoanTerms(&t); err != nil {
 		return nil, err
 	}
-	monthly, err := loanMonthlyRate(t.AnnualRate)
+	dates, err := loanPaymentDates(t.AnchorDate, t.PaymentDay, t.RemainingPeriods)
 	if err != nil {
 		return nil, err
 	}
-	dates, err := loanPaymentDates(t.AnchorDate, t.PaymentDay, t.RemainingPeriods)
+	if t.Method == LoanInterestOnly {
+		return interestOnlySchedule(t.AnchorPrincipalCents, t.AnchorDate, dates, t.AnnualRate, nil, t.DayCount)
+	}
+	monthly, err := loanPeriodicRate(t.AnnualRate, 12)
 	if err != nil {
 		return nil, err
 	}
@@ -187,11 +258,8 @@ func LoanSchedule(t LoanTerms) ([]LoanPeriod, error) {
 	periods := make([]LoanPeriod, 0, n)
 	balance := t.AnchorPrincipalCents
 
-	if t.Method != LoanEqualInstallment {
-		var base int64
-		if t.Method == LoanEqualPrincipal {
-			base = balance / int64(n)
-		}
+	if t.Method == LoanEqualPrincipal {
+		base := balance / int64(n)
 		for i := 0; i < n; i++ {
 			interest := interestCents(balance, monthly)
 			principal := base

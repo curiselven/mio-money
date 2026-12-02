@@ -8,7 +8,7 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-const loanColumns = `account_id, anchor_date, anchor_principal_cents, annual_rate, method,
+const loanColumns = `account_id, anchor_date, anchor_principal_cents, annual_rate, method, day_count,
 	payment_day, remaining_periods, created_at, updated_at`
 
 // GetLoan returns the account's current terms, or nil when it has none.
@@ -40,16 +40,17 @@ func (s *Store) ListLoans(ctx context.Context) ([]domain.LoanTerms, error) {
 
 func (s *Store) UpsertLoan(ctx context.Context, t *domain.LoanTerms) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO loans(`+loanColumns+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(account_id) DO UPDATE SET
 			anchor_date = excluded.anchor_date,
 			anchor_principal_cents = excluded.anchor_principal_cents,
 			annual_rate = excluded.annual_rate,
 			method = excluded.method,
+			day_count = excluded.day_count,
 			payment_day = excluded.payment_day,
 			remaining_periods = excluded.remaining_periods,
 			updated_at = excluded.updated_at`,
-		t.AccountID, t.AnchorDate, t.AnchorPrincipalCents, t.AnnualRate, t.Method,
+		t.AccountID, t.AnchorDate, t.AnchorPrincipalCents, t.AnnualRate, t.Method, t.DayCount.OrDefault(),
 		t.PaymentDay, t.RemainingPeriods, formatTime(t.CreatedAt), formatTime(t.UpdatedAt))
 	return err
 }
@@ -66,7 +67,7 @@ func (s *Store) HasSnapshotAt(ctx context.Context, accountID, asOf string) (bool
 func scanLoan(row rowScanner) (*domain.LoanTerms, error) {
 	var t domain.LoanTerms
 	var created, updated string
-	if err := row.Scan(&t.AccountID, &t.AnchorDate, &t.AnchorPrincipalCents, &t.AnnualRate, &t.Method,
+	if err := row.Scan(&t.AccountID, &t.AnchorDate, &t.AnchorPrincipalCents, &t.AnnualRate, &t.Method, &t.DayCount,
 		&t.PaymentDay, &t.RemainingPeriods, &created, &updated); err != nil {
 		return nil, err
 	}

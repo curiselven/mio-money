@@ -128,7 +128,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	}
 	defer st.Close()
 	loan, err := st.GetLoan(ctx, "acc_old")
-	if err != nil || loan == nil || loan.AnchorPrincipalCents != 100_000_000 {
+	if err != nil || loan == nil || loan.DayCount != domain.Act360 || loan.AnchorPrincipalCents != 100_000_000 {
 		t.Fatalf("loan = %+v, err = %v", loan, err)
 	}
 	account, err := st.GetAccount(ctx, "acc_old")
@@ -157,13 +157,14 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
 
 // TestDisbursementMigrationKeepsHistory builds a 0003 database with a history
 // plan, then opens it so 0004 adds the column and 0005 backfills principal_rule.
+// 防止旧历史计划在升级后丢失调息规则或采用错误的计息基准。
 func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v3.db")
@@ -214,7 +215,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	}
 	defer st.Close()
 	history, err := st.GetLoanHistory(ctx, "acc_old")
-	if err != nil || history == nil || history.TotalPeriods != 360 || len(history.RateChanges) != 2 {
+	if err != nil || history == nil || history.DayCount != domain.Act360 || history.TotalPeriods != 360 || len(history.RateChanges) != 2 {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
 	// 0005 backfills the missing rule and keeps an explicit one.
@@ -247,11 +248,12 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
 
+// 防止升级后丢失旧快照或无法导入新快照。
 func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v5.db")
@@ -311,11 +313,12 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
 
+// 防止升级后旧账户的层级发生变化。
 func TestAccountParentMigration(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v6.db")
@@ -376,11 +379,12 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
 
+// 防止旧库的重名账户阻塞升级。
 func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "v7.db")
@@ -429,7 +433,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 10 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 11 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {

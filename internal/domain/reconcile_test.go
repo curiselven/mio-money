@@ -154,3 +154,18 @@ func TestReconcileNonAdjustmentSample(t *testing.T) {
 		t.Fatalf("sample = %+v", result.Samples[0])
 	}
 }
+
+// 防止首期对账按固定 30 天回推，漏掉 31 天账期的第一天调息。
+func TestReconcileInterestOnlyFirstDayChange(t *testing.T) {
+	h := domain.LoanHistory{
+		FirstPaymentDate: "2027-01-22", TotalPeriods: 2, OriginalPrincipalCents: 20_000_000,
+		Method: domain.LoanInterestOnly, InitialAnnualRate: "3.10", DayCount: domain.Act365,
+		RateChanges: []domain.LoanRateChange{{Date: "2026-12-23", AnnualRate: "4.10"}},
+	}
+	samples := bankSamples(t, h, 1)
+	h.RateChanges[0].Date = "2026-12-24"
+	got := domain.ReconcileLoanHistory(h, samples)
+	if got.Matched != 1 || len(got.Recommendations) != 1 || got.Recommendations[0].SuggestedDate != "2026-12-23" {
+		t.Fatalf("首期调息 %+v", got)
+	}
+}

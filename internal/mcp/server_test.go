@@ -143,7 +143,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"payment_day":            20,
 		"remaining_periods":      240,
 	}, &terms)
-	if terms.AccountID != liability.ID || terms.Method != domain.LoanEqualInstallment {
+	if terms.AccountID != liability.ID || terms.Method != domain.LoanEqualInstallment || terms.DayCount != domain.Act360 {
 		t.Fatalf("terms = %+v", terms)
 	}
 	var loan domain.LoanView
@@ -163,7 +163,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"initial_annual_rate":      "4.90",
 		"rate_changes":             []map[string]any{{"date": "2026-06-25", "annual_rate": "5.00", "principal_rule": "fixed_payment"}},
 	}, &history)
-	if history.TotalPeriods != 12 || len(history.RateChanges) != 1 || history.DisbursementDate != "2026-01-01" ||
+	if history.DayCount != domain.Act360 || history.TotalPeriods != 12 || len(history.RateChanges) != 1 || history.DisbursementDate != "2026-01-01" ||
 		history.RateChanges[0].PrincipalRule != domain.PrincipalFixedPayment {
 		t.Fatalf("history = %+v", history)
 	}
@@ -207,7 +207,11 @@ func TestToolsRoundTrip(t *testing.T) {
 	if submitted.Status != domain.StatusConfirmed || !strings.Contains(submitted.Message, "已直接生效") {
 		t.Fatalf("直接提交 %+v", submitted)
 	}
-	call(t, session, "set_loan_terms", map[string]any{"account_id": liability.ID, "anchor_date": "2026-10-31", "anchor_principal_cents": 20_000_000, "annual_rate": "3.10", "method": "interest_only", "payment_day": 31, "remaining_periods": 12}, &terms)
+	call(t, session, "set_loan_terms", map[string]any{"account_id": liability.ID, "anchor_date": "2026-10-31", "anchor_principal_cents": 20_000_000, "annual_rate": "3.10", "method": "interest_only", "day_count": "act_365", "payment_day": 31, "remaining_periods": 12}, &terms)
+	call(t, session, "get_loan", map[string]any{"account_id": liability.ID, "schedule": true}, &loan)
+	if terms.DayCount != domain.Act365 || loan.Terms.DayCount != domain.Act365 || len(loan.Schedule) != 12 || loan.Schedule[0].InterestCents != 50_959 {
+		t.Fatalf("锚点计息基准 %+v", loan)
+	}
 	call(t, session, "get_net_worth", map[string]any{"as_of": "2026-11-30"}, &nw)
 	if nw.AssetsCents != 1000 || nw.LiabilitiesCents != 20_000_000 {
 		t.Fatalf("默认口径 %+v", nw)
@@ -216,9 +220,9 @@ func TestToolsRoundTrip(t *testing.T) {
 	if nw.NetCents != 1000 || len(nw.ByAccount) != 1 {
 		t.Fatalf("排除房贷 %+v", nw)
 	}
-	call(t, session, "set_loan_history", map[string]any{"account_id": liability.ID, "first_payment_date": "2026-01-31", "original_principal_cents": 20_000_000, "initial_annual_rate": "3.10", "method": "interest_only", "total_periods": 2}, &history)
+	call(t, session, "set_loan_history", map[string]any{"account_id": liability.ID, "first_payment_date": "2026-01-31", "original_principal_cents": 20_000_000, "initial_annual_rate": "3.10", "method": "interest_only", "day_count": "act_365", "total_periods": 2}, &history)
 	call(t, session, "get_loan_history", map[string]any{"account_id": liability.ID, "schedule": true}, &historyView)
-	if len(historyView.Periods) != 2 || historyView.Periods[0].PrincipalCents != 0 || historyView.Periods[1].BalanceCents != 0 {
+	if history.DayCount != domain.Act365 || historyView.History.DayCount != domain.Act365 || len(historyView.Periods) != 2 || historyView.Periods[0].InterestCents != 52_658 || historyView.Periods[0].PrincipalCents != 0 || historyView.Periods[1].BalanceCents != 0 {
 		t.Fatalf("先息后本计划 %+v", historyView.Periods)
 	}
 

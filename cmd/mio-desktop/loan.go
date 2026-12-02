@@ -16,13 +16,14 @@ func NewLoanService(svc *domain.Service) *LoanService {
 }
 
 type LoanFormInput struct {
-	AccountID            string `json:"account_id"`
-	AnchorDate           string `json:"anchor_date"`
-	AnchorPrincipalCents int64  `json:"anchor_principal_cents"`
-	AnnualRate           string `json:"annual_rate"`
-	Method               string `json:"method"`
-	PaymentDay           int    `json:"payment_day"`
-	RemainingPeriods     int    `json:"remaining_periods"`
+	AccountID            string          `json:"account_id"`
+	AnchorDate           string          `json:"anchor_date"`
+	AnchorPrincipalCents int64           `json:"anchor_principal_cents"`
+	AnnualRate           string          `json:"annual_rate"`
+	Method               string          `json:"method"`
+	DayCount             domain.DayCount `json:"day_count,omitempty"`
+	PaymentDay           int             `json:"payment_day"`
+	RemainingPeriods     int             `json:"remaining_periods"`
 }
 
 func (in LoanFormInput) domainInput() domain.SetLoanTermsInput {
@@ -32,6 +33,7 @@ func (in LoanFormInput) domainInput() domain.SetLoanTermsInput {
 		AnchorPrincipalCents: in.AnchorPrincipalCents,
 		AnnualRate:           in.AnnualRate,
 		Method:               domain.LoanMethod(in.Method),
+		DayCount:             in.DayCount,
 		PaymentDay:           in.PaymentDay,
 		RemainingPeriods:     in.RemainingPeriods,
 	}
@@ -44,6 +46,7 @@ func (s *LoanService) Preview(in LoanFormInput) (*domain.LoanPreview, error) {
 		AnchorPrincipalCents: in.AnchorPrincipalCents,
 		AnnualRate:           in.AnnualRate,
 		Method:               domain.LoanMethod(in.Method),
+		DayCount:             in.DayCount,
 		PaymentDay:           in.PaymentDay,
 		RemainingPeriods:     in.RemainingPeriods,
 	})
@@ -73,6 +76,7 @@ type LoanHistoryFormInput struct {
 	FirstPaymentDate       string                  `json:"first_payment_date"`
 	TotalPeriods           int                     `json:"total_periods"`
 	Method                 string                  `json:"method"`
+	DayCount               domain.DayCount         `json:"day_count,omitempty"`
 	InitialAnnualRate      string                  `json:"initial_annual_rate"`
 	RateChanges            []domain.LoanRateChange `json:"rate_changes"`
 	Prepayments            []domain.LoanPrepayment `json:"prepayments"`
@@ -86,6 +90,7 @@ func (in LoanHistoryFormInput) history() domain.LoanHistory {
 		FirstPaymentDate:       in.FirstPaymentDate,
 		TotalPeriods:           in.TotalPeriods,
 		Method:                 domain.LoanMethod(in.Method),
+		DayCount:               in.DayCount,
 		InitialAnnualRate:      in.InitialAnnualRate,
 		RateChanges:            in.RateChanges,
 		Prepayments:            in.Prepayments,
@@ -101,6 +106,7 @@ func (in LoanHistoryFormInput) domainInput(origin string) domain.SetLoanHistoryI
 		FirstPaymentDate:       history.FirstPaymentDate,
 		TotalPeriods:           history.TotalPeriods,
 		Method:                 history.Method,
+		DayCount:               history.DayCount,
 		InitialAnnualRate:      history.InitialAnnualRate,
 		RateChanges:            history.RateChanges,
 		Prepayments:            history.Prepayments,

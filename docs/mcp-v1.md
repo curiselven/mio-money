@@ -87,8 +87,8 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `confirm_purpose_change(change_id)` | 用户确认预览后生效。预览依据已变化时，丢弃后重新提交 |
 | `reject_purpose_change(change_id, reason?)` | 丢弃待确认的变更，保存原因 |
 | `upsert_account(...)` | 新建或修改账户 |
-| `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
-| `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
+| `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods, day_count?)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
+| `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?, day_count?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
 
 ### 读取
 | 工具 | 作用 |
@@ -99,8 +99,8 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列 |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
-| `get_loan(account_id, schedule?)` | 贷款条款 + 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
-| `get_loan_history(account_id, from?, to?, schedule?)` | 完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
+| `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
+| `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
 
 ### 用途和目标
@@ -127,11 +127,12 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | anchor_principal_cents | 起算日剩余本金（整数分，正数） |
 | annual_rate | 年利率字符串，如 `"3.10"` 表示 3.10%，范围 0–30 |
 | method | `equal_installment`（等额本息）/ `equal_principal`（等额本金）/ `interest_only`（先息后本） |
+| day_count | 先息后本的计息基准，允许 `act_360` 或 `act_365`。省略、空字符串及旧库升级时均取 `act_360` |
 | payment_day | 每月扣款日，1–31。短月取该月最后一天，次月恢复约定日期 |
 | remaining_periods | 起算日之后还剩多少期 |
 
-- 月利率 = 年利率 / 12 / 100，利息与月供都四舍五入到分；等额本息最后一期结清剩余本金，等额本金尾差放最后一期。
-- 先息后本每期支付当期利息，末期同时结清本金，到期日当天计划余额为零。20 万元、年利率 3.10% 的整月利息为 516.67 元。
+- 等额本息、等额本金的月利率 = 年利率 / 12 / 100，利息与月供都四舍五入到分；等额本息最后一期结清剩余本金，等额本金尾差放最后一期。
+- 先息后本当期利息 = 剩余本金 × 年利率（如 0.031）× 实际天数 ÷ 计息基准天数。首期从锚点日起算，之后从上次实际扣款日起算，不含起日、含扣款日。末期同时结清本金，到期日当天余额为零。以 20 万元、年利率 3.10%、每月 22 日扣息为例，ACT/360 下 30 天为 516.67 元、31 天为 533.89 元、28 天为 482.22 元。
 - 改利率或提前还款：用当时的剩余本金重新 `set_loan_terms`，覆盖旧条款。
 - `mio --loan-sync` 跑一次并按 JSON 输出摘要；桌面、stdio 和可写 HTTP 的启动行为见上表。它把上次已确认快照之后、到今天的每个已过扣款日写成一条 confirmed 快照（`as_of=扣款日`，`cash_cents=-剩余本金`，`source=loan_schedule`），同一 `as_of` 已有快照则跳过，可重复执行；这类快照不经过 20% 异常规则。
 - `set_loan_terms` 写入的起算快照同样走 `loan_schedule`；`submit_snapshot` 不接受这个 source。
@@ -140,13 +141,13 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 
 一个贷款账户同一时间只有一种模式：保存锚点条款会删除完整历史，反之亦然；已写入的快照都保留。
 
-- 每期利息 = 期初剩余本金 × 当期年利率 / 12，四舍五入到分。
+- 等额本息和等额本金按月利率计算常规期利息，四舍五入到分。
 - 等额本息在首期和每个利率生效后的第一期，用当时剩余本金、剩余期数、新月利率重算月供；等额本金同样在这些点重算每期本金。
-- 利率生效日落在两期之间时，当期按 30 天拆分：新利率天数 = 还款日 − 生效日的实际天数，旧利率天数 = 30 − 新利率天数（新超过 30 取 30、旧取 0）；月供从当期起按新利率重算，当期本金 = 新月供 − 拆分利息。生效日正好是还款日时本期仍全用旧利率，下一期起用新利率。同一期多次调整按时间分段，各段天数合计 30 天。
+- 对等额本息和等额本金，利率生效日落在两期之间时，当期按 30 天拆分：新利率天数 = 还款日 − 生效日的实际天数，旧利率天数 = 30 − 新利率天数（新超过 30 取 30、旧取 0）；月供从当期起按新利率重算，当期本金 = 新月供 − 拆分利息。生效日正好是还款日时本期仍全用旧利率，下一期起用新利率。同一期多次调整按时间分段，各段天数合计 30 天。
 - 每条利率调整可带 `principal_rule`（只影响等额本息的调整当期）：`new_schedule`（默认，本金 = 新月供 − 新月利率整月利息）、`fixed_payment`（实扣 = 新月供）、`old_schedule`（本金 = 旧月供 − 旧月利率整月利息）。下期起都使用新月供；等额本金和先息后本忽略该字段。旧数据迁移后统一为 `new_schedule`。
-- 先息后本支持变利率。填放款日的首期按实际天数/360 分段计息，后续调息期沿用 30 天拆分。先息后本的完整计划暂不支持提前还款，预览和保存均返回中文错误。
+- 先息后本与锚点模式共用 `day_count`。首期从放款日起算，省略时取首个扣款日的上月同日，短月取月末。每期遇到调息日就按实际天数分段，各段利息相加后一次舍入到分。扣款日当天调息从下一期起生效。先息后本的完整计划暂不支持提前还款，预览和保存均返回中文错误。
 - 等额本息和等额本金的提前还款支持 `shorten_periods`（月供不变、缩短期限）和 `reduce_payment`（期限不变、重算月供）；日期在两期之间时在下一期生效，与还款日同日时在当期月供后扣减。
-- 可选 `disbursement_date`（放款日）必须早于首期还款日。填了它时，第 1 期利息按「实际天数/360」计算（本金 × 年利率 × 天数 / 360，四舍五入到分）；等额本息第 1 期本金仍按整月规则拆分，所以只有第 1 期还款额变化，之后各期与余额不变。不填则与整月口径一致。
+- 可选 `disbursement_date`（放款日）必须早于首期还款日。对等额本息和等额本金，填了它时第 1 期利息按「实际天数/360」计算（本金 × 年利率 × 天数 / 360，四舍五入到分）；等额本息第 1 期本金仍按整月规则拆分，所以只有第 1 期还款额变化，之后各期与余额不变。不填则与整月口径一致。
 
 ### 账户余额与手工覆盖
 
