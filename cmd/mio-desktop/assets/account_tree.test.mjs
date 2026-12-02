@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountGroups, showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
+import { accountGroups, showLoanAction, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 
 const accounts = [
   {
@@ -97,4 +97,23 @@ test("手动顺序只作用于本组现有的顶层账户", () => {
   assert.deepEqual(ids({mode: "manual", order}), ["b", "a", "new1", "new2"]);
   assert.deepEqual(ids({mode: "manual"}), ["new2", "a", "new1", "b"]);
   assert.deepEqual(ids({mode: "amount", order}), ids({mode: "manual"}));
+});
+
+const investmentIDs = ["demo_fund", "demo_stock", "demo_mixed"];
+const investments = investmentIDs.map(account_id => ({ account_id }));
+
+// 防止向下拖动少移一位、打乱中间账户，或在保存成功前改写原顺序。
+test("首尾账户可双向移动到目标位置", () => {
+  assert.deepEqual(movedAccountOrder(investments, "demo_fund", "demo_mixed"), ["demo_stock", "demo_mixed", "demo_fund"]);
+  assert.deepEqual(movedAccountOrder(investments, "demo_mixed", "demo_fund"), ["demo_mixed", "demo_fund", "demo_stock"]);
+  assert.deepEqual(investments.map(a => a.account_id), investmentIDs);
+});
+
+// 防止拖回自身、跨组拖放或过期 ID 触发顺序保存。
+test("只接受同组内两个不同的有效账户", () => {
+  assert.equal(movedAccountOrder(investments, "demo_stock", "demo_stock"), null);
+  assert.equal(movedAccountOrder(investments, "demo_cash", "demo_stock"), null);
+  assert.equal(movedAccountOrder(investments, "demo_stock", "demo_cash"), null);
+  assert.equal(movedAccountOrder(investments, "demo_removed", "demo_fund"), null);
+  assert.equal(movedAccountOrder(investments, "demo_fund", undefined), null);
 });

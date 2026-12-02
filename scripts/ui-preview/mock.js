@@ -111,6 +111,7 @@
       },
       { account_id: "acc_home", name: "示例房产", type: "other", classification: "real_estate",
         as_of: "2026-10-18", value_cents: w(800000), items: [] },
+      { account_id: "acc_new", name: "示例备用账户", type: "other", value_cents: 0, items: [] },
       {
         account_id: "acc_loan",
         classification: "real_estate",

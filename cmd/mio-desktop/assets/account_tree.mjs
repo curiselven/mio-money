@@ -61,6 +61,17 @@ function orderedAccounts(accounts, saved = []) {
 
 const groupNames = { cash: "现金", investment: "投资", other: "其他资产", liability: "负债" };
 
+// Move to the target's index. A null result leaves the saved order untouched.
+export function movedAccountOrder(accounts, sourceID, targetID) {
+  const order = accounts.map(account => account.account_id);
+  const from = order.indexOf(sourceID);
+  const to = order.indexOf(targetID);
+  if (from < 0 || to < 0 || from === to) return null;
+  order.splice(from, 1);
+  order.splice(to, 0, sourceID);
+  return order;
+}
+
 export function accountGroups(accounts, rows, layout) {
   const groups = new Map(Object.entries(groupNames).map(([id, name]) =>
     [id, { id, name, accounts: [], subtotal: 0 }]));

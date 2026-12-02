@@ -2,7 +2,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
   await import("/wails/runtime.js");
 }
 import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
-import { showLoanAction, accountGroups, accountRows, allocationTotals } from "./account_tree.mjs";
+import { showLoanAction, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
@@ -81,6 +81,7 @@ const expandedAccounts = new Set();
 let accountList = [];
 let accountLayout;
 let savingLayout = false;
+let accountDrag = null;
 let loanAccount = null;
 let previewSeq = 0;
 let previewTimer = 0;
@@ -257,6 +258,50 @@ function appendGroupHeader(group, collapsed) {
   row.insertCell().colSpan = 3;
 }
 
+function moveAccount(group, sourceID, targetID, focusSelector) {
+  const order = movedAccountOrder(group.accounts, sourceID, targetID);
+  if (order) updateAccountLayout({ order: { [group.id]: order } }, focusSelector);
+}
+
+function addAccountDrag(row, name, group, index) {
+  const id = group.accounts[index].account_id;
+  const grip = efundNode("span", "account-grip");
+  grip.title = "拖动以调整组内顺序";
+  grip.setAttribute("aria-hidden", "true");
+  name.prepend(grip);
+  row.draggable = true;
+  row.addEventListener("dragstart", event => {
+    if (savingLayout) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-mio-account", id);
+    accountDrag = { group, index };
+  });
+  const acceptsDrop = () => !savingLayout && accountDrag?.group === group && accountDrag.index !== index;
+  row.addEventListener("dragover", event => {
+    if (!acceptsDrop()) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    row.dataset.dropEdge = accountDrag.index < index ? "after" : "before";
+  });
+  row.addEventListener("dragleave", event => {
+    if (!row.contains(event.relatedTarget)) delete row.dataset.dropEdge;
+  });
+  row.addEventListener("drop", event => {
+    if (!acceptsDrop()) return;
+    event.preventDefault();
+    delete row.dataset.dropEdge;
+    moveAccount(group, group.accounts[accountDrag.index].account_id, id);
+    accountDrag = null;
+  });
+  row.addEventListener("dragend", () => {
+    accountDrag = null;
+    accountsBody.querySelector("[data-drop-edge]")?.removeAttribute("data-drop-edge");
+  });
+}
+
 function appendMoveButtons(action, group, index) {
   if (accountLayout.mode !== "manual" || group.accounts.length < 2) return;
   const account = group.accounts[index];
@@ -268,9 +313,7 @@ function appendMoveButtons(action, group, index) {
     button.setAttribute("aria-label", `${label}${account.name}`);
     button.disabled = next < 0 || next >= group.accounts.length;
     button.addEventListener("click", () => {
-      const order = group.accounts.map(a => a.account_id);
-      [order[index], order[next]] = [order[next], order[index]];
-      updateAccountLayout({ order: { [group.id]: order } },
+      moveAccount(group, account.account_id, group.accounts[next].account_id,
         `[data-account-row="${CSS.escape(account.account_id)}"] [data-move="${label}"]`);
     });
     action.append(button);
@@ -278,6 +321,7 @@ function appendMoveButtons(action, group, index) {
 }
 
 function renderAccounts(accounts) {
+  accountDrag = null;
   accountList = accounts;
   accountSort.value = accountLayout.mode;
   accountSort.disabled = savingLayout;
@@ -328,6 +372,7 @@ function appendOverviewAccount(account, info, group, index) {
   } else {
     name.textContent = account.name;
   }
+  if (group && accountLayout.mode === "manual") addAccountDrag(row, name, group, index);
   const tag = document.createElement("span");
   tag.className = "tag";
   tag.textContent = typeLabels[account.type] || account.type;
@@ -368,7 +413,7 @@ function appendOverviewAccount(account, info, group, index) {
   accountsBody.append(row);
   if (info.expandable) {
     row.addEventListener("click", (event) => {
-      if (event.target.closest(".account-action")) return;
+      if (event.target.closest(".account-action, .account-grip")) return;
       if (expandedAccounts.has(account.account_id)) expandedAccounts.delete(account.account_id);
       else expandedAccounts.add(account.account_id);
       refreshAccountRows();

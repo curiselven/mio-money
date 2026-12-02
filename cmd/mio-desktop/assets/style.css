@@ -1651,6 +1651,17 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 #account-edit-panel::backdrop { background: var(--ink); opacity: .35; }
 #account-edit-error { grid-column: 1 / -1; margin: 0; }
 #account-sort { width: auto; }
+.account-grip {
+  display: inline-block;
+  vertical-align: middle;
+  width: var(--space-2-5);
+  height: var(--space-4);
+  margin-right: var(--space-2);
+  border-inline: var(--space-0-5) dotted var(--muted);
+  cursor: grab;
+}
+.accounts-table [data-drop-edge="before"] td { box-shadow: inset 0 var(--space-0-5) var(--clay); }
+.accounts-table [data-drop-edge="after"] td { box-shadow: inset 0 calc(-1 * var(--space-0-5)) var(--clay); }
 .accounts-table .account-group td { background: var(--surface-muted); font-weight: 600; }
 .account-action .btn + .btn { margin-left: var(--space-1); }
 
