@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
+import test from "node:test";
+import { accountGroups, showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
 
 const accounts = [
   {
@@ -66,3 +67,34 @@ assert.equal(showLoanAction({ type: "other" }), false);
 // 防止排除房产后资产构成继续计算该账户下的组合。
 assert.equal(allocationTotals(accounts.map(account => ({ ...account, excluded: true }))).size, 0);
 console.log("account_tree: ok");
+
+// 防止展开组合后重复计入小计，或排除房贷时连账户行也被隐藏。
+test("小计含组合且受不动产口径约束", () => {
+  const records = [...accounts,
+    {account_id: "home", type: "other", value_cents: 900},
+    {account_id: "mortgage", type: "liability", value_cents: -200},
+    {account_id: "card", type: "liability", value_cents: -50},
+  ];
+  for (const include of [true, false]) {
+    const data = records.map(a => ({...a, excluded: !include && ["home", "mortgage"].includes(a.account_id)}));
+    const groups = accountGroups(data, accountRows(data, new Set(["acc_top"])), {mode: "manual"});
+    assert.deepEqual(groups.map(g => [g.id, g.subtotal]), [
+      ["investment", 350000], ["other", include ? 900 : 0], ["liability", include ? -250 : -50],
+    ]);
+    assert.deepEqual(groups.map(g => g.accounts.length), [1, 1, 2]);
+  }
+});
+
+// 防止切换排序丢失手动顺序、新账户插队、过期或跨组 ID 混入。
+test("手动顺序只作用于本组现有的顶层账户", () => {
+  const data = ["new2", "a", "new1", "b", "archived", "cash"].map((id, i) => ({
+    account_id: id, name: id, type: ["mixed", "fund", "stock", "fund", "fund", "cash"][i],
+    created_at_micros: [20, 1, 10, 2, 3, 4][i], value_cents: 100 - i, archived: id === "archived",
+  }));
+  const rows = accountRows(data, new Set());
+  const order = {investment: ["gone", "b", "cash", "archived", "a"]};
+  const ids = layout => accountGroups(data, rows, layout).find(g => g.id === "investment").accounts.map(a => a.account_id);
+  assert.deepEqual(ids({mode: "manual", order}), ["b", "a", "new1", "new2"]);
+  assert.deepEqual(ids({mode: "manual"}), ["new2", "a", "new1", "b"]);
+  assert.deepEqual(ids({mode: "amount", order}), ids({mode: "manual"}));
+});

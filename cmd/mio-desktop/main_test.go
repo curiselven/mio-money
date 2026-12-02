@@ -28,7 +28,7 @@ func TestEmbeddedAssets(t *testing.T) {
 	}
 }
 
-func TestAppJSUsesNoNativeDialogs(t *testing.T) {
+func TestAppJSUsesNoBlockingPrompts(t *testing.T) {
 	body, err := assets.ReadFile("assets/app.js")
 	if err != nil {
 		t.Fatal(err)
@@ -64,7 +64,7 @@ func TestEfundAssetsPresent(t *testing.T) {
 	if strings.Count(string(index), `<option value="stock">`) < 2 {
 		t.Fatal("stock option is missing from an account type select")
 	}
-	if !strings.Contains(string(app), "openAccountEditor") || !strings.Contains(string(app), "scrollIntoView") {
+	if !strings.Contains(string(app), "openAccountEditor") || !strings.Contains(string(app), "accountEditPanel.showModal()") {
 		t.Fatal("account editor does not reveal itself visibly")
 	}
 	if _, err := assets.ReadFile("assets/account_form.mjs"); err != nil {

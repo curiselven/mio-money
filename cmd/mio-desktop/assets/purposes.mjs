@@ -17,14 +17,13 @@ export function purposeDefinition(id, name, target) {
   return input;
 }
 
-export function purposeAccountChoices(accounts) {
-  const byID = new Map(accounts.map(a => [a.id, a]));
-  return accounts.filter(a => !a.archived && !byID.get(a.parent_id)?.archived).map(a => ({
-    id: a.id,
-    purposeID: a.inherits_purpose ? "inherit" : a.purpose_id,
-    parentID: a.parent_id,
-    label: a.parent_id ? `${byID.get(a.parent_id)?.name} / ${a.name}` : a.name,
-  }));
+export function accountPurposeValue(item) {
+  return item.inherits_purpose ? "inherit" : item.purpose_id;
+}
+
+export function purposeAssignment(item, selected) {
+  if (selected === accountPurposeValue(item)) return null;
+  return { action: "assign", account_id: item.id, purpose_id: selected };
 }
 
 export function purposeChangeText(change, money) {

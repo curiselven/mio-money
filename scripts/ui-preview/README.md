@@ -27,10 +27,11 @@ python3 -m http.server 8765 --directory "$site"
 
 然后访问 `http://127.0.0.1:8765/?page=import`。可用页面：
 
-- `?page=home`
+- `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地）
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`
+- `?page=account-edit`（直接打开示例账户编辑弹窗，可提交用途并在「待确认」核对）
 - `?page=pending`
 - `?page=purposes`
 

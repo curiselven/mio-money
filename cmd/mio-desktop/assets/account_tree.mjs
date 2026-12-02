@@ -22,6 +22,7 @@ export function accountRows(accounts, expanded) {
       .reduce((latest, date) => (date > latest ? date : latest), "");
     rows.set(account.account_id, {
       parentId,
+      children: kids,
       root,
       totalCents: account.value_cents + kids.reduce((sum, child) => sum + child.value_cents, 0),
       totalShare: account.share_percent + kids.reduce((sum, child) => sum + child.share_percent, 0),
@@ -44,4 +45,41 @@ export function allocationTotals(accounts) {
     totals.set(account.type, (totals.get(account.type) || 0) + info.totalCents);
   }
   return totals;
+}
+
+// OverviewService supplies roots in descending tree value, then name order.
+function orderedAccounts(accounts, saved = []) {
+  if (!saved.length) return accounts;
+  const ranks = new Map(saved.map((id, index) => [id, index]));
+  return [...accounts].sort((a, b) => {
+    const left = ranks.get(a.account_id) ?? Infinity;
+    const right = ranks.get(b.account_id) ?? Infinity;
+    if (left !== right) return left - right;
+    return a.created_at_micros - b.created_at_micros;
+  });
+}
+
+const groupNames = { cash: "现金", investment: "投资", other: "其他资产", liability: "负债" };
+
+export function accountGroups(accounts, rows, layout) {
+  const groups = new Map(Object.entries(groupNames).map(([id, name]) =>
+    [id, { id, name, accounts: [], subtotal: 0 }]));
+  for (const account of accounts) {
+    const info = rows.get(account.account_id);
+    if (!info.root || account.archived) continue;
+    const id = ["fund", "mixed", "stock"].includes(account.type) ? "investment" : account.type;
+    const group = groups.get(id);
+    group.accounts.push(account);
+    if (!account.excluded) {
+      group.subtotal += account.value_cents;
+      for (const child of info.children) {
+        if (!child.archived && !child.excluded) group.subtotal += child.value_cents;
+      }
+    }
+  }
+  const visible = [...groups.values()].filter(group => group.accounts.length);
+  if (layout.mode === "manual") {
+    for (const group of visible) group.accounts = orderedAccounts(group.accounts, layout.order?.[group.id]);
+  }
+  return visible;
 }

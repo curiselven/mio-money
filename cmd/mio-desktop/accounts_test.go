@@ -293,3 +293,41 @@ func TestAccountServiceListSummarizesLatestSnapshots(t *testing.T) {
 		t.Fatalf("empty account summary = %+v", emptyItem)
 	}
 }
+
+// 防止用途提交后提前改变标签，或确认后组合仍显示旧的继承用途。
+func TestAccountTreeReflectsConfirmedPurpose(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "fictional.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	svc := domain.NewService(st, 0.2)
+	accounts := NewAccountService(svc, st)
+	parent, err := accounts.SaveAccount(AccountFormInput{Name: "示例账户", Type: domain.AccountStock})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accounts.SavePortfolio(PortfolioFormInput{Name: "示例组合", ParentID: parent.ID}); err != nil {
+		t.Fatal(err)
+	}
+	purposes := PurposeService{svc}
+	change, err := purposes.Submit(domain.PurposeChangeInput{Action: "assign", AccountID: parent.ID, PurposeID: "education"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		tree, err := accounts.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(tree.Purposes) == 0 || tree.Accounts[0].PurposeID != want || tree.Portfolios[0].PurposeID != want || !tree.Portfolios[0].InheritsPurpose {
+			t.Fatalf("账户与组合用途 %+v", tree)
+		}
+	}
+	check(domain.UnclassifiedID)
+	if err := purposes.Confirm(change.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("education")
+}

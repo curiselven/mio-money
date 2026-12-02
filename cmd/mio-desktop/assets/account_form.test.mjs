@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 
 assert.deepEqual(accountFormVisibility(null), { create: false, portfolio: false, edit: false });
 for (const name of ["create", "portfolio", "edit"]) {
@@ -61,3 +61,10 @@ assert.deepEqual(accountPortfolioView({ id: "acc_b" }, portfolios), {
 });
 
 console.log("account_form: ok");
+
+// 防止仅改用途时重写资料，或组合把隐藏的账户字段提交给上级。
+const item = { id: "loan", name: "示例负债", type: "liability", currency: "CNY", classification: "credit_card" };
+assert.equal(accountDetailChanges(item, accountEditValues(item)), null);
+assert.deepEqual(accountDetailChanges(item, { ...accountEditValues(item), classification: "" }), { id: "loan", classification: "" });
+assert.deepEqual(accountDetailChanges({ ...item, parent_id: "p" }, { name: "新组合", owner: "其他" }), { id: "loan", name: "新组合" });
+assert.throws(() => accountDetailChanges(item, { name: " " }), /名称不能为空/);

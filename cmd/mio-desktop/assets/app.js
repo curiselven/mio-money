@@ -1,11 +1,11 @@
 if (window.location.protocol === "wails:" || window.location.hostname === "wails.localhost") {
   await import("/wails/runtime.js");
 }
-import { accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
-import { showLoanAction, accountRows, allocationTotals } from "./account_tree.mjs";
+import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { showLoanAction, accountGroups, accountRows, allocationTotals } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
-import { purposeAccountChoices, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
+import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
@@ -21,6 +21,7 @@ const statusBox = document.getElementById("status");
 const refresh = document.getElementById("refresh");
 const overviewEmpty = document.getElementById("overview-empty");
 const overviewBody = document.getElementById("overview-body");
+const accountSort = document.getElementById("account-sort");
 const accountsBody = document.getElementById("accounts");
 const chartBox = document.getElementById("chart");
 const chartNote = document.getElementById("chart-note");
@@ -58,6 +59,7 @@ const accountCreateForm = document.getElementById("account-create");
 const portfolioCreateForm = document.getElementById("portfolio-create");
 const accountEditForm = document.getElementById("account-edit");
 const accountEditSelect = document.getElementById("account-edit-select");
+const editError = document.getElementById("account-edit-error");
 const ownerOptions = document.getElementById("owner-options");
 
 const sourceLabels = { mcp: "Agent 提交", screenshot: "截图", statement: "对账单", manual: "手动", efund_import: "基金E账户" };
@@ -77,6 +79,8 @@ let currentView = "overview";
 let busy = false;
 const expandedAccounts = new Set();
 let accountList = [];
+let accountLayout;
+let savingLayout = false;
 let loanAccount = null;
 let previewSeq = 0;
 let previewTimer = 0;
@@ -91,6 +95,9 @@ let efundRefreshError = "";
 let efundSaveTimer = 0;
 let accountTree = null;
 let archiveArmed = false;
+let editTriggerID = "";
+let savingEdit = false;
+let completedEdit = "";
 let statusTimer = 0;
 
 async function call(method, ...args) {
@@ -215,7 +222,65 @@ function loanGroup(label, value, strong = true) {
   return span;
 }
 
+async function updateAccountLayout(changes, focusSelector) {
+  if (savingLayout) return;
+  savingLayout = true;
+  accountSort.disabled = true;
+  try {
+    accountLayout = await call("PreferencesService.UpdateAccountLayout", changes);
+    renderAccounts(accountList);
+    const control = focusSelector && accountsBody.querySelector(focusSelector);
+    if (control?.disabled) control.parentElement.querySelector("[data-move]:enabled")?.focus();
+    else control?.focus();
+  } catch (error) {
+    accountSort.value = accountLayout.mode;
+    showStatus(`账户显示设置未保存：${errorText(error)}`, "error");
+  } finally {
+    savingLayout = false;
+    accountSort.disabled = false;
+    if (changes.mode && currentView === "overview") accountSort.focus();
+  }
+}
+
+accountSort.addEventListener("change", () => updateAccountLayout({ mode: accountSort.value }));
+
+function appendGroupHeader(group, collapsed) {
+  const row = accountsBody.insertRow();
+  row.className = "account-group";
+  const toggle = efundNode("button", "account-toggle", `${collapsed ? "▸" : "▾"} ${group.name}`);
+  toggle.type = "button";
+  toggle.dataset.group = group.id;
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  toggle.addEventListener("click", () =>
+    updateAccountLayout({ collapsed: { [group.id]: !collapsed } }, `[data-group="${group.id}"]`));
+  row.append(cell(row, toggle, "l"), cell(row, money(group.subtotal), group.subtotal < 0 ? "num neg" : "num"));
+  row.insertCell().colSpan = 3;
+}
+
+function appendMoveButtons(action, group, index) {
+  if (accountLayout.mode !== "manual" || group.accounts.length < 2) return;
+  const account = group.accounts[index];
+  for (const [offset, label] of [[-1, "上移"], [1, "下移"]]) {
+    const next = index + offset;
+    const button = efundNode("button", "btn small", label);
+    button.type = "button";
+    button.dataset.move = label;
+    button.setAttribute("aria-label", `${label}${account.name}`);
+    button.disabled = next < 0 || next >= group.accounts.length;
+    button.addEventListener("click", () => {
+      const order = group.accounts.map(a => a.account_id);
+      [order[index], order[next]] = [order[next], order[index]];
+      updateAccountLayout({ order: { [group.id]: order } },
+        `[data-account-row="${CSS.escape(account.account_id)}"] [data-move="${label}"]`);
+    });
+    action.append(button);
+  }
+}
+
 function renderAccounts(accounts) {
+  accountList = accounts;
+  accountSort.value = accountLayout.mode;
+  accountSort.disabled = savingLayout;
   accountsBody.replaceChildren();
   if (accounts.length === 0) {
     const row = document.createElement("tr");
@@ -225,146 +290,155 @@ function renderAccounts(accounts) {
     accountsBody.append(row);
     return;
   }
-  accountList = accounts;
   const rows = accountRows(accounts, expandedAccounts);
-  for (const account of accounts) {
-    const info = rows.get(account.account_id);
-    const row = document.createElement("tr");
-    row.dataset.accountRow = account.account_id;
-    if (!info.root) {
-      row.dataset.parent = account.parent_id;
-      row.className = "account-row-child";
-    }
-    if (info.expandable) row.classList.add("account-expandable");
-    const name = document.createElement("span");
-    name.className = "account-name";
-    if (info.expandable) {
-      const toggle = document.createElement("button");
-      toggle.type = "button";
-      toggle.className = "account-toggle";
-      toggle.setAttribute("aria-expanded", String(info.detailVisible));
-      toggle.dataset.accountToggle = account.account_id;
-      const caret = document.createElement("span");
-      caret.className = "acc-caret";
-      caret.textContent = info.detailVisible ? "▾" : "▸";
-      toggle.append(caret, document.createTextNode(account.name));
-      name.append(toggle);
-    } else {
-      name.textContent = account.name;
-    }
-    const tag = document.createElement("span");
-    tag.className = "tag";
-    tag.textContent = typeLabels[account.type] || account.type;
-    name.append(tag);
-    row.append(cell(row, name, "l"));
-    const value = cell(row, money(info.totalCents), `num ${account.type === "liability" ? "neg" : ""}`);
-    row.append(value);
-
-    const share = document.createElement("span");
-    if (info.root && !account.excluded) {
-      share.className = "num";
-      share.textContent = `${info.totalShare.toFixed(1)}%`;
-      const bar = document.createElement("span");
-      bar.className = "shbar";
-      const fillBar = document.createElement("i");
-      if (account.type === "liability") fillBar.className = "n";
-      fillBar.style.width = `${Math.max(1, Math.min(60, Math.abs(info.totalShare) * 0.6))}px`;
-      bar.append(fillBar);
-      share.append(bar);
-    } else {
-      share.className = "num faint";
-      share.textContent = "—";
-    }
-    row.append(cell(row, share, "num"));
-    row.append(cell(row, (info.root ? info.totalAsOf : account.as_of) || "—", "num faint"));
-    const action = document.createElement("td");
-    action.className = "account-action";
-    if (showLoanAction(account)) {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = account.loan ? "btn small" : "btn small warn loan-setup";
-      button.textContent = account.loan ? "修改还款计划" : "设为贷款…";
-      button.addEventListener("click", () => openLoanView(account));
-      action.append(button);
-    }
-    row.append(action);
-    accountsBody.append(row);
-    if (info.expandable) {
-      row.addEventListener("click", (event) => {
-        if (event.target.closest(".account-action")) return;
-        if (expandedAccounts.has(account.account_id)) expandedAccounts.delete(account.account_id);
-        else expandedAccounts.add(account.account_id);
-        refreshAccountRows();
-      });
-    }
-
-    for (const item of account.items || []) {
-      const sub = document.createElement("tr");
-      sub.className = "sub";
-      sub.dataset.detailFor = account.account_id;
-      if (!info.root) sub.dataset.parent = account.parent_id;
-      const itemName = document.createElement("span");
-      itemName.textContent = item.name;
-      if (item.code) {
-        const code = document.createElement("span");
-        code.className = "num faint";
-        code.textContent = ` ${item.code}`;
-        itemName.append(code);
-      }
-      sub.append(cell(sub, itemName, "l"));
-      sub.append(cell(sub, money(item.market_value_cents), "num"));
-      sub.append(cell(sub, item.quantity ? `${item.quantity} 份` : "", "num"));
-      sub.append(cell(sub, ""), cell(sub, ""));
-      accountsBody.append(sub);
-    }
-    if (account.cash_cents != null) {
-      const sub = document.createElement("tr");
-      sub.className = "sub";
-      sub.dataset.detailFor = account.account_id;
-      if (!info.root) sub.dataset.parent = account.parent_id;
-      sub.append(cell(sub, account.loan ? "贷款余额" : "现金", "l"));
-      sub.append(cell(sub, money(account.cash_cents), "num"));
-      sub.append(cell(sub, ""), cell(sub, ""), cell(sub, ""));
-      accountsBody.append(sub);
-    }
-
-    if (account.loan) {
-      const sub = document.createElement("tr");
-      sub.className = "sub loan-sub";
-      sub.dataset.detailFor = account.account_id;
-      if (!info.root) sub.dataset.parent = account.parent_id;
-      const td = document.createElement("td");
-      td.className = "l";
-      td.colSpan = 5;
-      const lines = document.createElement("div");
-      lines.className = "loan-lines";
-      const current = document.createElement("div");
-      current.className = "m";
-      current.append(
-        loanGroup("还剩", `${account.loan.remaining_periods} 期`),
-        loanGroup("下期", account.loan.next_date || "已还清"),
-        loanGroup("月供", account.loan.next_date ? money(account.loan.next_payment_cents) : "—"),
-        loanGroup("剩余利息", money(account.loan.remaining_interest_cents)),
-      );
-      const paid = document.createElement("div");
-      paid.className = "m";
-      paid.append(
-        loanGroup("已还", `${account.loan.paid_periods || 0} 期`),
-        loanGroup("本金", money(account.loan.paid_principal_cents || 0)),
-        loanGroup("利息", money(account.loan.paid_interest_cents || 0)),
-        loanGroup("合计", money(account.loan.paid_total_cents || 0)),
-      );
-      lines.append(current, paid);
-      td.append(lines);
-      sub.append(td);
-      accountsBody.append(sub);
+  for (const group of accountGroups(accounts, rows, accountLayout)) {
+    const collapsed = Boolean(accountLayout.collapsed?.[group.id]);
+    appendGroupHeader(group, collapsed);
+    if (collapsed) continue;
+    for (const [index, account] of group.accounts.entries()) {
+      const info = rows.get(account.account_id);
+      appendOverviewAccount(account, info, group, index);
+      for (const child of info.children) appendOverviewAccount(child, rows.get(child.account_id));
     }
   }
-  refreshAccountRows();
+  refreshAccountRows(rows);
 }
 
-function refreshAccountRows() {
-  const rows = accountRows(accountList, expandedAccounts);
+function appendOverviewAccount(account, info, group, index) {
+  const row = document.createElement("tr");
+  row.dataset.accountRow = account.account_id;
+  if (!info.root) {
+    row.dataset.parent = account.parent_id;
+    row.className = "account-row-child";
+  }
+  if (info.expandable) row.classList.add("account-expandable");
+  const name = document.createElement("span");
+  name.className = "account-name";
+  if (info.expandable) {
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "account-toggle";
+    toggle.setAttribute("aria-expanded", String(info.detailVisible));
+    toggle.dataset.accountToggle = account.account_id;
+    const caret = document.createElement("span");
+    caret.className = "acc-caret";
+    caret.textContent = info.detailVisible ? "▾" : "▸";
+    toggle.append(caret, document.createTextNode(account.name));
+    name.append(toggle);
+  } else {
+    name.textContent = account.name;
+  }
+  const tag = document.createElement("span");
+  tag.className = "tag";
+  tag.textContent = typeLabels[account.type] || account.type;
+  name.append(tag);
+  row.append(cell(row, name, "l"));
+  const value = cell(row, money(info.totalCents), `num ${account.type === "liability" ? "neg" : ""}`);
+  row.append(value);
+
+  const share = document.createElement("span");
+  if (info.root && !account.excluded) {
+    share.className = "num";
+    share.textContent = `${info.totalShare.toFixed(1)}%`;
+    const bar = document.createElement("span");
+    bar.className = "shbar";
+    const fillBar = document.createElement("i");
+    if (account.type === "liability") fillBar.className = "n";
+    fillBar.style.width = `${Math.max(1, Math.min(60, Math.abs(info.totalShare) * 0.6))}px`;
+    bar.append(fillBar);
+    share.append(bar);
+  } else {
+    share.className = "num faint";
+    share.textContent = "—";
+  }
+  row.append(cell(row, share, "num"));
+  row.append(cell(row, (info.root ? info.totalAsOf : account.as_of) || "—", "num faint"));
+  const action = document.createElement("td");
+  action.className = "account-action";
+  if (showLoanAction(account)) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = account.loan ? "btn small" : "btn small warn loan-setup";
+    button.textContent = account.loan ? "修改还款计划" : "设为贷款…";
+    button.addEventListener("click", () => openLoanView(account));
+    action.append(button);
+  }
+  if (group) appendMoveButtons(action, group, index);
+  row.append(action);
+  accountsBody.append(row);
+  if (info.expandable) {
+    row.addEventListener("click", (event) => {
+      if (event.target.closest(".account-action")) return;
+      if (expandedAccounts.has(account.account_id)) expandedAccounts.delete(account.account_id);
+      else expandedAccounts.add(account.account_id);
+      refreshAccountRows();
+    });
+  }
+
+  for (const item of account.items || []) {
+    const sub = document.createElement("tr");
+    sub.className = "sub";
+    sub.dataset.detailFor = account.account_id;
+    if (!info.root) sub.dataset.parent = account.parent_id;
+    const itemName = document.createElement("span");
+    itemName.textContent = item.name;
+    if (item.code) {
+      const code = document.createElement("span");
+      code.className = "num faint";
+      code.textContent = ` ${item.code}`;
+      itemName.append(code);
+    }
+    sub.append(cell(sub, itemName, "l"));
+    sub.append(cell(sub, money(item.market_value_cents), "num"));
+    sub.append(cell(sub, item.quantity ? `${item.quantity} 份` : "", "num"));
+    sub.append(cell(sub, ""), cell(sub, ""));
+    accountsBody.append(sub);
+  }
+  if (account.cash_cents != null) {
+    const sub = document.createElement("tr");
+    sub.className = "sub";
+    sub.dataset.detailFor = account.account_id;
+    if (!info.root) sub.dataset.parent = account.parent_id;
+    sub.append(cell(sub, account.loan ? "贷款余额" : "现金", "l"));
+    sub.append(cell(sub, money(account.cash_cents), "num"));
+    sub.append(cell(sub, ""), cell(sub, ""), cell(sub, ""));
+    accountsBody.append(sub);
+  }
+
+  if (account.loan) {
+    const sub = document.createElement("tr");
+    sub.className = "sub loan-sub";
+    sub.dataset.detailFor = account.account_id;
+    if (!info.root) sub.dataset.parent = account.parent_id;
+    const td = document.createElement("td");
+    td.className = "l";
+    td.colSpan = 5;
+    const lines = document.createElement("div");
+    lines.className = "loan-lines";
+    const current = document.createElement("div");
+    current.className = "m";
+    current.append(
+      loanGroup("还剩", `${account.loan.remaining_periods} 期`),
+      loanGroup("下期", account.loan.next_date || "已还清"),
+      loanGroup("月供", account.loan.next_date ? money(account.loan.next_payment_cents) : "—"),
+      loanGroup("剩余利息", money(account.loan.remaining_interest_cents)),
+    );
+    const paid = document.createElement("div");
+    paid.className = "m";
+    paid.append(
+      loanGroup("已还", `${account.loan.paid_periods || 0} 期`),
+      loanGroup("本金", money(account.loan.paid_principal_cents || 0)),
+      loanGroup("利息", money(account.loan.paid_interest_cents || 0)),
+      loanGroup("合计", money(account.loan.paid_total_cents || 0)),
+    );
+    lines.append(current, paid);
+    td.append(lines);
+    sub.append(td);
+    accountsBody.append(sub);
+  }
+}
+
+function refreshAccountRows(rows = accountRows(accountList, expandedAccounts)) {
   for (const row of accountsBody.querySelectorAll("tr[data-account-row]")) {
     const info = rows.get(row.dataset.accountRow);
     row.hidden = !info || !info.visible;
@@ -1946,6 +2020,7 @@ function renderEfundResults() {
     };
     const label = labels[result.status] || [result.status, "efund-tag muted-tag"];
     title.append(efundNode("span", label[1], label[0]));
+    title.append(purposeTag(top));
     left.append(title);
     if (result.message) left.append(efundNode("p", "efund-result-message", result.message));
     for (const anomaly of result.anomalies || []) {
@@ -2175,6 +2250,7 @@ function renderEfundComplete(preview, summary) {
     const left = efundNode("div");
     const title = efundNode("h3", "", entry.name);
     title.append(efundNode("span", "efund-tag warn-tag", "待确认"));
+    title.append(purposeTag(top));
     left.append(title);
     const message = entry.outcome?.status === "skipped"
       ? "这次导入还在待确认里"
@@ -2200,6 +2276,7 @@ function renderEfundComplete(preview, summary) {
     const left = efundNode("div");
     const title = efundNode("h3", "", entry.name);
     title.append(efundNode("span", "efund-tag muted-tag", "之前已导入"));
+    title.append(purposeTag(top));
     left.append(title);
     const message = entry.message || entry.target?.imported_status || "之前已导入：该账户已有同日期快照";
     left.append(efundNode("p", "efund-result-message", message));
@@ -2397,7 +2474,7 @@ function showAccountForm(open) {
   const visible = accountFormVisibility(open);
   accountCreatePanel.hidden = !visible.create;
   portfolioCreatePanel.hidden = !visible.portfolio;
-  accountEditPanel.hidden = !visible.edit;
+  if (!visible.edit && accountEditPanel.open) accountEditPanel.close();
 }
 
 function openAccountCreate() {
@@ -2427,12 +2504,19 @@ function renderAccountTree(tree) {
     accountsTree.append(emptyState);
     return;
   }
+  const purposeNames = new Map(tree.purposes.map(p => [p.id, p.name]));
+  function purposeTag(item) {
+    const tag = efundNode("span", "tag", purposeNames.get(item.purpose_id));
+    tag.title = item.inherits_purpose ? "用途跟随上级账户" : "当前用途";
+    return tag;
+  }
   for (const top of tree.accounts) {
     const block = efundNode("article", "account-block");
     const head = efundNode("div", "account-block-head");
     const left = efundNode("div");
     const title = efundNode("h3", "", top.name);
     if (top.archived) title.append(efundNode("span", "efund-tag muted-tag", "已归档"));
+    title.append(purposeTag(top));
     left.append(title);
     const portfolios = accountPortfolioView(top, tree.portfolios);
     const meta = [typeLabels[top.type] || top.type, top.owner || "未归属"];
@@ -2449,6 +2533,7 @@ function renderAccountTree(tree) {
     const actions = efundNode("div", "efund-actions");
     const edit = efundNode("button", "btn small", "编辑");
     edit.type = "button";
+    edit.dataset.editId = top.id;
     edit.addEventListener("click", () => openAccountEditor(top.id));
     const add = efundNode("button", "btn small pri", "新建组合");
     add.type = "button";
@@ -2463,6 +2548,7 @@ function renderAccountTree(tree) {
       for (const portfolio of portfolios.items) {
         const li = efundNode("li");
         const name = efundNode("span", "", portfolio.name);
+        name.append(purposeTag(portfolio));
         if (portfolio.archived) name.append(efundNode("span", "efund-tag muted-tag", "已归档"));
         if (portfolio.has_snapshots && portfolio.latest_value_cents == null) {
           name.append(efundNode("span", "efund-tag", "有快照"));
@@ -2475,6 +2561,7 @@ function renderAccountTree(tree) {
         );
         const button = efundNode("button", "btn small", "编辑");
         button.type = "button";
+        button.dataset.editId = portfolio.id;
         button.addEventListener("click", () => openAccountEditor(portfolio.id));
         li.append(name, figures, button);
         list.append(li);
@@ -2502,6 +2589,7 @@ function fillAccountOptions(tree) {
   }
   portfolioCreateOpen.disabled = parent.options.length === 0;
   portfolioCreateOpen.title = portfolioCreateOpen.disabled ? "先新建一个没有快照的账户" : "";
+  const selected = accountEditSelect.value;
   accountEditSelect.replaceChildren();
   for (const item of [...tree.accounts, ...tree.portfolios]) {
     const option = document.createElement("option");
@@ -2509,18 +2597,25 @@ function fillAccountOptions(tree) {
     option.textContent = accountLabel(item);
     accountEditSelect.append(option);
   }
-  syncAccountEdit();
+  accountEditSelect.value = selected;
 }
 
 function syncAccountEdit() {
   archiveArmed = false;
-  const item = accountItem(accountEditSelect.value) || accountItem(accountTree?.accounts[0]?.id);
-  if (!item) return false;
+  editError.hidden = true;
+  const item = accountItem(accountEditSelect.value);
   try {
     const values = accountEditValues(item);
     accountEditSelect.value = item.id;
     accountEditForm.classList.toggle("portfolio-mode", values.isPortfolio);
-    const ownerNote = accountEditForm.querySelector(".account-owner-note");
+    text("#account-edit-title", values.isPortfolio ? "编辑组合" : "编辑账户");
+    const purpose = accountEditForm.elements.purpose;
+    const options = accountTree.purposes.map(p => new Option(p.name, p.id));
+    if (values.isPortfolio) options.unshift(new Option("跟随上级账户", "inherit"));
+    purpose.replaceChildren(...options);
+    purpose.value = accountPurposeValue(item);
+    purpose.disabled = item.archived || Boolean(accountItem(item.parent_id)?.archived);
+    const ownerNote = document.getElementById("account-owner-note");
     ownerNote.hidden = !values.isPortfolio;
     ownerNote.textContent = accountOwnerNote(item, accountTree?.accounts || []);
     accountEditForm.elements.name.value = values.name;
@@ -2540,26 +2635,37 @@ function syncAccountEdit() {
     archive.classList.remove("danger");
     archive.disabled = item.archived || item.has_snapshots || (!values.isPortfolio && item.has_children);
     archive.title = archive.disabled ? "有快照或有组合的对象不能归档" : "";
-    return true;
   } catch (error) {
-    showStatus(`账户编辑表单加载失败：${errorText(error)}`, "error");
-    return false;
+    showEditError(`账户编辑表单加载失败：${errorText(error)}`);
+    accountEditForm.querySelector('[type="submit"]').disabled = true;
   }
 }
 
 function openAccountEditor(id) {
-  try {
-    const item = accountItem(id);
-    if (!item) throw new Error("找不到要编辑的账户");
-    accountEditSelect.value = id;
-    if (!syncAccountEdit()) return;
-    showAccountForm("edit");
-    accountEditForm.scrollIntoView({ behavior: "smooth", block: "center" });
-    accountEditForm.elements.name.focus({ preventScroll: true });
-    showStatus(`正在编辑：${accountLabel(item)}`);
-  } catch (error) {
-    showStatus(`打开编辑表单失败：${errorText(error)}`, "error");
-  }
+  editTriggerID = id;
+  completedEdit = "";
+  for (const control of accountEditForm.elements) control.disabled = false;
+  accountEditForm.querySelector('[type="submit"]').textContent = "保存修改";
+  accountEditSelect.value = id;
+  showAccountForm("edit");
+  accountEditPanel.showModal();
+  syncAccountEdit();
+  accountEditForm.elements.name.focus();
+}
+
+accountEditPanel.addEventListener("cancel", event => {
+  if (savingEdit) event.preventDefault();
+});
+accountEditPanel.addEventListener("click", event => {
+  if (event.target === accountEditPanel && !savingEdit) accountEditPanel.close();
+});
+accountEditPanel.addEventListener("close", () => {
+  accountsTree.querySelector(`[data-edit-id="${CSS.escape(editTriggerID)}"]`)?.focus();
+});
+
+function showEditError(message) {
+  editError.textContent = message;
+  editError.hidden = false;
 }
 
 async function reloadAccounts() {
@@ -2632,35 +2738,66 @@ portfolioCreateForm.addEventListener("submit", async (event) => {
 
 accountEditSelect.addEventListener("change", syncAccountEdit);
 
-accountEditForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const item = accountItem(accountEditSelect.value);
-  if (!item) return;
-  const elements = accountEditForm.elements;
+async function finishAccountEdit(action) {
+  if (savingEdit) return;
+  savingEdit = true;
+  accountEditForm.inert = true;
+  editError.hidden = true;
   try {
-    if (item.parent_id) {
-      await call("AccountService.SavePortfolio", { id: item.id, name: elements.name.value.trim() });
-    } else {
-      await call("AccountService.SaveAccount", {
-        id: item.id,
-        name: elements.name.value.trim(),
-        type: item.type === "liability" ? undefined : elements.type.value,
-        classification: elements.classification.value,
-        currency: elements.currency.value.trim() || "CNY",
-        owner: elements.owner.value.trim(),
-      });
-    }
+    if (!completedEdit) completedEdit = await action();
     await reloadAccounts();
-    showAccountForm(null);
-    showStatus("修改已保存");
+    accountEditPanel.close();
+    showStatus(completedEdit);
   } catch (error) {
-    showStatus(errorText(error), "error");
+    if (completedEdit) {
+      for (const control of accountEditForm.querySelectorAll("input, select, .account-archive")) control.disabled = true;
+      accountEditForm.querySelector('[type="submit"]').textContent = "重试刷新";
+      showEditError(`${completedEdit}。账户列表刷新失败：${errorText(error)}`);
+    } else {
+      showEditError(errorText(error));
+    }
+  } finally {
+    savingEdit = false;
+    accountEditForm.inert = false;
   }
+}
+
+accountEditForm.addEventListener("submit", event => {
+  event.preventDefault();
+  finishAccountEdit(async () => {
+    const item = accountItem(accountEditSelect.value);
+    const elements = accountEditForm.elements;
+    const details = accountDetailChanges(item, {
+      name: elements.name.value, type: elements.type.value, classification: elements.classification.value,
+      currency: elements.currency.value, owner: elements.owner.value,
+    });
+    const assignment = elements.purpose.disabled ? null : purposeAssignment(item, elements.purpose.value);
+    if (details) {
+      await call(item.parent_id ? "AccountService.SavePortfolio" : "AccountService.SaveAccount", details);
+    }
+    if (assignment) {
+      try {
+        await call("PurposeService.Submit", assignment);
+      } catch (error) {
+        if (details) {
+          try {
+            await reloadAccounts();
+          } catch (refreshError) {
+            throw new Error(`账户资料已保存。用途未提交：${errorText(error)}。刷新失败：${errorText(refreshError)}`);
+          }
+        }
+        throw new Error(`${details ? "账户资料已保存。" : ""}用途未提交：${errorText(error)}`);
+      }
+      setPendingCount(Number(pendingCount.textContent) + 1);
+      return "用途变更已提交，待确认";
+    }
+    return "修改已保存";
+  });
 });
 
-accountEditForm.querySelector(".account-archive").addEventListener("click", async () => {
+accountEditForm.querySelector(".account-archive").addEventListener("click", () => {
   const item = accountItem(accountEditSelect.value);
-  if (!item) return;
+  if (!item || savingEdit) return;
   const button = accountEditForm.querySelector(".account-archive");
   if (!archiveArmed) {
     archiveArmed = true;
@@ -2668,19 +2805,10 @@ accountEditForm.querySelector(".account-archive").addEventListener("click", asyn
     button.classList.add("danger");
     return;
   }
-  try {
-    if (item.parent_id) {
-      await call("AccountService.SavePortfolio", { id: item.id, archived: true });
-    } else {
-      await call("AccountService.SaveAccount", { id: item.id, archived: true });
-    }
-    await reloadAccounts();
-    showAccountForm(null);
-    showStatus("已归档");
-  } catch (error) {
-    showStatus(errorText(error), "error");
-    syncAccountEdit();
-  }
+  finishAccountEdit(async () => {
+    await call(item.parent_id ? "AccountService.SavePortfolio" : "AccountService.SaveAccount", { id: item.id, archived: true });
+    return "已归档";
+  });
 });
 
 /* ---------- purposes ---------- */
@@ -2689,7 +2817,6 @@ const purposesView = document.getElementById("purposes-view");
 const purposeRows = document.getElementById("purpose-rows");
 const purposeEditor = document.getElementById("purpose-editor");
 const purposeForm = document.getElementById("purpose-form");
-const assignForm = document.getElementById("purpose-assign");
 const deletePurpose = document.getElementById("purpose-delete");
 
 function editPurpose(p) {
@@ -2704,7 +2831,7 @@ function editPurpose(p) {
 }
 
 async function reloadPurposes() {
-  const { purposes, accounts } = await call("PurposeService.Get");
+  const { purposes } = await call("PurposeService.Get");
   purposeEditor.hidden = true;
   purposeRows.replaceChildren();
   for (const p of purposes) {
@@ -2737,24 +2864,6 @@ async function reloadPurposes() {
     edit.addEventListener("click", () => editPurpose(p));
     row.insertCell().append(edit);
   }
-  const choices = purposeAccountChoices(accounts);
-  const account = assignForm.elements.account;
-  account.replaceChildren(...choices.map(c => {
-    const option = new Option(c.label, c.id);
-    option.dataset.purpose = c.purposeID;
-    if (c.parentID) option.dataset.parent = c.parentID;
-    return option;
-  }));
-  if (!choices.length) account.add(new Option("暂无可分配账户", ""));
-  account.onchange = () => {
-    const selected = account.selectedOptions[0];
-    const options = purposes.map(p => new Option(p.name, p.id));
-    if (selected?.dataset.parent) options.unshift(new Option("跟随上级账户", "inherit"));
-    assignForm.elements.purpose.replaceChildren(...options);
-    assignForm.elements.purpose.value = selected?.dataset.purpose || "unclassified";
-  };
-  account.onchange();
-  assignForm.querySelector("button").disabled = choices.length === 0;
 }
 
 async function submitPurpose(input) {
@@ -2769,10 +2878,6 @@ purposeForm.addEventListener("submit", event => {
   runPending(() => submitPurpose(purposeDefinition(purposeForm.dataset.id, purposeForm.elements.purposeName.value, purposeForm.elements.target.value)));
 });
 deletePurpose.addEventListener("click", () => runPending(() => submitPurpose({ action: "delete", purpose_id: purposeForm.dataset.id })));
-assignForm.addEventListener("submit", event => {
-  event.preventDefault();
-  runPending(() => submitPurpose({ action: "assign", account_id: assignForm.elements.account.value, purpose_id: assignForm.elements.purpose.value }));
-});
 
 /* ---------- navigation ---------- */
 
@@ -2807,6 +2912,7 @@ confirmLargeChanges.addEventListener("change", async () => {
 });
 
 async function reloadOverview() {
+  accountLayout ??= await call("PreferencesService.AccountLayout");
   renderOverview(await call("OverviewService.Get"));
 }
 

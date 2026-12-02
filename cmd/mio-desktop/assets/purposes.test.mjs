@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { purposeDefinition, purposeProgressBar, purposeChangeText, purposeAccountChoices } from "./purposes.mjs";
+import { purposeDefinition, purposeProgressBar, purposeChangeText, accountPurposeValue, purposeAssignment } from "./purposes.mjs";
 
 test("purpose editor submits a full definition in integer cents and can clear a goal", () => {
   assert.deepEqual(purposeDefinition("", " 示例旅行 ", "0.29"), {action: "create", name: "示例旅行", target_cents: 29});
@@ -27,11 +27,12 @@ test("purpose review shows both goals and explains deletion", () => {
   assert.equal(purposeChangeText({action: "assign", account_name: "示例账户", before, after}, money), "示例账户：示例旅行 → 示例年假");
 });
 
-test("assignment choices distinguish portfolios and omit archived branches", () => {
-  const choices = purposeAccountChoices([
-    {id: "a", name: "示例账户", purpose_id: "daily"},
-    {id: "b", name: "示例组合", parent_id: "a", purpose_id: "daily", inherits_purpose: true},
-    {id: "c", archived: true}, {id: "d", parent_id: "c"},
-  ]);
-  assert.deepEqual(choices.map(c => [c.label, c.purposeID]), [["示例账户", "daily"], ["示例账户 / 示例组合", "inherit"]]);
+// 防止把继承误认为显式分配，或在用途未改动时重复提交。
+test("组合在跟随上级、显式用途与未分类之间切换", () => {
+  const child = {id: "child", parent_id: "parent", purpose_id: "daily", inherits_purpose: true};
+  assert.equal(accountPurposeValue(child), "inherit");
+  assert.equal(purposeAssignment(child, "inherit"), null);
+  assert.deepEqual(purposeAssignment(child, "daily"), {action: "assign", account_id: "child", purpose_id: "daily"});
+  assert.equal(purposeAssignment(child, "unclassified").purpose_id, "unclassified");
+  assert.equal(purposeAssignment({...child, inherits_purpose: false}, "inherit").purpose_id, "inherit");
 });

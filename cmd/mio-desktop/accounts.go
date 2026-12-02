@@ -15,6 +15,8 @@ type AccountService struct {
 }
 
 type AccountManageItem struct {
+	PurposeID        string             `json:"purpose_id"`
+	InheritsPurpose  bool               `json:"inherits_purpose,omitempty"`
 	Classification   string             `json:"classification,omitempty"`
 	ID               string             `json:"id"`
 	Name             string             `json:"name"`
@@ -32,6 +34,7 @@ type AccountManageItem struct {
 }
 
 type AccountTree struct {
+	Purposes   []domain.Purpose    `json:"purposes"`
 	Accounts   []AccountManageItem `json:"accounts"`
 	Portfolios []AccountManageItem `json:"portfolios"`
 	Owners     []string            `json:"owners"`
@@ -81,6 +84,10 @@ func (s *AccountService) List() (*AccountTree, error) {
 	}
 	owners := map[string]bool{}
 	out := &AccountTree{Accounts: []AccountManageItem{}, Portfolios: []AccountManageItem{}, Owners: []string{}}
+	out.Purposes, err = s.st.ListPurposes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	for _, account := range accounts {
 		if account.Owner != "" {
 			owners[account.Owner] = true
@@ -94,6 +101,7 @@ func (s *AccountService) List() (*AccountTree, error) {
 			return nil, err
 		}
 		item := AccountManageItem{
+			PurposeID: account.PurposeID, InheritsPurpose: account.InheritsPurpose,
 			Classification: account.Classification, ID: account.ID, Name: account.Name, Platform: account.Platform,
 			Type: account.Type, Currency: account.Currency, Owner: account.Owner,
 			ParentID: account.ParentID, Archived: account.Archived,

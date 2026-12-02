@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/store"
 )
@@ -16,4 +17,12 @@ func (s *PreferencesService) SetIncludeRealEstate(enabled bool) error {
 }
 func (s *PreferencesService) SetConfirmLargeChanges(enabled bool) error {
 	return s.store.SetConfirmLargeChanges(context.Background(), enabled)
+}
+
+func (s *PreferencesService) AccountLayout() (store.AccountLayout, error) {
+	return s.store.AccountLayout(context.Background())
+}
+
+func (s *PreferencesService) UpdateAccountLayout(changes store.AccountLayout) (store.AccountLayout, error) {
+	return s.store.UpdateAccountLayout(context.Background(), changes)
 }

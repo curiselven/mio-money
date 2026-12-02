@@ -14,7 +14,7 @@
     throw new Error("预览等待超时");
   }
 
-  const prefs={confirm_large_changes:true};
+  const prefs = { confirm_large_changes: true };
   const overview = {
     include_real_estate: true,
     as_of: "2026-10-18",
@@ -109,8 +109,11 @@
         parent_id: "",
         has_children: false,
       },
+      { account_id: "acc_home", name: "示例房产", type: "other", classification: "real_estate",
+        as_of: "2026-10-18", value_cents: w(800000), items: [] },
       {
         account_id: "acc_loan",
+        classification: "real_estate",
         name: "示例房贷",
         type: "liability",
         as_of: "2026-10-18",
@@ -134,12 +137,24 @@
     ],
   };
 
+  const purposes = [
+    { id: "emergency", name: "应急金", total_cents: w(32000), target_cents: w(50000), percent: 64 },
+    { id: "investment", name: "长期投资", total_cents: w(1210000), target_cents: w(1000000), percent: 121 },
+    { id: "retirement", name: "养老", total_cents: w(600000) },
+    { id: "education", name: "子女教育", total_cents: 0 },
+    { id: "daily", name: "日常开销", total_cents: w(6000), other_totals_cents: {USD: 27500} },
+    { id: "unclassified", name: "未分类", total_cents: w(698800) },
+  ];
+
+  const purposeChanges = [];
   const accountTree = {
     owners: ["示例成员A", "示例成员B"],
     accounts: [
-      { id: "acc_broker", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
+      { id: "acc_broker", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_fund", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_cash", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18" },
+      { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-10-18" },
+      { id: "acc_loan", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
       { id: "acc_archive", name: "示例旧账户", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
       { id: "acc_new", name: "示例备用账户", type: "other", currency: "CNY", owner: "", parent_id: "", archived: false, has_snapshots: false, has_children: false, child_count: 0 },
     ],
@@ -154,25 +169,49 @@
   };
 
   function effectiveAccountTree() {
-    const owners = new Map(accountTree.accounts.map((account) => [account.id, account.owner]));
+    const parents = new Map(accountTree.accounts.map(account => [account.id, account]));
     const portfolios = accountTree.portfolios.map((portfolio) => ({
       ...portfolio,
-      owner: owners.get(portfolio.parent_id) || "",
+      owner: parents.get(portfolio.parent_id)?.owner || "",
+      purpose_id: portfolio.purpose_id || parents.get(portfolio.parent_id)?.purpose_id || "unclassified",
+      inherits_purpose: !portfolio.purpose_id,
     }));
     const accounts = accountTree.accounts.map((account) => {
       const children = portfolios.filter((portfolio) => portfolio.parent_id === account.id && portfolio.latest_value_cents != null);
-      if (!children.length) return account;
+      if (!children.length) return { purpose_id: "unclassified", ...account };
       return {
-        ...account,
+        purpose_id: "unclassified", ...account,
         latest_value_cents: children.reduce((total, portfolio) => total + portfolio.latest_value_cents, 0),
         latest_as_of: children.reduce((latest, portfolio) => portfolio.latest_as_of > latest ? portfolio.latest_as_of : latest, ""),
       };
     });
     return {
       ...accountTree,
+      purposes,
       accounts,
       portfolios,
     };
+  }
+
+  function currentOverview() {
+    const tree = effectiveAccountTree();
+    const items = [...tree.accounts, ...tree.portfolios];
+    const accounts = overview.accounts.map(a => {
+      const item = items.find(i => i.id === a.account_id);
+      return { ...a, name: item.name, type: item.type, archived: item.archived,
+        excluded: !overview.include_real_estate && item.classification === "real_estate" };
+    }).filter(a => !a.archived);
+    const totals = new Map(accounts.filter(a => !a.parent_id).map(a => [a.account_id, a.value_cents]));
+    for (const a of accounts.filter(a => a.parent_id)) totals.set(a.parent_id, totals.get(a.parent_id) + a.value_cents);
+    const amount = a => totals.get(a.account_id) ?? a.value_cents;
+    accounts.sort((a, b) => amount(b) - amount(a) || a.name.localeCompare(b.name));
+    const included = accounts.filter(a => !a.excluded);
+    const assets = included.reduce((sum, a) => sum + Math.max(0, a.value_cents), 0);
+    const debt = included.reduce((sum, a) => sum - Math.min(0, a.value_cents), 0);
+    for (const a of accounts) a.share_percent = a.excluded || !assets ? 0 : a.value_cents / assets * 100;
+    const history = overview.history.map(point => ({ ...point, value_cents: point.value_cents + assets - debt - overview.net_cents }));
+    return { ...overview, accounts, history, change_percent: overview.change_cents / history.at(-2).value_cents * 100, assets_cents: assets, liabilities_cents: debt, net_cents: assets - debt,
+      pending_count: pending.length + purposeChanges.length };
   }
 
   const emptyDiff = {
@@ -630,6 +669,18 @@
         const name = rawName.replace(/^main\./, "");
         switch (name) {
           case "PreferencesService.Get": return prefs;
+          case "PreferencesService.AccountLayout":
+            return JSON.parse(localStorage.getItem("mio-preview-layout") || '{"mode":"manual"}');
+          case "PreferencesService.UpdateAccountLayout": {
+            const layout = JSON.parse(localStorage.getItem("mio-preview-layout") || '{"mode":"manual"}');
+            const patch = args[0];
+            if (patch.mode) layout.mode = patch.mode;
+            for (const key of ["order", "collapsed"]) {
+              if (patch[key]) layout[key] = { ...layout[key], ...patch[key] };
+            }
+            localStorage.setItem("mio-preview-layout", JSON.stringify(layout));
+            return layout;
+          }
           case "PreferencesService.SetConfirmLargeChanges": prefs.confirm_large_changes=args[0]; return;
           case "PreferencesService.SetIncludeRealEstate": overview.include_real_estate=args[0]; return;
           case "MCPService.Get":
@@ -638,21 +689,44 @@
             mcpAutoStart = args[0];
             return null;
           case "OverviewService.Get":
-            return overview;
+            return currentOverview();
           case "AccountService.List":
             return effectiveAccountTree();
+          case "AccountService.SavePortfolio":
+          case "AccountService.SaveAccount": {
+            const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === args[0].id);
+            if (item) Object.assign(item, args[0]);
+            return item;
+          }
           case "PurposeService.Pending":
-            return [];
+            return purposeChanges;
+          case "PurposeService.Submit": {
+            const input = args[0];
+            if (input.action !== "assign") return;
+            const tree = effectiveAccountTree();
+            const item = [...tree.accounts, ...tree.portfolios].find(a => a.id === input.account_id);
+            const parent = tree.accounts.find(a => a.id === item.parent_id);
+            const inherit = input.purpose_id === "inherit";
+            const change = { id: crypto.randomUUID(), action: "assign", account_id: item.id, account_name: item.name,
+              before: purposes.find(p => p.id === item.purpose_id), was_inherited: item.inherits_purpose,
+              after: purposes.find(p => p.id === (inherit ? parent.purpose_id : input.purpose_id)), inherit };
+            purposeChanges.push(change);
+            return change;
+          }
+          case "PurposeService.Confirm":
+          case "PurposeService.Reject": {
+            const index = purposeChanges.findIndex(c => c.id === args[0]);
+            if (index < 0) return;
+            const [change] = purposeChanges.splice(index, 1);
+            if (name === "PurposeService.Confirm") {
+              const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === change.account_id);
+              item.purpose_id = change.inherit ? null : change.after.id;
+            }
+            return;
+          }
           case "PurposeService.Get":
             return {
-              purposes: [
-                { id: "emergency", name: "应急金", total_cents: w(32000), target_cents: w(50000), percent: 64 },
-                { id: "investment", name: "长期投资", total_cents: w(1210000), target_cents: w(1000000), percent: 121 },
-                { id: "retirement", name: "养老", total_cents: w(600000) },
-                { id: "education", name: "子女教育", total_cents: 0 },
-                { id: "daily", name: "日常开销", total_cents: w(6000), other_totals_cents: {USD: 27500} },
-                { id: "unclassified", name: "未分类", total_cents: w(698800) },
-              ],
+              purposes,
               accounts: overview.accounts.map(a => ({id: a.account_id, name: a.name, parent_id: a.parent_id, purpose_id: "unclassified"})),
             };
           case "PendingService.List":
@@ -711,7 +785,11 @@
 
   async function boot() {
     try {
-      if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
+      if (page === "account-edit") {
+        await openPage("accounts");
+        await waitFor(() => document.querySelector('[data-edit-id="acc_broker"]'));
+        document.querySelector('[data-edit-id="acc_broker"]').click();
+      } else if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
       else if (page === "import" || page === "import-done") await loadImport();
       document.documentElement.dataset.previewReady = page;
       window.__uiPreviewReady = true;

@@ -33,6 +33,18 @@ func TestCheckReadOnlySchemaRejectsOldDatabase(t *testing.T) {
 	}
 }
 
+// 防止桌面偏好迁移阻断只读 CLI 打开原本可用的旧库。
+func TestReadOnlyAcceptsSchemaBeforeAccountLayout(t *testing.T) {
+	st, err := OpenReadOnly(writeSchemaDB(t, 11, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func writeSchemaDB(t *testing.T, version int, parentColumn bool) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "old.db")

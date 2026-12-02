@@ -69,6 +69,10 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// Version 12 only adds desktop preferences. A v11 database still supports all CLI queries.
+	if current == 12 {
+		current = 11
+	}
 	if version < current {
 		return fmt.Errorf("%w：当前 %d，需要 %d，请先启动桌面应用完成迁移",
 			ErrSchemaOutdated, version, current)

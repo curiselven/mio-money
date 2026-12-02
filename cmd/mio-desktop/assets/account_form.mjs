@@ -35,3 +35,19 @@ export function accountPortfolioView(account, portfolios) {
   const count = account.child_count ?? items.length;
   return { items, count, showCount: count > 0 };
 }
+
+export function accountDetailChanges(item, values) {
+  const name = values.name.trim();
+  if (!name) throw new Error("名称不能为空");
+  const changes = {};
+  if (name !== item.name) changes.name = name;
+  if (!item.parent_id) {
+    if (item.type !== "liability" && values.type !== item.type) changes.type = values.type;
+    if (values.classification !== (item.classification || "")) changes.classification = values.classification;
+    const currency = values.currency.trim() || "CNY";
+    if (currency !== item.currency) changes.currency = currency;
+    const owner = values.owner.trim();
+    if (owner !== (item.owner || "")) changes.owner = owner;
+  }
+  return Object.keys(changes).length ? { id: item.id, ...changes } : null;
+}

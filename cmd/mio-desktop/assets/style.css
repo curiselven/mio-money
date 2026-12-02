@@ -1642,7 +1642,17 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   padding: var(--space-4);
 }
 
-#account-edit.account-form.wide { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#accounts-view dialog.panel {
+  width: min(38rem, calc(100% - var(--space-6)));
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+}
+#account-edit-panel::backdrop { background: var(--ink); opacity: .35; }
+#account-edit-error { grid-column: 1 / -1; margin: 0; }
+#account-sort { width: auto; }
+.accounts-table .account-group td { background: var(--surface-muted); font-weight: 600; }
+.account-action .btn + .btn { margin-left: var(--space-1); }
 
 .account-form label {
   display: grid;
@@ -1815,7 +1825,6 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   #efund-view .efund-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #efund-view .meta-item:nth-child(4n) { border-right: 1px solid var(--line-soft); }
   #efund-view .meta-item:nth-child(2n) { border-right: 0; }
-  #account-edit.account-form.wide { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 
 @media (max-width: 620px) {
@@ -1843,8 +1852,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   .efund-upload-body { align-items: stretch; }
   .efund-password { flex-basis: 100%; }
   .upload-actions { margin-left: 0; }
-  .account-form,
-  #account-edit.account-form.wide { grid-template-columns: minmax(0, 1fr); }
+  .account-form { grid-template-columns: minmax(0, 1fr); }
   .account-form .field-wide { grid-column: auto; }
   #efund-view .efund-map-row select,
   #efund-view .efund-map-row input { width: 100%; max-width: none; }
