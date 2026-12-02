@@ -637,7 +637,27 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   color: var(--red);
   font-size: 11px;
 }
-.add-rate {
+.form-panel .prepayment-heading { margin-top: var(--space-4); }
+.prepayment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)) auto;
+  gap: var(--space-2);
+  align-items: end;
+  margin-bottom: var(--space-2);
+}
+.prepayment-row label {
+  display: grid;
+  gap: var(--space-1);
+  color: var(--ink-warm);
+  font-size: var(--text-sm);
+}
+.prepayment-comparison {
+  margin: var(--space-2) var(--space-3-5);
+  color: var(--ink-secondary);
+  font-size: var(--text-sm);
+}
+.add-rate,
+.add-prepayment {
   display: block;
   width: 100%;
   margin-top: var(--space-2);
@@ -714,6 +734,8 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 }
 
 @media (max-width: 620px) {
+  .prepayment-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .prepayment-row button { justify-self: start; }
   .wrap { padding: var(--space-3); }
   .kpis { grid-template-columns: minmax(0, 1fr); }
   .pv-grid, .paid { grid-template-columns: minmax(0, 1fr); }

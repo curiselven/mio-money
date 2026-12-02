@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -147,6 +148,57 @@ func TestLoanHistoryPreviewDoesNotWrite(t *testing.T) {
 	}
 }
 
+// 防止只比较今天以后的利息，或把减少月供误算成缩短期限。
+func TestLoanHistoryPreviewPrepaymentSavings(t *testing.T) {
+	form := LoanHistoryFormInput{
+		OriginalPrincipalCents: 40_000,
+		FirstPaymentDate:       "2020-01-31",
+		TotalPeriods:           4,
+		Method:                 "equal_principal",
+		InitialAnnualRate:      "6",
+		RateChanges:            []domain.LoanRateChange{{Date: "2019-12-01", AnnualRate: "12"}},
+	}
+	// 无提前还款时各期利息为 400、300、200、100 分；首期还款后再提前还 150 元。
+	for _, tc := range []struct {
+		mode          domain.PrepaymentMode
+		interestSaved int64
+		periodsSaved  int
+	}{
+		{"", 0, 0},
+		{domain.PrepayShortenPeriods, 400, 1},
+		{domain.PrepayReducePayment, 300, 0},
+	} {
+		if tc.mode != "" {
+			form.Prepayments = []domain.LoanPrepayment{{Date: form.FirstPaymentDate, AmountCents: 15_000, Mode: tc.mode}}
+		}
+		view, err := new(LoanService).PreviewHistory(form)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.InterestSavedCents != tc.interestSaved || view.PeriodsSaved != tc.periodsSaved {
+			t.Errorf("%q: savings = (%d, %d), want (%d, %d)", tc.mode, view.InterestSavedCents, view.PeriodsSaved, tc.interestSaved, tc.periodsSaved)
+		}
+	}
+}
+
+// 防止试算接受首期前或末期当天的提前还款，尤其在末期遇到短月时。
+func TestLoanHistoryPreviewPrepaymentDates(t *testing.T) {
+	form := historyFormInput("acc_demo")
+	form.FirstPaymentDate = "2024-01-31"
+	form.TotalPeriods = 2
+	for _, tc := range []struct {
+		date string
+		ok   bool
+	}{{"2024-01-30", false}, {"2024-01-31", true}, {"2024-02-28", true}, {"2024-02-29", false}} {
+		form.Prepayments = []domain.LoanPrepayment{{Date: tc.date, AmountCents: 1, Mode: domain.PrepayReducePayment}}
+		_, err := new(LoanService).PreviewHistory(form)
+		if (err == nil) != tc.ok {
+			t.Errorf("date %s: valid = %t, err = %v", tc.date, tc.ok, err)
+		}
+	}
+}
+
+// 防止切换到完整历史时丢失提前还款，导致再次打开表单无法回填。
 func TestLoanHistorySaveReplacesAnchor(t *testing.T) {
 	ctx := context.Background()
 	loans, svc, st := newLoanTest(t)
@@ -157,7 +209,9 @@ func TestLoanHistorySaveReplacesAnchor(t *testing.T) {
 	if _, err := loans.Save(loanForm(account.ID)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loans.SaveHistory(historyFormInput(account.ID)); err != nil {
+	form := historyFormInput(account.ID)
+	form.Prepayments = []domain.LoanPrepayment{{Date: "2026-02-20", AmountCents: 12_345, Mode: domain.PrepayReducePayment}}
+	if _, err := loans.SaveHistory(form); err != nil {
 		t.Fatal(err)
 	}
 	if terms, err := st.GetLoan(ctx, account.ID); err != nil || terms != nil {
@@ -191,6 +245,9 @@ func TestLoanHistorySaveReplacesAnchor(t *testing.T) {
 	if len(overview.Accounts) != 1 || overview.Accounts[0].Loan == nil || overview.Accounts[0].Loan.History == nil {
 		t.Fatalf("overview = %+v", overview.Accounts)
 	}
+	if got := overview.Accounts[0].Loan.History.Prepayments; !slices.Equal(got, form.Prepayments) {
+		t.Fatalf("reopened prepayments = %+v, want %+v", got, form.Prepayments)
+	}
 }
 
 func TestLoanHistoryDisbursementAndPaidTotals(t *testing.T) {
@@ -220,9 +277,9 @@ func TestLoanHistoryDisbursementAndPaidTotals(t *testing.T) {
 	if err != nil || history == nil || history.DisbursementDate != "2026-01-01" {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	view, err = svc.LoanHistory(ctx, account.ID)
-	if err != nil || view.PrepaidCents != 0 || view.PaidTotalCents != view.PaidPrincipalCents+view.PaidInterestCents {
-		t.Fatalf("saved view = %+v, err = %v", view, err)
+	savedView, err := svc.LoanHistory(ctx, account.ID)
+	if err != nil || savedView.PrepaidCents != 0 || savedView.PaidTotalCents != savedView.PaidPrincipalCents+savedView.PaidInterestCents {
+		t.Fatalf("saved view = %+v, err = %v", savedView, err)
 	}
 }
 

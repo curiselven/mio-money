@@ -7,6 +7,7 @@ import { groupState, importSummary, mergeResults, portfolioChoices, priorImportU
 
 import { purposeAccountChoices, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
+import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
 const settingsView = document.getElementById("settings-view");
 const overviewView = document.getElementById("overview-view");
@@ -110,11 +111,6 @@ function signedMoney(cents) {
 
 function signedPercent(percent) {
   return `${percent > 0 ? "+" : ""}${percent.toFixed(2)}%`;
-}
-
-function centsToYuan(cents) {
-  const abs = Math.abs(cents);
-  return `${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
 }
 
 function errorText(error) {
@@ -676,10 +672,6 @@ function setSeg(seg, value) {
   }
 }
 
-function prepaymentsOf(form) {
-  return JSON.parse(form.dataset.prepayments || "[]");
-}
-
 function readAnchorForm(form) {
   const principal = yuanToCents(form.querySelector(".loan-principal").value);
   if (principal == null) return { error: "本金请用元填写，最多两位小数" };
@@ -711,6 +703,13 @@ function readHistoryForm(form) {
       principal_rule: row.querySelector(".rate-change-principal").value,
     });
   }
+  if (form.querySelector(".prepayment-date:invalid")) return { error: "请填写有效的提前还款日期" };
+  const prepayments = readPrepayments(Array.from(form.querySelectorAll(".prepayment-row"), row => ({
+    date: row.querySelector(".prepayment-date").value,
+    amount: row.querySelector(".prepayment-amount").value,
+    mode: row.querySelector(".prepayment-mode").value,
+  })));
+  if (prepayments.error) return prepayments;
   const values = {
     account_id: form.dataset.accountId,
     original_principal_cents: principal,
@@ -720,7 +719,7 @@ function readHistoryForm(form) {
     method: segValue(form, "loan-method"),
     initial_annual_rate: form.querySelector(".loan-initial-rate").value.trim(),
     rate_changes: changes,
-    prepayments: prepaymentsOf(form),
+    prepayments: prepayments.values,
   };
   if (!values.first_payment_date || !values.initial_annual_rate || !values.total_periods) return {};
   return { values };
@@ -728,7 +727,7 @@ function readHistoryForm(form) {
 
 function showLoanError(form, message) {
   const error = form.querySelector(".loan-error");
-  error.textContent = message;
+  error.textContent = prepaymentError(message);
   error.hidden = !message;
 }
 
@@ -741,6 +740,7 @@ function clearKpis(form) {
   }
   form.querySelector(".schedule-panel").hidden = true;
   form.querySelector(".paid").hidden = true;
+  form.querySelector(".prepayment-comparison").hidden = true;
 }
 
 function applyHistoryPreview(form, result) {
@@ -750,6 +750,11 @@ function applyHistoryPreview(form, result) {
   text(".pv-balance", money(result.balance_cents), form);
   text(".pv-balance-note", `还剩 ${result.remaining_periods} 期`, form);
   text(".pv-interest", money(result.remaining_interest_cents), form);
+  const comparison = form.querySelector(".prepayment-comparison");
+  comparison.hidden = !result.history.prepayments?.length;
+  if (!comparison.hidden) {
+    comparison.textContent = `相比不提前还款：少付利息 ${money(result.interest_saved_cents)}，少还 ${result.periods_saved} 期`;
+  }
   const last = result.periods?.[result.periods.length - 1];
   text(".pv-interest-note", last ? `至 ${last.date}` : "", form);
   const paid = form.querySelector(".paid");
@@ -825,6 +830,21 @@ function adjustmentIndexes(periods, initialRate) {
 
 function rateRows(form) {
   return [...form.querySelectorAll(".rate-change-row")];
+}
+
+function appendPrepaymentRow(form, payment) {
+  const row = form.querySelector(".prepayment-template").content.firstElementChild.cloneNode(true);
+  const fields = prepaymentFields(payment);
+  const date = row.querySelector(".prepayment-date");
+  date.value = fields.date;
+  row.querySelector(".prepayment-amount").value = fields.amount;
+  row.querySelector(".prepayment-mode").value = fields.mode;
+  row.querySelector("button").addEventListener("click", () => {
+    row.remove();
+    schedulePreview();
+  });
+  form.querySelector(".prepayment-list").append(row);
+  if (!payment) date.focus();
 }
 
 function renumberRates(form) {
@@ -1115,6 +1135,7 @@ function applyReconcile(form) {
 }
 
 function schedulePreview() {
+  previewSeq++;
   clearTimeout(previewTimer);
   previewTimer = setTimeout(() => previewLoanForm(), 220);
 }
@@ -1160,6 +1181,7 @@ function syncLoanMode(form) {
   form.querySelector(".loan-anchor-fields").hidden = history;
   form.querySelector(".loan-history-fields").hidden = !history;
   form.querySelector(".loan-history-side").hidden = !history;
+  if (!history) form.querySelector(".prepayment-comparison").hidden = true;
   form.querySelector(".reconcile-panel").hidden = !history;
   form.querySelector(".paid").hidden = !history;
   form.classList.toggle("anchor-mode", !history);
@@ -1187,6 +1209,7 @@ function buildLoanForm(account) {
           <div><div class="lab">剩余本金</div><div class="kv num pv-balance">—</div><div class="pv-note pv-balance-note"></div></div>
           <div><div class="lab">剩余利息</div><div class="kv num pv-interest">—</div><div class="pv-note pv-interest-note"></div></div>
         </div>
+        <p class="prepayment-comparison" role="status" hidden></p>
         <div class="paid">
           <div><div class="lab">截至今天已还</div><b class="num pv-paid-periods">—</b></div>
           <div><div class="lab">已还本金</div><b class="num pv-paid-principal">—</b></div>
@@ -1212,6 +1235,21 @@ function buildLoanForm(account) {
           <div class="rate-change-list"></div>
           <button type="button" class="add-rate">+ 添加利率调整</button>
           <div class="rate-chart"></div>
+          <h2 class="prepayment-heading">提前还款</h2>
+          <div class="prepayment-list"></div>
+          <template class="prepayment-template">
+            <div class="prepayment-row">
+              <label>日期<input class="in prepayment-date" type="date"></label>
+              <label>金额（元）<input class="in prepayment-amount" type="text" inputmode="decimal" placeholder="0.00"></label>
+              <label>方式<select class="in prepayment-mode">
+                <option value="">请选择</option>
+                <option value="shorten_periods">缩短期限</option>
+                <option value="reduce_payment">减少月供</option>
+              </select></label>
+              <button type="button" class="btn small" aria-label="删除这笔提前还款">删除</button>
+            </div>
+          </template>
+          <button type="button" class="add-prepayment">+ 添加提前还款</button>
         </section>
       </div>
       <section class="panel reconcile-panel">
@@ -1249,7 +1287,6 @@ function buildLoanForm(account) {
   shell.querySelector(".loan-preview-name").textContent = account.name;
   const form = shell.querySelector(".loan-form");
   form.dataset.accountId = account.account_id;
-  form.dataset.prepayments = JSON.stringify(account.loan?.history?.prepayments || []);
 
   const existingHistory = account.loan?.history;
   const terms = account.loan?.terms;
@@ -1297,6 +1334,7 @@ function buildLoanForm(account) {
   );
 
   for (const change of existingHistory?.rate_changes || []) appendRateRow(form, change);
+  for (const payment of existingHistory?.prepayments || []) appendPrepaymentRow(form, payment);
   if (!existingHistory?.rate_changes?.length) renumberRates(form);
 
   form.addEventListener("click", (event) => {
@@ -1325,6 +1363,10 @@ function buildLoanForm(account) {
     appendRateRow(form, {});
     const last = form.querySelector(".rate-change-row:last-child .rate-change-date");
     last?.focus();
+    schedulePreview();
+  });
+  form.querySelector(".add-prepayment").addEventListener("click", () => {
+    appendPrepaymentRow(form);
     schedulePreview();
   });
   form.querySelector(".loan-cancel").addEventListener("click", () => {

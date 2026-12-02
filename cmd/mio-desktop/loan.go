@@ -108,9 +108,35 @@ func (in LoanHistoryFormInput) domainInput(origin string) domain.SetLoanHistoryI
 	}
 }
 
-// PreviewHistory validates the full-history plan without storing it.
-func (s *LoanService) PreviewHistory(in LoanHistoryFormInput) (*domain.LoanHistoryView, error) {
-	return domain.LoanHistoryAt(in.history(), time.Now().Format("2006-01-02"))
+type LoanHistoryPreview struct {
+	*domain.LoanHistoryView
+	InterestSavedCents int64 `json:"interest_saved_cents"`
+	PeriodsSaved       int   `json:"periods_saved"`
+}
+
+// PreviewHistory compares the full schedules so savings include interest already paid.
+func (s *LoanService) PreviewHistory(in LoanHistoryFormInput) (*LoanHistoryPreview, error) {
+	history := in.history()
+	view, err := domain.LoanHistoryAt(history, time.Now().Format("2006-01-02"))
+	if err != nil {
+		return nil, err
+	}
+	preview := &LoanHistoryPreview{LoanHistoryView: view}
+	if len(history.Prepayments) == 0 {
+		return preview, nil
+	}
+	history.Prepayments = nil
+	baseline, err := domain.LoanHistorySchedule(history)
+	if err != nil {
+		return nil, err
+	}
+	var baselineInterest int64
+	for _, period := range baseline {
+		baselineInterest += period.InterestCents
+	}
+	preview.InterestSavedCents = baselineInterest - (view.PaidInterestCents + view.RemainingInterestCents)
+	preview.PeriodsSaved = len(baseline) - len(view.Periods)
+	return preview, nil
 }
 
 // SaveHistory replaces the account's plan and syncs its snapshots.
