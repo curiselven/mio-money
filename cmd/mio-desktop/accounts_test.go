@@ -301,6 +301,9 @@ func TestAccountTreeReflectsConfirmedPurpose(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
 	svc := domain.NewService(st, 0.2)
 	accounts := NewAccountService(svc, st)
 	parent, err := accounts.SaveAccount(AccountFormInput{Name: "示例账户", Type: domain.AccountStock})

@@ -199,6 +199,14 @@ func TestToolsRoundTrip(t *testing.T) {
 	if err := st.SetConfirmLargeChanges(ctx, false); err != nil {
 		t.Fatal(err)
 	}
+	call(t, session, "submit_purpose_change", map[string]any{"action": "update", "purpose_id": "daily", "name": "虚构零用"}, &resolved)
+	if resolved.Status != domain.StatusConfirmed || !strings.Contains(resolved.Message, "已直接生效") {
+		t.Fatalf("direct purpose change: %+v", resolved)
+	}
+	call(t, session, "get_purpose_progress", map[string]any{"purpose_id": "daily"}, &progress)
+	if len(progress.Purposes) != 1 || progress.Purposes[0].Name != "虚构零用" {
+		t.Fatalf("updated purpose: %+v", progress)
+	}
 	if err := st.SetIncludeRealEstate(ctx, false); err != nil {
 		t.Fatal(err)
 	}

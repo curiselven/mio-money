@@ -14,7 +14,7 @@
     throw new Error("预览等待超时");
   }
 
-  const prefs = { confirm_large_changes: true };
+  const prefs = { confirm_large_changes: false };
   const overview = {
     include_real_estate: true,
     as_of: "2026-10-18",
@@ -197,6 +197,27 @@
       accounts,
       portfolios,
     };
+  }
+
+  function applyPurposeChange(change) {
+    const items = [...accountTree.accounts, ...accountTree.portfolios];
+    if (change.action === "assign") {
+      items.find(a => a.id === change.account_id).purpose_id = change.inherit ? null : change.after.id;
+      return;
+    }
+    const index = purposes.indexOf(change.before);
+    if (change.action !== "create" && index < 0) throw new Error("用途已变化，请刷新后重新提交");
+    if (change.action === "delete") {
+      purposes.splice(index, 1);
+      for (const item of items) {
+        if (item.purpose_id === change.before.id) item.purpose_id = "unclassified";
+      }
+    } else {
+      const purpose = { total_cents: 0, ...change.before, ...change.after };
+      purpose.percent = purpose.target_cents ? 100 * purpose.total_cents / purpose.target_cents : null;
+      if (change.action === "create") purposes.push(purpose);
+      else purposes[index] = purpose;
+    }
   }
 
   function currentOverview() {
@@ -708,26 +729,33 @@
             return purposeChanges;
           case "PurposeService.Submit": {
             const input = args[0];
-            if (input.action !== "assign") return;
-            const tree = effectiveAccountTree();
-            const item = [...tree.accounts, ...tree.portfolios].find(a => a.id === input.account_id);
-            const parent = tree.accounts.find(a => a.id === item.parent_id);
-            const inherit = input.purpose_id === "inherit";
-            const change = { id: crypto.randomUUID(), action: "assign", account_id: item.id, account_name: item.name,
-              before: purposes.find(p => p.id === item.purpose_id), was_inherited: item.inherits_purpose,
-              after: purposes.find(p => p.id === (inherit ? parent.purpose_id : input.purpose_id)), inherit };
-            purposeChanges.push(change);
+            const change = { id: crypto.randomUUID(), action: input.action,
+              before: purposes.find(p => p.id === input.purpose_id),
+              status: prefs.confirm_large_changes ? "pending" : "confirmed",
+              message: prefs.confirm_large_changes ? "用途变更已提交，待确认" : "用途变更已直接生效" };
+            if (input.action === "assign") {
+              const tree = effectiveAccountTree();
+              const item = [...tree.accounts, ...tree.portfolios].find(a => a.id === input.account_id);
+              const parent = tree.accounts.find(a => a.id === item.parent_id);
+              change.inherit = input.purpose_id === "inherit";
+              change.after = change.inherit ? purposes.find(p => p.id === parent.purpose_id) : change.before;
+              change.before = purposes.find(p => p.id === item.purpose_id);
+              change.was_inherited = item.inherits_purpose;
+              change.account_id = item.id;
+              change.account_name = item.name;
+            } else if (input.action !== "delete") {
+              change.after = { id: input.purpose_id || crypto.randomUUID(), name: input.name, target_cents: input.target_cents };
+            }
+            if (change.status === "pending") purposeChanges.push(change);
+            else applyPurposeChange(change);
             return change;
           }
           case "PurposeService.Confirm":
           case "PurposeService.Reject": {
             const index = purposeChanges.findIndex(c => c.id === args[0]);
             if (index < 0) return;
-            const [change] = purposeChanges.splice(index, 1);
-            if (name === "PurposeService.Confirm") {
-              const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === change.account_id);
-              item.purpose_id = change.inherit ? null : change.after.id;
-            }
+            if (name === "PurposeService.Confirm") applyPurposeChange(purposeChanges[index]);
+            purposeChanges.splice(index, 1);
             return;
           }
           case "PurposeService.Get":

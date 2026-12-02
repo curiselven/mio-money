@@ -79,8 +79,8 @@ func TestPurposeMigrationPreservesV8AccountsAndSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.ConfirmPurposeChange(ctx, change.ID); err != nil {
-		t.Fatal(err)
+	if change.Status != domain.StatusConfirmed {
+		t.Fatalf("default deletion status = %s", change.Status)
 	}
 	if err := st.Close(); err != nil {
 		t.Fatal(err)

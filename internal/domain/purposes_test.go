@@ -22,6 +22,33 @@ func confirmChange(t *testing.T, svc *domain.Service, c *domain.PurposeChange) {
 	}
 }
 
+// 防止关闭确认后账户用途仍进队列、标签未更新，或之前待确认的变更被一起放行。
+func TestPurposeAssignmentAppliesDirectlyWhenConfirmationDisabled(t *testing.T) {
+	ctx := t.Context()
+	svc, st := newTestServiceAndStore(t)
+	pending := submitChange(t, svc, domain.PurposeChangeInput{Action: "create", Name: "虚构储备"})
+	if err := st.SetConfirmLargeChanges(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构储蓄账户", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := svc.SubmitPurposeChange(ctx, domain.PurposeChangeInput{Action: "assign", AccountID: account.ID, PurposeID: "daily"})
+	if err != nil || change.Status != domain.StatusConfirmed || change.Message != "用途变更已直接生效" {
+		t.Fatalf("direct assignment: %+v, %v", change, err)
+	}
+	got, err := st.GetAccount(ctx, account.ID)
+	if err != nil || got.PurposeID != "daily" {
+		t.Fatalf("account purpose: %+v, %v", got, err)
+	}
+	queue, err := svc.PendingPurposeChanges(ctx)
+	if err != nil || len(queue) != 1 || queue[0].ID != pending.ID {
+		t.Fatalf("pending changes: %+v, %v", queue, err)
+	}
+	confirmChange(t, svc, pending)
+}
+
 func TestPurposeProgress(t *testing.T) {
 	ctx := t.Context()
 	svc, st := newTestServiceAndStore(t)

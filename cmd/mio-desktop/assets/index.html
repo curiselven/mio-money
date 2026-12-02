@@ -122,7 +122,7 @@
           <div class="form-actions">
             <button id="purpose-delete" class="btn warn" type="button">提交删除</button>
             <button id="purpose-cancel" class="btn" type="button">取消</button>
-            <button class="btn pri" type="submit">提交待确认</button>
+            <button class="btn pri" type="submit">保存</button>
           </div>
         </form>
       </section>
@@ -132,9 +132,9 @@
     <section id="settings-view" class="view" hidden>
       <header class="page-head"><h1>设置</h1></header>
       <section class="panel guide">
-        <h2>快照确认</h2>
+        <h2>变更确认</h2>
         <label><input type="checkbox" id="confirm-large-changes" disabled> 大额变动需要确认</label>
-        <p>开启后，超过阈值的变动及其他异常快照需要在桌面确认。</p>
+        <p>开启后，快照和用途变更进入待确认。超过阈值或有其他异常的快照需在桌面确认。</p>
       </section>
       <section class="panel guide">
         <h2>MCP 服务</h2>
@@ -290,7 +290,7 @@
             <small id="classification-help">房产和房贷随首页勾选框计入净资产，信用卡始终计入。</small>
           </label>
           <label>用途<select name="purpose" aria-describedby="purpose-help"></select>
-            <small id="purpose-help">用途变更需在「待确认」中确认后生效。</small>
+            <small id="purpose-help"></small>
           </label>
           <label class="account-only field-wide">归属成员<input name="owner" list="owner-options"></label>
           <p id="account-owner-note" class="account-owner-note field-wide" hidden></p>

@@ -14,7 +14,7 @@ func NewServer(svc *domain.Service) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_purpose_change",
-		Description: "Preview a pending purpose creation, update, deletion or account assignment. Update replaces both name and target (omit target_cents to clear). Delete moves assigned accounts to unclassified. Show the preview to the user before confirming.",
+		Description: "Submit a purpose creation, update, deletion or account assignment. By default it takes effect immediately (confirmed). When confirmation is enabled, show the pending preview to the user before confirming. Update replaces both name and target (omit target_cents to clear). Delete moves assigned accounts to unclassified.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in domain.PurposeChangeInput) (*sdk.CallToolResult, *domain.PurposeChange, error) {
 		change, err := svc.SubmitPurposeChange(ctx, in)
 		return nil, change, err

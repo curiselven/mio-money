@@ -58,6 +58,7 @@ type PurposeChange struct {
 	Before       *Purpose       `json:"before,omitempty"`
 	After        *Purpose       `json:"after,omitempty"`
 	Status       SnapshotStatus `json:"status"`
+	Message      string         `json:"message,omitempty"`
 }
 
 func (s *Service) SubmitPurposeChange(ctx context.Context, in PurposeChangeInput) (*PurposeChange, error) {
@@ -139,9 +140,19 @@ func (s *Service) SubmitPurposeChange(ctx context.Context, in PurposeChangeInput
 	default:
 		return nil, fmt.Errorf("未知用途操作 %q", in.Action)
 	}
+	prefs, err := s.repo.Preferences(ctx)
+	if err != nil {
+		return nil, err
+	}
+	message := "用途变更已提交，待确认"
+	if !prefs.ConfirmLargeChanges {
+		c.Status = StatusConfirmed
+		message = "用途变更已直接生效"
+	}
 	if err := s.repo.InsertPurposeChange(ctx, c); err != nil {
 		return nil, err
 	}
+	c.Message = message
 	return c, nil
 }
 

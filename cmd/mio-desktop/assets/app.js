@@ -2764,7 +2764,10 @@ function showEditError(message) {
 }
 
 async function reloadAccounts() {
-  const [tree, overview] = await Promise.all([call("AccountService.List"), call("OverviewService.Get"), loadAccountLayout()]);
+  const [tree, overview, prefs] = await Promise.all([
+    call("AccountService.List"), call("OverviewService.Get"), call("PreferencesService.Get"), loadAccountLayout(),
+  ]);
+  text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
   accountTree = { ...tree, overviewAccounts: overview.accounts };
   renderAccountTree(accountTree);
   fillAccountOptions(accountTree);
@@ -2873,7 +2876,9 @@ accountEditForm.addEventListener("submit", event => {
     }
     if (assignment) {
       try {
-        await call("PurposeService.Submit", assignment);
+        const change = await call("PurposeService.Submit", assignment);
+        if (change.status === "pending") setPendingCount(Number(pendingCount.textContent) + 1);
+        return change.message;
       } catch (error) {
         if (details) {
           try {
@@ -2884,8 +2889,6 @@ accountEditForm.addEventListener("submit", event => {
         }
         throw new Error(`${details ? "账户资料已保存。" : ""}用途未提交：${errorText(error)}`);
       }
-      setPendingCount(Number(pendingCount.textContent) + 1);
-      return "用途变更已提交，待确认";
     }
     return "修改已保存";
   });
@@ -2927,7 +2930,9 @@ function editPurpose(p) {
 }
 
 async function reloadPurposes() {
-  const { purposes } = await call("PurposeService.Get");
+  const [{ purposes }, prefs] = await Promise.all([call("PurposeService.Get"), call("PreferencesService.Get")]);
+  text('[type="submit"]', prefs.confirm_large_changes ? "提交待确认" : "保存", purposeForm);
+  deletePurpose.textContent = prefs.confirm_large_changes ? "提交删除" : "删除用途";
   purposeEditor.hidden = true;
   purposeRows.replaceChildren();
   for (const p of purposes) {
@@ -2963,8 +2968,9 @@ async function reloadPurposes() {
 }
 
 async function submitPurpose(input) {
-  await call("PurposeService.Submit", input);
-  await showView("pending");
+  const change = await call("PurposeService.Submit", input);
+  purposeEditor.hidden = true;
+  await showView(change.status === "pending" ? "pending" : "purposes", change.message);
 }
 
 document.getElementById("purpose-new").addEventListener("click", () => editPurpose(null));
@@ -3019,7 +3025,7 @@ async function reloadOverview() {
   renderOverview(await call("OverviewService.Get"));
 }
 
-async function showView(view) {
+async function showView(view, successMessage = "") {
   if (view === "loan" && !loanAccount) view = "overview";
   if (currentView === "efund" && view !== "efund") resetEfundSession();
   currentView = view;
@@ -3048,8 +3054,9 @@ async function showView(view) {
     } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
     else if (view === "efund" && efundPreview) renderEfund(efundPreview);
+    if (successMessage && currentView === view) showStatus(successMessage);
   } catch (error) {
-    showStatus(errorText(error), "error");
+    showStatus(successMessage ? `${successMessage}。刷新失败：${errorText(error)}` : errorText(error), "error");
   }
 }
 

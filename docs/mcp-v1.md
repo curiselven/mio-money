@@ -83,7 +83,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `confirm_snapshot(snapshot_id)` | 确认生效；命中异常规则时拒绝并提示去桌面端 |
 | `reject_snapshot(snapshot_id, reason?)` | 丢弃 |
 | `undo_snapshot(account_id)` | 撤回该账户最近一次确认 |
-| `submit_purpose_change(action, purpose_id?, account_id?, name?, target_cents?)` | 提交待确认的用途变更，返回变更 id 和前后预览 |
+| `submit_purpose_change(action, purpose_id?, account_id?, name?, target_cents?)` | 返回变更 id、status、message 和前后预览；仅 pending 需确认 |
 | `confirm_purpose_change(change_id)` | 用户确认预览后生效。预览依据已变化时，丢弃后重新提交 |
 | `reject_purpose_change(change_id, reason?)` | 丢弃待确认的变更，保存原因 |
 | `upsert_account(...)` | 新建或修改账户 |
@@ -107,11 +107,11 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 
 `create` 提交名称和可选目标。`update` 用完整的新名称和目标替换原设置，省略 `target_cents` 表示清除目标。目标为正整数分。`delete` 删除用途后，原属账户归入「未分类」。系统保留「未分类」的名称，允许为它设目标。
 
-`assign` 指定 `account_id` 和 `purpose_id`，一个账户只采用一个用途。组合默认跟随上级，传入具体用途可覆盖，传 `inherit` 恢复跟随，传 `unclassified` 明确归入未分类。所有变更均须确认，提交和丢弃期间查询仍返回原数据。迁移后的旧账户从未分类开始。
+`assign` 指定 `account_id` 和 `purpose_id`，一个账户只采用一个用途。组合默认跟随上级，传入具体用途可覆盖，传 `inherit` 恢复跟随，传 `unclassified` 明确归入未分类。用途变更默认直接生效。开启「大额变动需要确认」后，提交返回 pending，确认前查询仍返回原数据。迁移后的旧账户从未分类开始。
 
 查询对每个活跃资产账户或组合取最新已确认快照，将现金和持仓市值计入一次。`total_cents` 是人民币合计，外币余额按快照币种列在 `other_totals_cents`。设有目标才返回 `target_cents` 和 `percent`，百分比可以超过 100%。
 
-例如，将虚构账户分配到应急金时，先用 `submit_purpose_change` 提交 `{"action":"assign","account_id":"acc_example","purpose_id":"emergency"}`。向用户展示返回的 `before` 和 `after`，同意后将返回的 `id` 作为 `change_id` 交给 `confirm_purpose_change`。用 `get_purpose_progress` 查询 `{"purpose_id":"emergency"}` 即可查看结果。
+例如，将虚构账户分配到应急金时，先用 `submit_purpose_change` 提交 `{"action":"assign","account_id":"acc_example","purpose_id":"emergency"}`。若返回 `pending`，向用户展示 `before` 和 `after`，同意后将返回的 `id` 作为 `change_id` 交给 `confirm_purpose_change`。用 `get_purpose_progress` 查询 `{"purpose_id":"emergency"}` 即可查看结果。
 
 ## V1 不做
 

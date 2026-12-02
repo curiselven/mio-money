@@ -31,7 +31,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）
-- `?page=account-edit`（直接打开两列编辑弹窗，可查看平台、分类与用途，可提交用途并在「待确认」核对）
+- `?page=account-edit`（直接打开两列编辑弹窗，可查看平台、分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=pending`
 - `?page=purposes`
 

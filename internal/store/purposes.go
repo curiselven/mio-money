@@ -77,9 +77,21 @@ func (s *Store) InsertPurposeChange(ctx context.Context, change *domain.PurposeC
 	if err != nil {
 		return err
 	}
-	_, err = s.db.ExecContext(ctx, `INSERT INTO purpose_changes(id, preview, status, created_at)
-		VALUES (?, ?, 'pending', ?)`, change.ID, string(data), nowString())
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, `INSERT INTO purpose_changes(id, preview, status, created_at)
+		VALUES (?, ?, 'pending', ?)`, change.ID, string(data), nowString()); err != nil {
+		return err
+	}
+	if change.Status == domain.StatusConfirmed {
+		if _, err := resolvePurposeChange(ctx, tx, change.ID, change.Status, ""); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) PendingPurposeChanges(ctx context.Context) ([]domain.PurposeChange, error) {
@@ -112,9 +124,17 @@ func (s *Store) ResolvePurposeChange(ctx context.Context, id string, status doma
 		return nil, err
 	}
 	defer tx.Rollback()
+	change, err := resolvePurposeChange(ctx, tx, id, status, reason)
+	if err != nil {
+		return nil, err
+	}
+	return change, tx.Commit()
+}
+
+func resolvePurposeChange(ctx context.Context, tx *sql.Tx, id string, status domain.SnapshotStatus, reason string) (*domain.PurposeChange, error) {
 	var data []byte
 	now := nowString()
-	err = tx.QueryRowContext(ctx, `UPDATE purpose_changes SET status = ?, resolved_at = ?, reason = ?
+	err := tx.QueryRowContext(ctx, `UPDATE purpose_changes SET status = ?, resolved_at = ?, reason = ?
 		WHERE id = ? AND status = 'pending' RETURNING preview`, status, now, reason, id).Scan(&data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("用途变更不存在或已处理")
@@ -136,7 +156,7 @@ func (s *Store) ResolvePurposeChange(ctx context.Context, id string, status doma
 		return nil, err
 	}
 	c.Status = status
-	return &c, tx.Commit()
+	return &c, nil
 }
 
 func applyPurposeChange(ctx context.Context, tx *sql.Tx, c domain.PurposeChange, now string) error {
@@ -177,7 +197,10 @@ func applyPurposeChange(ctx context.Context, tx *sql.Tx, c domain.PurposeChange,
 	}
 	n, err := res.RowsAffected()
 	if err == nil && n == 0 {
-		return errors.New("账户或用途已变化，请丢弃这条记录并重新提交")
+		if c.Status == domain.StatusPending {
+			return errors.New("账户或用途已变化，请丢弃这条记录并重新提交")
+		}
+		return errors.New("账户或用途已变化，请刷新后重新提交")
 	}
 	return err
 }
