@@ -2,7 +2,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
   await import("/wails/runtime.js");
 }
 import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
-import { showLoanAction, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
+import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
@@ -21,6 +21,7 @@ const statusBox = document.getElementById("status");
 const refresh = document.getElementById("refresh");
 const overviewEmpty = document.getElementById("overview-empty");
 const overviewBody = document.getElementById("overview-body");
+const manageSort = document.getElementById("manage-sort");
 const accountSort = document.getElementById("account-sort");
 const accountsBody = document.getElementById("accounts");
 const chartBox = document.getElementById("chart");
@@ -223,37 +224,65 @@ function loanGroup(label, value, strong = true) {
   return span;
 }
 
+function syncAccountSort() {
+  accountSort.value = accountLayout.mode;
+  accountSort.disabled = savingLayout;
+  for (const button of manageSort.querySelectorAll("button")) {
+    const selected = button.dataset.seg === accountLayout.mode;
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-pressed", String(selected));
+    button.disabled = savingLayout;
+  }
+}
+
 async function updateAccountLayout(changes, focusSelector) {
   if (savingLayout) return;
+  const origin = currentView;
   savingLayout = true;
-  accountSort.disabled = true;
+  syncAccountSort();
   try {
     accountLayout = await call("PreferencesService.UpdateAccountLayout", changes);
-    renderAccounts(accountList);
-    const control = focusSelector && accountsBody.querySelector(focusSelector);
+    if (currentView === "accounts" && accountTree) renderAccountTree(accountTree);
+    if (currentView === "overview") renderAccounts(accountList);
+    const root = origin === "accounts" ? accountsView : overviewView;
+    const control = currentView === origin && focusSelector ? root.querySelector(focusSelector) : null;
     if (control?.disabled) control.parentElement.querySelector("[data-move]:enabled")?.focus();
     else control?.focus();
   } catch (error) {
-    accountSort.value = accountLayout.mode;
     showStatus(`账户显示设置未保存：${errorText(error)}`, "error");
   } finally {
     savingLayout = false;
-    accountSort.disabled = false;
-    if (changes.mode && currentView === "overview") accountSort.focus();
+    syncAccountSort();
+    if (changes.mode && currentView === origin) {
+      if (origin === "accounts") manageSort.querySelector('[aria-pressed="true"]').focus();
+      else accountSort.focus();
+    }
   }
 }
 
 accountSort.addEventListener("change", () => updateAccountLayout({ mode: accountSort.value }));
+manageSort.addEventListener("click", event => {
+  const mode = event.target.closest("button")?.dataset.seg;
+  if (mode && mode !== accountLayout.mode) updateAccountLayout({ mode });
+});
+
+function accountGroupToggle(group, collapsed) {
+  const toggle = efundNode("button", "account-toggle");
+  toggle.type = "button";
+  toggle.dataset.group = group.id;
+  toggle.setAttribute("aria-expanded", String(!collapsed));
+  const caret = efundNode("span", "", collapsed ? "▸" : "▾");
+  caret.setAttribute("aria-hidden", "true");
+  toggle.append(caret, efundNode("span", "group-name", group.name));
+  toggle.addEventListener("click", () =>
+    updateAccountLayout({ collapsed: { [group.id]: !collapsed } }, `[data-group="${group.id}"]`));
+  return toggle;
+}
 
 function appendGroupHeader(group, collapsed) {
   const row = accountsBody.insertRow();
   row.className = "account-group";
-  const toggle = efundNode("button", "account-toggle", `${collapsed ? "▸" : "▾"} ${group.name}`);
-  toggle.type = "button";
-  toggle.dataset.group = group.id;
-  toggle.setAttribute("aria-expanded", String(!collapsed));
-  toggle.addEventListener("click", () =>
-    updateAccountLayout({ collapsed: { [group.id]: !collapsed } }, `[data-group="${group.id}"]`));
+  const toggle = accountGroupToggle(group, collapsed);
   row.append(cell(row, toggle, "l"), cell(row, money(group.subtotal), group.subtotal < 0 ? "num neg" : "num"));
   row.insertCell().colSpan = 3;
 }
@@ -298,7 +327,7 @@ function addAccountDrag(row, name, group, index) {
   });
   row.addEventListener("dragend", () => {
     accountDrag = null;
-    accountsBody.querySelector("[data-drop-edge]")?.removeAttribute("data-drop-edge");
+    row.closest(".view")?.querySelector("[data-drop-edge]")?.removeAttribute("data-drop-edge");
   });
 }
 
@@ -323,8 +352,7 @@ function appendMoveButtons(action, group, index) {
 function renderAccounts(accounts) {
   accountDrag = null;
   accountList = accounts;
-  accountSort.value = accountLayout.mode;
-  accountSort.disabled = savingLayout;
+  syncAccountSort();
   accountsBody.replaceChildren();
   if (accounts.length === 0) {
     const row = document.createElement("tr");
@@ -2539,6 +2567,7 @@ function openPortfolioCreate(parentId) {
 }
 
 function renderAccountTree(tree) {
+  syncAccountSort();
   accountsTree.replaceChildren();
   if (!tree.accounts.length) {
     const emptyState = efundNode("div", "empty compact");
@@ -2550,70 +2579,84 @@ function renderAccountTree(tree) {
     return;
   }
   const purposeNames = new Map(tree.purposes.map(p => [p.id, p.name]));
-  function purposeTag(item) {
-    const tag = efundNode("span", "tag", purposeNames.get(item.purpose_id));
-    tag.title = item.inherits_purpose ? "用途跟随上级账户" : "当前用途";
-    return tag;
-  }
-  for (const top of tree.accounts) {
-    const block = efundNode("article", "account-block");
-    const head = efundNode("div", "account-block-head");
-    const left = efundNode("div");
-    const title = efundNode("h3", "", top.name);
-    if (top.archived) title.append(efundNode("span", "efund-tag muted-tag", "已归档"));
-    title.append(purposeTag(top));
-    left.append(title);
-    const portfolios = accountPortfolioView(top, tree.portfolios);
-    const meta = [typeLabels[top.type] || top.type, top.owner || "未归属"];
-    if (portfolios.showCount) meta.push(`${portfolios.count} 个组合`);
-    left.append(efundNode("p", "meta-line", meta.join(" · ")));
-    head.append(left);
-    const figures = efundNode("div", "account-figures");
-    figures.append(
-      efundNode("span", "account-figures-label", top.type === "liability" ? "当前余额" : "最新快照合计"),
-      efundNode("span", "account-value num", top.latest_value_cents == null ? "—" : money(top.latest_value_cents)),
-      efundNode("span", "account-date num", top.latest_as_of || "—"),
-    );
-    head.append(figures);
-    const actions = efundNode("div", "efund-actions");
-    const edit = efundNode("button", "btn small", "编辑");
-    edit.type = "button";
-    edit.dataset.editId = top.id;
-    edit.addEventListener("click", () => openAccountEditor(top.id));
-    const add = efundNode("button", "btn small pri", "新建组合");
-    add.type = "button";
-    add.addEventListener("click", () => openPortfolioCreate(top.id));
-    if (top.type !== "liability" && !top.archived && !top.has_snapshots) actions.append(add);
-    actions.append(edit);
-    head.append(actions);
-    block.append(head);
-
-    if (portfolios.items.length) {
-      const list = efundNode("ul", "portfolio-list");
-      for (const portfolio of portfolios.items) {
-        const li = efundNode("li");
-        const name = efundNode("span", "", portfolio.name);
-        name.append(purposeTag(portfolio));
-        if (portfolio.archived) name.append(efundNode("span", "efund-tag muted-tag", "已归档"));
-        if (portfolio.has_snapshots && portfolio.latest_value_cents == null) {
-          name.append(efundNode("span", "efund-tag", "有快照"));
-        }
-        name.append(efundNode("span", "portfolio-meta", ` · ${typeLabels[portfolio.type] || portfolio.type} · ${portfolio.owner || "未归属"}`));
-        const figures = efundNode("div", "portfolio-figures");
-        figures.append(
-          efundNode("span", "account-value num", portfolio.latest_value_cents == null ? "—" : money(portfolio.latest_value_cents)),
-          efundNode("span", "account-date num", portfolio.latest_as_of || "—"),
-        );
-        const button = efundNode("button", "btn small", "编辑");
-        button.type = "button";
-        button.dataset.editId = portfolio.id;
-        button.addEventListener("click", () => openAccountEditor(portfolio.id));
-        li.append(name, figures, button);
-        list.append(li);
-      }
-      block.append(list);
+  const tops = new Map(tree.accounts.map(item => [item.id, item]));
+  const balances = accountRows(tree.overviewAccounts, new Set());
+  const archived = tree.accounts.filter(item => item.archived);
+  const groups = accountGroups(tree.overviewAccounts, balances, accountLayout, archived);
+  function managedRow(item, group, index, childCount = 0) {
+    const row = efundNode("div", item.parent_id ? "manage-row child" : "manage-row");
+    row.dataset.accountRow = item.id;
+    const slot = efundNode("div", "manage-grip");
+    const main = efundNode("div", "manage-main");
+    const name = efundNode("strong", "", item.name);
+    const sub = efundNode("div", "manage-sub");
+    const meta = [typeLabels[item.type], item.owner || "未归属"];
+    if (childCount) meta.push(`${childCount} 个组合`);
+    name.title = meta.join(" · ");
+    sub.append(efundNode("span", "platform-name", item.platform || "—"));
+    if (item.archived) name.append(efundNode("span", "tag", "已归档"));
+    if (item.has_snapshots && item.latest_value_cents == null) name.append(efundNode("span", "tag", "有快照"));
+    const shortcuts = efundNode("span", "manage-shortcuts");
+    if (index != null && accountLayout.mode === "manual") {
+      addAccountDrag(row, slot, group, index);
+      appendMoveButtons(shortcuts, group, index);
     }
+    if (!item.parent_id && !item.archived && !item.has_snapshots && item.type !== "liability") {
+      const add = efundNode("button", "btn text", "新建组合");
+      add.type = "button";
+      add.addEventListener("click", () => openPortfolioCreate(item.id));
+      shortcuts.append(add);
+    }
+    sub.append(shortcuts);
+    main.append(name, sub);
+
+    const tags = efundNode("div", "manage-tags");
+    const purpose = efundNode("span", "purpose-pill", purposeNames.get(item.purpose_id) || "未分类");
+    purpose.dataset.purpose = item.purpose_id || "unclassified";
+    purpose.title = `${item.inherits_purpose ? "用途跟随上级账户" : "当前用途"} · ${purpose.textContent}`;
+    tags.append(purpose);
+    if (item.classification) {
+      const label = item.classification === "real_estate" ? (item.type === "liability" ? "房贷" : "房产") : "信用卡";
+      tags.append(efundNode("span", "classification-pill", label));
+    }
+
+    const balance = balances.get(item.id);
+    const value = balance?.totalAsOf ? balance.totalCents : item.latest_value_cents;
+    const amount = efundNode("div", `manage-amount num${item.type === "liability" ? " neg" : ""}`);
+    amount.append(efundNode("strong", "", value == null ? "—" : money(value)),
+      efundNode("small", "account-date", balance?.totalAsOf || item.latest_as_of || "—"));
+    const edit = efundNode("button", "btn small manage-edit", "编辑");
+    edit.type = "button";
+    edit.dataset.editId = item.id;
+    edit.setAttribute("aria-label", `编辑${item.name}`);
+    edit.addEventListener("click", () => openAccountEditor(item.id));
+    row.append(slot, main, tags, amount, edit);
+    return row;
+  }
+
+  for (const group of groups) {
+    const block = efundNode("section", "manage-group");
+    block.setAttribute("aria-label", group.name);
+    const collapsed = Boolean(accountLayout.collapsed?.[group.id]);
+    const header = accountGroupToggle(group, collapsed);
+    const count = group.accounts.length + group.archived.length;
+    header.append(efundNode("span", "group-count", `${count} 个账户`),
+      efundNode("span", `group-sum num${group.subtotal < 0 ? " neg" : ""}`, money(group.subtotal)));
+    block.append(header);
     accountsTree.append(block);
+    if (collapsed) continue;
+
+    function appendBranch(top, index) {
+      const portfolios = accountPortfolioView(top, tree.portfolios);
+      block.append(managedRow(top, group, index, portfolios.count));
+      for (const child of portfolios.items) block.append(managedRow(child));
+    }
+
+    for (const [index, entry] of group.accounts.entries()) {
+      const top = tops.get(entry.account_id);
+      if (top && !top.archived) appendBranch(top, index);
+    }
+    for (const item of group.archived) appendBranch(item);
   }
 }
 
@@ -2639,7 +2682,7 @@ function fillAccountOptions(tree) {
   for (const item of [...tree.accounts, ...tree.portfolios]) {
     const option = document.createElement("option");
     option.value = item.id;
-    option.textContent = accountLabel(item);
+    option.textContent = [accountLabel(item), item.platform].filter(Boolean).join(" · ");
     accountEditSelect.append(option);
   }
   accountEditSelect.value = selected;
@@ -2664,15 +2707,18 @@ function syncAccountEdit() {
     ownerNote.hidden = !values.isPortfolio;
     ownerNote.textContent = accountOwnerNote(item, accountTree?.accounts || []);
     accountEditForm.elements.name.value = values.name;
+    accountEditForm.elements.platform.value = item.platform || "—";
+    document.getElementById("edit-currency").hidden = values.isPortfolio;
     const typeSelect = accountEditForm.elements.type;
     if (![...typeSelect.options].some((option) => option.value === values.type)) {
       throw new Error(`编辑表单缺少账户类型选项：${values.type}`);
     }
     typeSelect.value = values.type;
-    typeSelect.disabled = values.type === "liability";
+    typeSelect.disabled = values.isPortfolio || values.type === "liability";
     const classification = accountEditForm.elements.classification;
     classification.querySelector('[value="credit_card"]').hidden = values.type !== "liability";
     classification.value = values.classification;
+    classification.disabled = values.isPortfolio;
     accountEditForm.elements.currency.value = values.currency;
     accountEditForm.elements.owner.value = values.owner;
     const archive = accountEditForm.querySelector(".account-archive");
@@ -2690,7 +2736,8 @@ function openAccountEditor(id) {
   editTriggerID = id;
   completedEdit = "";
   for (const control of accountEditForm.elements) control.disabled = false;
-  accountEditForm.querySelector('[type="submit"]').textContent = "保存修改";
+  accountEditForm.querySelector('[type="submit"]').textContent = "保存";
+  document.getElementById("edit-currency").open = false;
   accountEditSelect.value = id;
   showAccountForm("edit");
   accountEditPanel.showModal();
@@ -2698,6 +2745,7 @@ function openAccountEditor(id) {
   accountEditForm.elements.name.focus();
 }
 
+accountEditForm.querySelector(".edit-close").addEventListener("click", () => accountEditPanel.close());
 accountEditPanel.addEventListener("cancel", event => {
   if (savingEdit) event.preventDefault();
 });
@@ -2705,7 +2753,9 @@ accountEditPanel.addEventListener("click", event => {
   if (event.target === accountEditPanel && !savingEdit) accountEditPanel.close();
 });
 accountEditPanel.addEventListener("close", () => {
-  accountsTree.querySelector(`[data-edit-id="${CSS.escape(editTriggerID)}"]`)?.focus();
+  const trigger = accountsTree.querySelector(`[data-edit-id="${CSS.escape(editTriggerID)}"]`);
+  const group = accountGroupID(accountItem(editTriggerID)?.type);
+  (trigger || accountsTree.querySelector(`[data-group="${group}"]`) || accountCreateOpen).focus();
 });
 
 function showEditError(message) {
@@ -2714,7 +2764,8 @@ function showEditError(message) {
 }
 
 async function reloadAccounts() {
-  accountTree = await call("AccountService.List");
+  const [tree, overview] = await Promise.all([call("AccountService.List"), call("OverviewService.Get"), loadAccountLayout()]);
+  accountTree = { ...tree, overviewAccounts: overview.accounts };
   renderAccountTree(accountTree);
   fillAccountOptions(accountTree);
   if (efundPreview && !efundBusy) {
@@ -2956,8 +3007,15 @@ confirmLargeChanges.addEventListener("change", async () => {
   }
 });
 
+async function loadAccountLayout() {
+  if (!accountLayout) {
+    const initial = await call("PreferencesService.AccountLayout");
+    accountLayout ??= initial;
+  }
+}
+
 async function reloadOverview() {
-  accountLayout ??= await call("PreferencesService.AccountLayout");
+  await loadAccountLayout();
   renderOverview(await call("OverviewService.Get"));
 }
 

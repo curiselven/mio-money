@@ -72,14 +72,17 @@ export function movedAccountOrder(accounts, sourceID, targetID) {
   return order;
 }
 
-export function accountGroups(accounts, rows, layout) {
+export function accountGroupID(type) {
+  return ["fund", "mixed", "stock"].includes(type) ? "investment" : type;
+}
+
+export function accountGroups(accounts, rows, layout, archivedRoots = []) {
   const groups = new Map(Object.entries(groupNames).map(([id, name]) =>
-    [id, { id, name, accounts: [], subtotal: 0 }]));
+    [id, { id, name, accounts: [], archived: [], subtotal: 0 }]));
   for (const account of accounts) {
     const info = rows.get(account.account_id);
     if (!info.root || account.archived) continue;
-    const id = ["fund", "mixed", "stock"].includes(account.type) ? "investment" : account.type;
-    const group = groups.get(id);
+    const group = groups.get(accountGroupID(account.type));
     group.accounts.push(account);
     if (!account.excluded) {
       group.subtotal += account.value_cents;
@@ -88,7 +91,8 @@ export function accountGroups(accounts, rows, layout) {
       }
     }
   }
-  const visible = [...groups.values()].filter(group => group.accounts.length);
+  for (const item of archivedRoots) groups.get(accountGroupID(item.type)).archived.push(item);
+  const visible = [...groups.values()].filter(group => group.accounts.length || group.archived.length);
   if (layout.mode === "manual") {
     for (const group of visible) group.accounts = orderedAccounts(group.accounts, layout.order?.[group.id]);
   }

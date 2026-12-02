@@ -117,3 +117,19 @@ test("只接受同组内两个不同的有效账户", () => {
   assert.equal(movedAccountOrder(investments, "demo_removed", "demo_fund"), null);
   assert.equal(movedAccountOrder(investments, "demo_fund", undefined), null);
 });
+
+// 防止管理页混合类型分组丢失归档记录，或把归档余额写入首页小计和手动顺序。
+test("归档账户保留在资产组，活动账户沿用首页的排序与小计", () => {
+  const archived = [
+    { id: "demo_old_stock", type: "stock", latest_value_cents: 900 },
+    { id: "demo_old_cash", type: "cash", latest_value_cents: 600 },
+  ];
+  const rows = accountRows(accounts, new Set());
+  const layout = { mode: "manual", order: { investment: ["demo_old_stock", "acc_top"] } };
+  const home = accountGroups(accounts, rows, layout);
+  const [cash, investment] = accountGroups(accounts, rows, layout, archived);
+  assert.deepEqual([cash.id, cash.accounts, cash.subtotal, cash.archived], ["cash", [], 0, [archived[1]]]);
+  assert.deepEqual(investment.accounts, home[0].accounts);
+  assert.equal(investment.subtotal, home[0].subtotal);
+  assert.deepEqual(investment.archived, [archived[0]]);
+});

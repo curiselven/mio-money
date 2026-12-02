@@ -206,23 +206,23 @@
     <section id="accounts-view" class="view" hidden>
       <header class="page-head">
         <div>
-          <p class="eyebrow">账户与组合</p>
           <h1>账户管理</h1>
-          <p class="page-sub">账户是顶层对象，组合挂在账户下。组合继承账户的成员、币种和类型。</p>
+          <p class="page-sub">按资产类型分组。点「编辑」修改账户资料、分类和用途。</p>
         </div>
-        <span class="page-note">两级结构</span>
+        <div class="ph-actions">
+          <button id="portfolio-create-open" class="btn" type="button" aria-controls="portfolio-create-panel">新建组合</button>
+          <button id="account-create-open" class="btn pri" type="button" aria-controls="account-create-panel"><span aria-hidden="true">＋</span>新建账户</button>
+        </div>
       </header>
 
-      <section class="panel account-tree-panel">
-        <div class="ph">
-          <div class="ph-copy"><h2>现有账户</h2><span>编辑账户、组合或创建组合</span></div>
-          <div class="ph-actions">
-            <button id="account-create-open" class="btn small" type="button" aria-controls="account-create-panel">新建账户</button>
-            <button id="portfolio-create-open" class="btn small" type="button" aria-controls="portfolio-create-panel">新建组合</button>
-          </div>
+      <div class="manage-toolbar">
+        <div id="manage-sort" class="seg" role="group" aria-label="组内账户顺序">
+          <button type="button" data-seg="manual" disabled>手动顺序</button>
+          <button type="button" data-seg="amount" disabled>按金额</button>
         </div>
-        <div id="accounts-tree" class="account-tree"></div>
-      </section>
+        <span class="hint">手动顺序下可拖动 ⋮⋮ 调整，只在同组内移动</span>
+      </div>
+      <div id="accounts-tree" class="account-tree"></div>
 
       <div class="row2 account-forms">
         <section id="account-create-panel" class="panel account-form-panel" hidden>
@@ -261,11 +261,16 @@
       </div>
 
       <dialog id="account-edit-panel" class="panel" aria-labelledby="account-edit-title">
-        <div class="ph"><h2 id="account-edit-title">编辑账户</h2><span>只允许归档没有快照的账户或组合</span></div>
-        <form id="account-edit" class="efund-form account-form" novalidate>
-          <label class="field-wide">对象<select name="target" id="account-edit-select"></select></label>
-          <label>名称<input name="name" autofocus required></label>
-          <label class="account-only">类型
+        <form id="account-edit" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="account-edit-title">编辑账户</h2>
+              <select name="target" id="account-edit-select" aria-label="切换编辑对象"></select>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭编辑弹窗">×</button>
+          </header>
+          <label class="field-wide">名称<input name="name" autofocus required></label>
+          <label>类型
             <select name="type">
               <option value="fund">基金</option>
               <option value="mixed">混合</option>
@@ -275,24 +280,30 @@
               <option value="liability" disabled>负债</option>
             </select>
           </label>
-          <label class="account-only">账户分类
-            <select name="classification">
+          <label>平台<input name="platform" readonly></label>
+          <label>账户分类
+            <select name="classification" aria-describedby="classification-help">
               <option value="">普通账户</option>
               <option value="real_estate">计入不动产（房产或房贷）</option>
               <option value="credit_card">信用卡</option>
             </select>
+            <small id="classification-help">房产和房贷随首页勾选框计入净资产，信用卡始终计入。</small>
           </label>
-          <label class="account-only">币种<input name="currency"></label>
-          <label class="account-only">归属成员<input name="owner" list="owner-options"></label>
-          <label>用途<select name="purpose" aria-describedby="purpose-help"></select></label>
-          <p id="purpose-help" class="account-owner-note">用途变更需在「待确认」中确认后生效。</p>
+          <label>用途<select name="purpose" aria-describedby="purpose-help"></select>
+            <small id="purpose-help">用途变更需在「待确认」中确认后生效。</small>
+          </label>
+          <label class="account-only field-wide">归属成员<input name="owner" list="owner-options"></label>
           <p id="account-owner-note" class="account-owner-note field-wide" hidden></p>
+          <details id="edit-currency" class="field-wide">
+            <summary>币种</summary>
+            <label>账户币种<input name="currency"></label>
+          </details>
           <p id="account-edit-error" class="efund-issue" role="alert" hidden></p>
-          <div class="form-actions">
+          <footer class="form-actions">
+            <button class="btn account-archive" type="button">归档</button>
             <button class="btn account-form-cancel" type="button">取消</button>
-            <button class="btn pri" type="submit">保存修改</button>
-            <button class="btn warn account-archive" type="button">归档</button>
-          </div>
+            <button class="btn pri" type="submit">保存</button>
+          </footer>
         </form>
       </dialog>
       <datalist id="owner-options"></datalist>

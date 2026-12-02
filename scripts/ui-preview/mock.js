@@ -97,6 +97,8 @@
         parent_id: "acc_fund",
         has_children: false,
       },
+      { account_id: "acc_unknown", parent_id: "acc_fund", as_of: "2026-10-18", value_cents: 0, items: [] },
+      { account_id: "acc_big", parent_id: "acc_fund", as_of: "2026-10-17", value_cents: w(12345678.9), items: [] },
       {
         account_id: "acc_cash",
         name: "示例现金",
@@ -111,6 +113,7 @@
       },
       { account_id: "acc_home", name: "示例房产", type: "other", classification: "real_estate",
         as_of: "2026-10-18", value_cents: w(800000), items: [] },
+      { account_id: "acc_card", as_of: "2026-10-18", value_cents: w(-1200), items: [] },
       { account_id: "acc_new", name: "示例备用账户", type: "other", value_cents: 0, items: [] },
       {
         account_id: "acc_loan",
@@ -151,11 +154,12 @@
   const accountTree = {
     owners: ["示例成员A", "示例成员B"],
     accounts: [
-      { id: "acc_broker", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
-      { id: "acc_fund", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
-      { id: "acc_cash", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18" },
+      { id: "acc_broker", platform: "示例证券平台 A", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
+      { id: "acc_fund", platform: "示例基金平台 B", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
+      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18" },
       { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-10-18" },
-      { id: "acc_loan", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
+      { id: "acc_loan", platform: "示例贷款平台 D", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
+      { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18" },
       { id: "acc_archive", name: "示例旧账户", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
       { id: "acc_new", name: "示例备用账户", type: "other", currency: "CNY", owner: "", parent_id: "", archived: false, has_snapshots: false, has_children: false, child_count: 0 },
     ],
@@ -173,6 +177,7 @@
     const parents = new Map(accountTree.accounts.map(account => [account.id, account]));
     const portfolios = accountTree.portfolios.map((portfolio) => ({
       ...portfolio,
+      platform: parents.get(portfolio.parent_id)?.platform || "",
       owner: parents.get(portfolio.parent_id)?.owner || "",
       purpose_id: portfolio.purpose_id || parents.get(portfolio.parent_id)?.purpose_id || "unclassified",
       inherits_purpose: !portfolio.purpose_id,
@@ -199,7 +204,7 @@
     const items = [...tree.accounts, ...tree.portfolios];
     const accounts = overview.accounts.map(a => {
       const item = items.find(i => i.id === a.account_id);
-      return { ...a, name: item.name, type: item.type, archived: item.archived,
+      return { ...a, name: item.name, type: item.type, classification: item.classification, archived: item.archived,
         excluded: !overview.include_real_estate && item.classification === "real_estate" };
     }).filter(a => !a.archived);
     const totals = new Map(accounts.filter(a => !a.parent_id).map(a => [a.account_id, a.value_cents]));
@@ -788,8 +793,13 @@
     try {
       if (page === "account-edit") {
         await openPage("accounts");
-        await waitFor(() => document.querySelector('[data-edit-id="acc_broker"]'));
-        document.querySelector('[data-edit-id="acc_broker"]').click();
+        const group = '#accounts-tree [data-group="investment"]';
+        await waitFor(() => document.querySelector(group));
+        const toggle = document.querySelector(group);
+        if (toggle.getAttribute("aria-expanded") === "false") toggle.click();
+        const editor = '[data-edit-id="acc_broker"]';
+        await waitFor(() => document.querySelector(editor));
+        document.querySelector(editor).click();
       } else if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
       else if (page === "import" || page === "import-done") await loadImport();
       document.documentElement.dataset.previewReady = page;
