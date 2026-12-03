@@ -10,9 +10,9 @@
   <aside class="sidebar">
     <span class="logo">MIO<i>.</i></span>
     <nav class="sidebar-nav" aria-label="主导航">
-      <section id="asset-nav" aria-label="资产" hidden>
-        <h2>资产</h2>
-        <button class="nav-item active" type="button" data-view="overview">总览</button>
+      <section id="asset-nav" aria-labelledby="asset-nav-title" hidden>
+        <h2 id="asset-nav-title">资产</h2>
+        <button class="nav-item active" type="button" data-view="overview" aria-current="page">总览</button>
         <button class="nav-item" type="button" data-view="purposes">用途</button>
         <button class="nav-item" type="button" data-view="pending">
           待确认<span id="pending-count" class="count" hidden></span>
@@ -21,8 +21,8 @@
         <button class="nav-item" type="button" data-view="accounts">账户管理</button>
         <button id="nav-loan" class="nav-item" type="button" data-view="loan" hidden>房贷还款计划</button>
       </section>
-      <section id="content-nav" aria-label="内容" hidden>
-        <h2>内容</h2>
+      <section id="content-nav" aria-labelledby="content-nav-title" hidden>
+        <h2 id="content-nav-title">内容</h2>
         <button class="nav-item" type="button" data-view="inbox">收集箱</button>
         <button class="nav-item" type="button" data-view="topics">选题</button>
         <button class="nav-item" type="button" data-view="drafts">草稿</button>

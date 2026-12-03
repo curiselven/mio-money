@@ -148,6 +148,7 @@ function hideStatus() {
 function setPendingCount(count) {
   pendingCount.textContent = String(count);
   pendingCount.hidden = count === 0;
+  pendingCount.closest("button").setAttribute("aria-label", count ? `待确认，共 ${count} 项` : "待确认");
 }
 
 function text(selector, value, root = document) {

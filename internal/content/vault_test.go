@@ -3,6 +3,7 @@ package content
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -59,17 +60,17 @@ func tree(t *testing.T, root string) map[string]string {
 	return result
 }
 
-// 防止扫描或预览写入文库、把附件列成文章、丢失无标题条目，或按正文标记改变看板状态。
+// 防止扫描或预览写入文库、误列附件、漏显映射内的插图或无标题条目，或按正文标记改变看板状态。
 func TestReadOnlyCatalog(t *testing.T) {
 	lib, s := fixture(t)
 	source := "---\nstatus: published\n---\n# 纸舟\n小河"
 	put(t, s.Root, "wechat/topics/river.md", source)
 	put(t, s.Root, "x/drafts/无标题.md", "待补正文")
 	put(t, s.Root, "wechat/published/boat.md", "船帆\n====")
-	put(t, s.Root, "knowledge/raw/notes.md", "# 素材\n![色块](assets/tile.png)")
-	put(t, s.Root, "knowledge/raw/assets/tile.png", "\x89PNG\r\n\x1a\n")
+	put(t, s.Root, "knowledge/raw/notes.md", "# 素材\n![色块](<assets/paper%20tile.png>)")
+	put(t, s.Root, "knowledge/raw/assets/paper tile.png", "\x89PNG\r\n\x1a\n")
 	put(t, s.Root, "knowledge/raw/assets/guide.md", "# 附件说明")
-	put(t, s.Root, "x/inbox.md", "# 片段")
+	put(t, s.Root, "x/inbox.md", "# 片段\n![[knowledge/raw/assets/paper tile.png|示例色块]]")
 	put(t, s.Root, "knowledge/inbox/card.md", "# 卡片")
 	for _, name := range []string{"shared/private.md", "wechat/briefs/brief.md", "x/ledger/record.md", "wechat/topics/_backups/old.md", "wechat/topics/.obsidian/config.md", "x/drafts/README.md"} {
 		put(t, s.Root, name, "跳过")
@@ -101,11 +102,11 @@ func TestReadOnlyCatalog(t *testing.T) {
 	if !reflect.DeepEqual(counts, map[string]int{"inbox": 3, "topics": 1, "drafts": 1, "published": 1}) {
 		t.Fatalf("counts = %v", counts)
 	}
-	image, err := lib.Image(t.Context(), "knowledge/raw/notes.md", "assets/tile.png")
+	image, err := lib.Image(t.Context(), "knowledge/raw/notes.md", "assets/paper tile.png")
 	if err != nil || !strings.HasPrefix(image, "data:image/png;base64,") {
 		t.Fatalf("image %q: %v", image, err)
 	}
-	embedded, err := lib.Image(t.Context(), "x/inbox.md", "knowledge/raw/assets/tile.png")
+	embedded, err := lib.Image(t.Context(), "x/inbox.md", "knowledge/raw/assets/paper tile.png")
 	if err != nil || embedded != image {
 		t.Fatalf("vault-relative image: %v", err)
 	}
@@ -113,6 +114,56 @@ func TestReadOnlyCatalog(t *testing.T) {
 		t.Fatal("scan or preview changed the vault")
 	}
 	t.Logf("fixture: inbox=%d topics=%d drafts=%d published=%d", counts["inbox"], counts["topics"], counts["drafts"], counts["published"])
+}
+
+// 防止其他文章的插图、元数据、代码示例或普通链接给当前文章授予图片读取权限。
+func TestImageRequiresBodyReference(t *testing.T) {
+	lib, s := fixture(t)
+	const article = "knowledge/raw/test.md"
+	const ref = "assets/tile.png"
+	put(t, s.Root, "knowledge/raw/"+ref, "\x89PNG\r\n\x1a\n")
+	put(t, s.Root, "knowledge/raw/other.md", "![[assets/tile.png]]")
+	put(t, s.Root, article, "---\ncover: ![[assets/tile.png]]\n---\n"+
+		"`![[assets/tile.png]]`\n~~~~md\n~~~\n![示例](assets/tile.png)\n~~~~\n"+
+		"**![[assets/tile.png]]**\n[附件](assets/tile.png)")
+	if _, err := lib.Image(t.Context(), article, ref); err == nil || !strings.Contains(err.Error(), "没有引用") {
+		t.Fatalf("unreferenced image: %v", err)
+	}
+	put(t, s.Root, "unmapped.md", "![[knowledge/raw/assets/tile.png]]")
+	if _, err := lib.Image(t.Context(), "unmapped.md", "knowledge/raw/assets/tile.png"); !errors.Is(err, errDocument) {
+		t.Fatalf("unmapped article: %v", err)
+	}
+}
+
+// 防止名称前缀相似的目录或单篇文章映射将扫描范围扩大到相邻图片。
+func TestImageRequiresMappedDirectory(t *testing.T) {
+	lib, s := fixture(t)
+	const article = "x/inbox.md"
+	put(t, s.Root, article, "![[x/tile.png]]\n![[knowledge/raw-extra/tile.png]]")
+	for _, ref := range []string{"x/tile.png", "knowledge/raw-extra/tile.png"} {
+		put(t, s.Root, ref, "\x89PNG\r\n\x1a\n")
+		if _, err := lib.Image(t.Context(), article, ref); err == nil || !strings.Contains(err.Error(), "扫描目录") {
+			t.Errorf("outside mapping %q: %v", ref, err)
+		}
+	}
+}
+
+// 防止已经引用的图片通过文件或父目录符号链接绕开逐级路径检查。
+func TestImageRejectsSymlinks(t *testing.T) {
+	lib, s := fixture(t)
+	const article = "knowledge/raw/test.md"
+	put(t, s.Root, article, "![[alias.png]]\n![[linked/tile.png]]")
+	put(t, s.Root, "knowledge/raw/assets/tile.png", "\x89PNG\r\n\x1a\n")
+	for name, target := range map[string]string{"alias.png": "assets/tile.png", "linked": "assets"} {
+		if err := os.Symlink(target, filepath.Join(s.Root, "knowledge/raw", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ref := range []string{"alias.png", "linked/tile.png"} {
+		if _, err := lib.Image(t.Context(), article, ref); err == nil || !strings.Contains(err.Error(), "符号链接") {
+			t.Errorf("symlink %q: %v", ref, err)
+		}
+	}
 }
 
 // 防止重叠映射或符号链接重复收录同一文件，以及扫描、正文或图片读取越出映射和文库。

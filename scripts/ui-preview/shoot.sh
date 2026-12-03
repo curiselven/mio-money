@@ -53,6 +53,7 @@ sock.close()
 PY
 )"
 server_log="$(mktemp "${TMPDIR:-/tmp}/mio-ui-preview-server.XXXXXX")"
+dom="$(mktemp "${TMPDIR:-/tmp}/mio-ui-preview-dom.XXXXXX")"
 
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >"$server_log" 2>&1 &
 server_pid=$!
@@ -60,6 +61,7 @@ server_pid=$!
 cleanup() {
   kill "$server_pid" 2>/dev/null || true
   wait "$server_pid" 2>/dev/null || true
+  rm -f "$dom" "$server_log"
 }
 trap cleanup EXIT
 
@@ -118,8 +120,12 @@ run_with_timeout() {
 }
 
 failed=""
-for page in home import import-done accounts account-edit pending purposes; do
-  rm -f "$out/$page.png"
+for shot in home import import-done accounts account-edit pending purposes settings inbox board article home-content-off settings-content-off; do
+  page="${shot%-content-off}"
+  url="http://127.0.0.1:$port/?page=$page"
+  if [[ "$page" != "$shot" ]]; then url+="&content=off"; fi
+  png="$out/$shot.png"
+  rm -f "$png"
   page_rc=0
   run_with_timeout "$chrome" \
     --headless=new \
@@ -130,22 +136,24 @@ for page in home import import-done accounts account-edit pending purposes; do
     --no-default-browser-check \
     --window-size=1280,900 \
     --force-device-scale-factor=1 \
-    --virtual-time-budget=8000 \
+    --virtual-time-budget=15000 \
     --run-all-compositor-stages-before-draw \
     $extra_chrome_flags \
-    --screenshot="$out/$page.png" \
-    "http://127.0.0.1:$port/?page=$page" || page_rc=$?
-  if [[ $page_rc -eq 0 && -s "$out/$page.png" ]]; then
+    --dump-dom --screenshot="$png" \
+    "$url" >"$dom" || page_rc=$?
+  if [[ $RUN_TIMED_OUT -eq 1 ]]; then
+    echo "截图超时（${shot_timeout}s）：$shot" >&2
+  elif [[ $page_rc -ne 0 ]]; then
+    echo "截图失败（退出码 ${page_rc}）：$shot" >&2
+  elif ! grep -q "<html [^>]*data-preview-ready=\"$shot\"" "$dom"; then
+    echo "截图失败（页面未就绪）：$shot" >&2
+  elif [[ ! -s "$png" ]] || (( $(wc -c <"$png") < 16384 )); then
+    echo "截图失败（PNG 缺失或疑似空白）：$shot" >&2
+  else
     continue
   fi
-  if [[ $RUN_TIMED_OUT -eq 1 ]]; then
-    echo "截图超时（${shot_timeout}s）：$page" >&2
-  elif [[ $page_rc -ne 0 ]]; then
-    echo "截图失败（退出码 ${page_rc}）：$page" >&2
-  else
-    echo "截图失败（未生成文件）：$page" >&2
-  fi
-  failed="$failed $page"
+  rm -f "$png"
+  failed="$failed $shot"
 done
 
 if [[ -n "$failed" ]]; then

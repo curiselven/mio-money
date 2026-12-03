@@ -111,7 +111,7 @@ func realEntry(root *os.Root, name string) (fs.FileInfo, error) {
 			return nil, err
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return nil, errDocument
+			return nil, fmt.Errorf("%w（路径包含符号链接）", errDocument)
 		}
 	}
 	return info, nil
@@ -207,6 +207,9 @@ func describe(name, status string, source io.Reader) (Entry, error) {
 
 func openFile(root *os.Root, name string) (*os.File, error) {
 	info, err := realEntry(root, name)
+	if errors.Is(err, errDocument) {
+		return nil, err
+	}
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, errDocument
 	}
@@ -339,12 +342,15 @@ func (l Library) Image(ctx context.Context, articlePath, ref string) (string, er
 	if !article(articlePath) || statusFor(s.Mappings, articlePath) == "" {
 		return "", errDocument
 	}
-	info, err := realEntry(root, articlePath)
-	if err != nil || !info.Mode().IsRegular() {
-		return "", errDocument
-	}
 	if ref == "" || strings.HasPrefix(ref, "/") || strings.ContainsAny(ref, ":\\\x00") {
 		return "", errors.New("仅支持文库内的图片路径")
+	}
+	body, err := readFile(root, articlePath)
+	if err != nil {
+		return "", err
+	}
+	if !referencesImage(string(body), ref) {
+		return "", errors.New("当前文章没有引用这张图片")
 	}
 	name := path.Join(path.Dir(articlePath), ref)
 	// Obsidian embeds can also use a vault-relative path.
@@ -355,6 +361,9 @@ func (l Library) Image(ctx context.Context, articlePath, ref string) (string, er
 	}
 	if !validPath(name) || hidden(name) {
 		return "", errors.New("图片不在可预览范围内")
+	}
+	if statusFor(s.Mappings, path.Dir(name)) == "" {
+		return "", errors.New("图片不在配置的扫描目录内")
 	}
 	switch strings.ToLower(path.Ext(name)) {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp":

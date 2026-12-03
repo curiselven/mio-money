@@ -1,7 +1,8 @@
 (() => {
   "use strict";
 
-  const page = new URLSearchParams(window.location.search).get("page") || "home";
+  const params = new URLSearchParams(window.location.search);
+  const page = params.get("page") || "home";
   const w = (yuan) => Math.round(yuan * 100);
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -696,7 +697,7 @@
     { title: "折纸风车", path: "writing/drafts/windmill.md", status: "drafts", words: 17 },
     { title: "小船下水", path: "writing/published/boat.md", status: "published", words: 32 },
   ];
-  let modules = { assets: true, content: true, root: "~/Documents/vault",
+  let modules = { assets: true, content: params.get("content") !== "off", root: "~/Documents/vault",
     mappings: articles.map(({ path, status }) => ({ path: path.slice(0, path.lastIndexOf("/")), status })) };
   globalThis.wails = {
     Call: {
@@ -807,9 +808,8 @@
 
   async function openPage(target) {
     const nav = document.querySelector(`.nav-item[data-view="${target}"]`);
-    await waitFor(() => nav);
     nav.click();
-    await waitFor(() => !document.getElementById(target === "board" ? "content-view" : `${target}-view`).hidden);
+    await waitFor(() => nav.getAttribute("aria-current") === "page");
   }
 
   async function loadImport() {
@@ -836,6 +836,7 @@
 
   async function boot() {
     try {
+      await waitFor(() => document.querySelector("#overview-view:not([hidden]) #accounts tr"));
       if (page === "account-edit") {
         await openPage("accounts");
         const group = '#accounts-tree [data-group="investment"]';
@@ -845,16 +846,23 @@
         const editor = '[data-edit-id="acc_broker"]';
         await waitFor(() => document.querySelector(editor));
         document.querySelector(editor).click();
-      } else if (page === "board" || page === "article") {
-        await openPage("board");
+        await waitFor(() => document.getElementById("account-edit-panel").open);
+      } else if (["inbox", "board", "article"].includes(page)) {
+        await openPage(page === "article" ? "board" : page);
         await waitFor(() => document.querySelector(".article-link"));
         if (page === "article") {
           document.querySelector(".article-link").click();
           await waitFor(() => document.querySelector("#article-body p"));
         }
-      } else if (["accounts", "pending", "settings", "purposes"].includes(page)) await openPage(page);
-      else if (page === "import" || page === "import-done") await loadImport();
-      document.documentElement.dataset.previewReady = page;
+      } else if (["accounts", "pending", "settings", "purposes"].includes(page)) {
+        await openPage(page);
+        const selector = { accounts: "#accounts-tree .manage-group", pending: "#list .account",
+          settings: "#module-content:enabled", purposes: "#purpose-rows tr" }[page];
+        await waitFor(() => document.querySelector(selector));
+      } else if (page === "import" || page === "import-done") await loadImport();
+      await document.fonts.ready;
+      const contentHidden = document.getElementById("content-nav").hidden;
+      document.documentElement.dataset.previewReady = contentHidden ? page + "-content-off" : page;
       window.__uiPreviewReady = true;
     } catch (error) {
       const status = document.getElementById("status");
