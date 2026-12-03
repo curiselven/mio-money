@@ -138,13 +138,78 @@ func plain(raw string) string {
 
 func formatLike(body, original string) (string, error) {
 	data := plain(body)
-	if strings.Contains(original, "\r\n") {
-		data = strings.ReplaceAll(data, "\n", "\r\n")
+	if crlf := strings.Count(original, "\r\n"); crlf > 0 {
+		lf := strings.Count(original, "\n") - crlf
+		if lf == 0 {
+			data = strings.ReplaceAll(data, "\n", "\r\n")
+		} else {
+			data = mixedEndings(data, strings.TrimPrefix(original, "\ufeff"), crlf > lf)
+		}
 	}
 	if strings.HasPrefix(original, "\ufeff") {
 		data = "\ufeff" + data
 	}
 	return data, checkBody(data)
+}
+
+func mixedEndings(body, original string, majorityCRLF bool) string {
+	originalLines := strings.Split(original, "\n")
+	lines := strings.Split(body, "\n")
+	// 最后一段没有换行符，不参与匹配。
+	before := originalLines[:len(originalLines)-1]
+	after := lines[:len(lines)-1]
+	positions := make(map[string][]int)
+	for j, raw := range before {
+		line := strings.TrimSuffix(raw, "\r")
+		positions[line] = append(positions[line], j)
+	}
+	count := make(map[string]int)
+	for _, line := range after {
+		count[line]++
+	}
+	used, matched := make([]bool, len(before)), make([]bool, len(after))
+	// 从首尾和两边都唯一的行向相邻行匹配，使重复的空行沿用所在段落的换行。
+	matchRun := func(i, j, step int) {
+		for i >= 0 && i < len(after) && j >= 0 && j < len(before) &&
+			!matched[i] && !used[j] && after[i] == strings.TrimSuffix(before[j], "\r") {
+			after[i] = before[j]
+			matched[i], used[j] = true, true
+			i += step
+			j += step
+		}
+	}
+	matchRun(0, 0, 1)
+	if lines[len(after)] == originalLines[len(before)] {
+		matchRun(len(after)-1, len(before)-1, -1)
+	}
+	for i, line := range after {
+		if matched[i] || count[line] != 1 || len(positions[line]) != 1 {
+			continue
+		}
+		j := positions[line][0]
+		matchRun(i, j, 1)
+		matchRun(i-1, j-1, -1)
+	}
+	// 剩下的同文行按原次序消耗，每个原换行只复用一次。
+	for i, line := range after {
+		if matched[i] {
+			continue
+		}
+		rows := positions[line]
+		for len(rows) > 0 && used[rows[0]] {
+			rows = rows[1:]
+		}
+		if len(rows) > 0 {
+			after[i] = before[rows[0]]
+			positions[line] = rows[1:]
+		} else {
+			delete(positions, line)
+			if majorityCRLF {
+				after[i] += "\r"
+			}
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s Settings) editSource(ctx context.Context, name string) (Edit, error) {

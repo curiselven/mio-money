@@ -4,15 +4,21 @@
   const params = new URLSearchParams(window.location.search);
   const page = params.get("page") || "home";
   const w = (yuan) => Math.round(yuan * 100);
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
   async function waitFor(check, timeout = 8000) {
-    const started = Date.now();
-    while (Date.now() - started < timeout) {
-      if (check()) return;
-      await sleep(50);
-    }
-    throw new Error("预览等待超时");
+    if (check()) return;
+    await new Promise((resolve, reject) => {
+      const observer = new MutationObserver(() => {
+        if (!check()) return;
+        observer.disconnect();
+        clearTimeout(timer);
+        resolve();
+      });
+      const timer = setTimeout(() => {
+        observer.disconnect();
+        reject(new Error("预览等待超时"));
+      }, timeout);
+      observer.observe(document.body, { subtree: true, childList: true, attributes: true });
+    });
   }
 
   const prefs = { confirm_large_changes: false };
@@ -850,7 +856,6 @@
 
   async function loadImport() {
     await openPage("efund");
-    await waitFor(() => !document.getElementById("efund-parse").disabled || document.getElementById("efund-file"));
     const input = document.getElementById("efund-file");
     const file = new File(["mock"], "持有信息-2026-10-18.xlsx", {
       type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -908,9 +913,10 @@
           }
         }
       } else if (page === "content-pending") {
+        document.getElementById("asset-pending-panel").before(document.getElementById("content-pending-panel"));
         await openPage("pending");
-        await waitFor(() => document.querySelector("#content-changes .content-added"));
-        document.getElementById("content-pending-panel").scrollIntoView();
+        await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
+          document.querySelector("#content-changes .warn-tag"));
       } else if (["accounts", "pending", "settings", "purposes"].includes(page)) {
         await openPage(page);
         const selector = { accounts: "#accounts-tree .manage-group", pending: "#list .account",
@@ -931,8 +937,8 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => setTimeout(boot, 0));
+    document.addEventListener("DOMContentLoaded", boot, { once: true });
   } else {
-    setTimeout(boot, 0);
+    boot();
   }
 })();

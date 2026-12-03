@@ -39,7 +39,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
 - `?page=edit`、`?page=edit-conflict`（已编辑的 Markdown、保存时发现外部修改）
 - `?page=quick-note`、`?page=new-topic`（快速记一条和新建选题弹窗）
-- `?page=content-pending`（桌面待确认中的逐行对比与已过期提议）
+- `?page=content-pending`（此预览将「内容改动」放在资产待确认区之前，默认 1280×900 窗口可同时展示展开的逐行对比和已过期提议）
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

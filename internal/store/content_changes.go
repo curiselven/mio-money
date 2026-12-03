@@ -80,7 +80,7 @@ func (s *Store) propose(ctx context.Context, kind, reason string, prepare func(c
 	}
 	err := s.withContentWrite(ctx, func(tx *sql.Tx, settings content.Settings) error {
 		var count int
-		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM content_changes WHERE status IN ('pending','expired')").Scan(&count); err != nil {
+		if err := tx.QueryRowContext(ctx, "SELECT count(*) FROM content_changes WHERE status='pending'").Scan(&count); err != nil {
 			return err
 		}
 		if count >= 50 {

@@ -105,6 +105,43 @@ func TestAtomicMarkdown(t *testing.T) {
 	}
 }
 
+// 防止桌面保存或确认提议时改掉未编辑行的换行，并校验新增行在多数和平票时的换行。
+func TestSaveMixedLineEndings(t *testing.T) {
+	_, src := fixture(t)
+	const name = "x/inbox.md"
+	for _, tc := range []struct{ original, edit, want string }{
+		{"\ufeff纸\r\n叠\n舟\r\n帆\r\n岸", "纸\n桥\n叠\n船\n帆\n岸", "\ufeff纸\r\n桥\r\n叠\n船\r\n帆\r\n岸"},
+		{"纸\r\n叠\n舟\n帆\r\n岸", "纸\n桥\n叠\n船\n帆\n岸\n", "纸\r\n桥\n叠\n船\n帆\r\n岸\n"},
+		{"纸\n\r\n叠\n\n舟\r\n", "纸\n\n桥\n叠\n\n船", "纸\n\r\n桥\n叠\n\n船"},
+		{"纸\n折\r\n折\n岸", "桥\n折\n折\n折\n船", "桥\n折\r\n折\n折\n船"},
+	} {
+		for _, proposal := range []bool{false, true} {
+			put(t, src.Root, name, tc.original)
+			if proposal {
+				plan, err := src.PlanUpdate(t.Context(), name, tc.edit)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := src.Apply(t.Context(), plan, ""); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				edit, err := src.OpenEdit(t.Context(), name)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := src.Save(t.Context(), name, tc.edit, edit.Revision); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got, err := os.ReadFile(filepath.Join(src.Root, name))
+			if err != nil || string(got) != tc.want {
+				t.Fatalf("proposal=%t: got %q, want %q (%v)", proposal, got, tc.want, err)
+			}
+		}
+	}
+}
+
 // 防止写操作逃出文库或映射目录，包括父目录链接、隐藏路径和清单已去重的硬链接。
 func TestWriteScope(t *testing.T) {
 	_, src := fixture(t)

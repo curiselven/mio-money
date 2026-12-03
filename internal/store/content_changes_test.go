@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -77,6 +78,9 @@ func TestContentChangeLimitsExpiryAndRetention(t *testing.T) {
 	if err := st.ConfirmContent(ctx, ids[0]); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := st.ProposeContentUpdate(ctx, "paper.md", "补一折", ""); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(disk, []byte("外部修订"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -104,6 +108,16 @@ func TestContentChangeLimitsExpiryAndRetention(t *testing.T) {
 	}
 	check(ids[0], "confirmed")
 	check(ids[1], "expired")
+	// 防止满额时已过期的提议仍占名额，或从可拒绝的列表里消失。
+	if _, err := st.ProposeContentUpdate(ctx, "paper.md", "重新折纸", ""); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := st.ContentPending(ctx)
+	if err != nil || len(rows) != count+1 || !slices.ContainsFunc(rows, func(row ContentChange) bool {
+		return row.ID == ids[1] && row.Status == "expired"
+	}) {
+		t.Fatalf("pending list with expired proposal: %d rows, %v", len(rows), err)
+	}
 	if err := st.RejectContent(ctx, ids[1], "丢弃旧稿"); err != nil {
 		t.Fatal(err)
 	}
