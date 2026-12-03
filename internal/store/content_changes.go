@@ -60,6 +60,16 @@ func (s *Store) SaveContent(ctx context.Context, name, body string, rev content.
 	})
 }
 
+func (s *Store) MoveContent(ctx context.Context, name, status, expectedPath string, rev content.Revision) (string, error) {
+	var target string
+	err := s.withContentWrite(ctx, func(_ *sql.Tx, settings content.Settings) error {
+		var err error
+		target, err = settings.Move(ctx, name, status, expectedPath, rev)
+		return err
+	})
+	return target, err
+}
+
 func (s *Store) CreateContent(ctx context.Context, in content.CreateInput) (string, error) {
 	var name string
 	err := s.withContentWrite(ctx, func(_ *sql.Tx, settings content.Settings) error {

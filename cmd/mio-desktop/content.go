@@ -27,6 +27,14 @@ func (s *ContentService) CheckRoot(name string) error { return content.CheckRoot
 func (s *ContentService) List() ([]content.Entry, error) {
 	return (content.Library{Settings: s.store}).List(context.Background())
 }
+func (s *ContentService) Board() ([]content.BoardCard, error) {
+	return (content.Library{Settings: s.store}).Board(context.Background())
+}
+
+func (s *ContentService) Move(name, status, expectedPath string, revision content.Revision) (string, error) {
+	return s.store.MoveContent(context.Background(), name, status, expectedPath, revision)
+}
+
 func (s *ContentService) Read(path string) (content.Document, error) {
 	return (content.Library{Settings: s.store}).Read(context.Background(), path)
 }

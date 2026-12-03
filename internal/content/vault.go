@@ -121,14 +121,18 @@ func realEntry(root *os.Root, name string) (fs.FileInfo, error) {
 	return info, nil
 }
 
-func statusFor(mappings []Mapping, name string) string {
+func mappingFor(mappings []Mapping, name string) Mapping {
 	var match Mapping
 	for _, m := range mappings {
 		if (name == m.Path || strings.HasPrefix(name, m.Path+"/")) && len(m.Path) > len(match.Path) {
 			match = m
 		}
 	}
-	return match.Status
+	return match
+}
+
+func statusFor(mappings []Mapping, name string) string {
+	return mappingFor(mappings, name).Status
 }
 
 func wordCount(line string) int {

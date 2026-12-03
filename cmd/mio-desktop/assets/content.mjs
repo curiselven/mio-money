@@ -1,6 +1,13 @@
 export const statuses = { inbox: "收集箱", topics: "选题", drafts: "草稿", published: "已发" };
 export const contentViews = ["inbox", "topics", "drafts", "board"];
 
+export const boardColumns = ["topics", "drafts", "published"];
+
+export function boardDropPath(card, column) {
+  if (!boardColumns.includes(card?.status) || !boardColumns.includes(column) || card.status === column) return "";
+  return card.targets?.[column]?.path || "";
+}
+
 export function availableView(view, modules) {
   if (view === "content-pending") return modules.content ? view : modules.assets ? "pending" : "settings";
   if (view === "settings") return view;

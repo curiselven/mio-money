@@ -1,4 +1,4 @@
-import { statuses, formMappings, markdownBlocks, inlineParts } from "./content.mjs";
+import { statuses, boardColumns, boardDropPath, formMappings, markdownBlocks, inlineParts } from "./content.mjs";
 
 const byID = id => document.getElementById(id);
 
@@ -15,7 +15,8 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
   let previewRequest = 0;
   let validation = 0;
   let view = "";
-  let doc, edit, leave;
+  let doc, edit, leave, articlePath;
+  let dragged, moving = false;
   let editing = false, busy = false, conflict = false;
   const editor = byID("article-text");
   const create = byID("content-create");
@@ -176,6 +177,7 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
   async function openArticle(path) {
     const request = ++previewRequest;
     resetEditor();
+    articlePath = path;
     byID("article-title").textContent = "文章预览";
     byID("article-path").textContent = path;
     byID("article-body").textContent = "正在读取…";
@@ -263,6 +265,7 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
   };
   dialog.addEventListener("close", () => {
     previewRequest++;
+    articlePath = "";
     resetEditor();
     byID("article-body").replaceChildren();
   });
@@ -309,11 +312,103 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
     finally { byID("create-submit").disabled = byID("create-cancel").disabled = false; }
   };
 
+  function dragFeedback(card) {
+    dragged = card;
+    for (const panel of result.querySelectorAll("[data-column]")) {
+      const key = panel.dataset.column;
+      const hint = panel.querySelector(".drop-hint");
+      if (card) {
+        const allowed = Boolean(boardDropPath(card, key));
+        panel.dataset.drop = allowed ? "allowed" : "blocked";
+        hint.textContent = allowed ? "松开移到" + statuses[key]
+          : key === card.status ? "当前列" : card.targets[key]?.reason || "不能移到这里";
+      } else {
+        delete panel.dataset.drop;
+        hint.textContent = "";
+      }
+    }
+  }
+
+  async function move(card, key) {
+    const dest = boardDropPath(card, key);
+    if (!dest || moving || !settings.content) return;
+    moving = true;
+    try {
+      const path = await call("ContentService.Move", card.path, key, dest, card.revision);
+      if (dialog.open && articlePath === card.path) {
+        if (doc) {
+          articlePath = doc.path = path;
+          doc.status = key;
+          byID("article-path").textContent = path + " · " + doc.words + " 字";
+          if (!busy && !editing) renderBody({ ...doc, body: edit ? editor.value : doc.body }, ++previewRequest);
+          editorControls("文章已移到" + statuses[key]);
+        } else await openArticle(path);
+      }
+      if (settings.content && !byID("content-view").hidden) {
+        await list(view);
+        if (!dialog.open) result.querySelector(`[data-path="${CSS.escape(path)}"] .article-link`)?.focus();
+        showStatus("已移到" + statuses[key]);
+      }
+    } catch (error) {
+      showStatus(errorText(error), "error");
+    } finally {
+      moving = false;
+    }
+  }
+
+  function boardCard(entry, link) {
+    const card = node("div", "board-card");
+    card.dataset.path = entry.path;
+    card.draggable = true;
+    card.addEventListener("dragstart", event => {
+      if (moving) { event.preventDefault(); return; }
+      event.dataTransfer.effectAllowed = "move";
+      event.dataTransfer.setData("application/x-mio-article", "1");
+      card.classList.add("dragging");
+      dragFeedback(entry);
+    });
+    card.addEventListener("dragend", () => {
+      card.classList.remove("dragging");
+      dragFeedback(null);
+    });
+    const actions = node("div", "board-actions");
+    for (const key of boardColumns.filter(key => key !== entry.status)) {
+      const button = node("button", "btn small text", "移到" + statuses[key]);
+      button.type = "button";
+      const reason = entry.targets[key]?.reason;
+      button.setAttribute("aria-label", `将《${entry.title}》移到${statuses[key]}${reason ? "，" + reason : ""}`);
+      if (reason) {
+        button.title = reason;
+        button.setAttribute("aria-disabled", "true");
+      }
+      button.onclick = () => reason ? showStatus(reason, "error") : move(entry, key);
+      actions.append(button);
+    }
+    card.append(link, actions);
+    return card;
+  }
+
   function section(key, entries) {
     const panel = node("section", "panel");
     const head = node("div", "ph");
     head.append(node("h2", "", statuses[key]), node("span", "", entries.length + " 篇"));
     panel.append(head);
+    if (view === "board") {
+      panel.dataset.column = key;
+      panel.append(node("p", "drop-hint"));
+      panel.addEventListener("dragover", event => {
+        if (!boardDropPath(dragged, key)) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+      });
+      panel.addEventListener("drop", event => {
+        if (!boardDropPath(dragged, key)) return;
+        event.preventDefault();
+        const card = dragged;
+        dragFeedback(null);
+        move(card, key);
+      });
+    }
     if (!entries.length) { panel.append(node("p", "empty", "这个目录下还没有文章")); return panel; }
     const list = node("div", "article-list");
     for (const entry of entries) {
@@ -321,29 +416,30 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
       link.type = "button";
       link.append(node("strong", "", entry.title), node("small", "", entry.path + " · " + entry.words + " 字"));
       link.addEventListener("click", () => mayLeave(() => openArticle(entry.path)));
-      list.append(link);
+      list.append(view === "board" ? boardCard(entry, link) : link);
     }
     panel.append(list);
     return panel;
   }
 
   async function list(nextView) {
+    dragged = null;
     view = nextView;
     byID("content-new").hidden = !newLabels[view];
     byID("content-new").textContent = newLabels[view] || "";
     const request = ++listRequest;
     byID("content-title").textContent = statuses[view] || "写作看板";
     byID("content-sub").textContent = {
-      board: "按目录查看选题、草稿和已发文章。", inbox: "来自收集目录的想法、随手记和原文。",
+      board: "拖动卡片或使用「移到」按钮，文章会移到同一平台的对应目录。", inbox: "来自收集目录的想法、随手记和原文。",
       topics: "已收录、等待动笔的选题。", drafts: "正在写作的文章。"
     }[view];
     byID("content-rescan").disabled = true;
     result.className = "";
     result.replaceChildren(node("p", "muted", "正在扫描…"));
     try {
-      const entries = await call("ContentService.List");
+      const entries = await call(view === "board" ? "ContentService.Board" : "ContentService.List");
       if (request !== listRequest) return;
-      const columns = view === "board" ? ["topics", "drafts", "published"] : [view];
+      const columns = view === "board" ? boardColumns : [view];
       result.className = view === "board" ? "content-board" : "";
       result.replaceChildren(...columns.map(key => section(key, entries.filter(e => e.status === key))));
     } catch (error) {

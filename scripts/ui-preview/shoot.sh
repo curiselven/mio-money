@@ -120,11 +120,13 @@ run_with_timeout() {
 }
 
 failed=""
-for shot in home import import-done accounts account-edit pending purposes settings inbox board article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+for shot in home import import-done accounts account-edit pending purposes settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="${shot%-content-off}"
   url="http://127.0.0.1:$port/?page=$page"
   if [[ "$page" != "$shot" ]]; then url+="&content=off"; fi
   png="$out/$shot.png"
+  budget=15000
+  if [[ "$shot" == board-moved ]]; then budget=2500; fi # 在成功提示收起前截图。
   for attempt in 1 2 3; do
     rm -f "$png"
     page_rc=0
@@ -137,7 +139,7 @@ for shot in home import import-done accounts account-edit pending purposes setti
       --no-default-browser-check \
       --window-size=1280,900 \
       --force-device-scale-factor=1 \
-      --virtual-time-budget=15000 \
+      --virtual-time-budget="$budget" \
       --run-all-compositor-stages-before-draw \
       $extra_chrome_flags \
       --dump-dom --screenshot="$png" \

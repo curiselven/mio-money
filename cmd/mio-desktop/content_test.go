@@ -151,7 +151,8 @@ func TestDesktopContentApproval(t *testing.T) {
 	deny("content_propose_create", createArgs)
 	_, createErr := app.Create(content.CreateInput{Status: "drafts", Title: "折纸"})
 	_, listErr := app.Pending()
-	for _, err := range []error{app.Save(name, "覆盖", edit.Revision), createErr, app.Confirm(update.ID), app.Reject(update.ID, ""), listErr} {
+	_, moveErr := app.Move(name, "topics", "选题/boat.md", edit.Revision)
+	for _, err := range []error{moveErr, app.Save(name, "覆盖", edit.Revision), createErr, app.Confirm(update.ID), app.Reject(update.ID, ""), listErr} {
 		if err == nil || !strings.Contains(err.Error(), "内容模块已关闭") {
 			t.Fatal(err)
 		}

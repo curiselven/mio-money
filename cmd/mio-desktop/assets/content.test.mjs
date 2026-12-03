@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableView, formMappings, markdownBlocks, inlineParts, diffLines } from "./content.mjs";
+import { boardDropPath, availableView, formMappings, markdownBlocks, inlineParts, diffLines } from "./content.mjs";
 
 // 防止关闭资产后仍跳回资产页，或模块关闭后失去设置入口。
 test("隐藏模块的入口回到已开启的页面，设置始终可用", () => {
@@ -44,4 +44,15 @@ test("逐行对比保留共同段落及末尾换行", () => {
   assert.equal(rows.filter(r => r.type !== "removed").map(r => r.text).join(""), b + "\n");
   assert.deepEqual(rows.filter(r => r.type === "removed").map(r => r.text), ["纸舟\n"]);
   assert.deepEqual(diffLines("", "新建"), [{ type: "added", text: "新建\n" }]);
+});
+
+// 防止原列、收集箱、外部拖入和缺少同平台映射的列触发移动。
+test("看板只接受当前卡片有目标目录的其他列", () => {
+  const card = { status: "topics", targets: {
+    drafts: { path: "纸艺/初稿/折纸/风车.md" }, published: { reason: "还没配置已发目录" }
+  } };
+  assert.equal(boardDropPath(card, "drafts"), card.targets.drafts.path);
+  for (const key of ["topics", "inbox", "published", "board", undefined]) assert.equal(boardDropPath(card, key), "");
+  assert.equal(boardDropPath(null, "drafts"), "");
+  assert.equal(boardDropPath({ ...card, status: "inbox" }, "drafts"), "");
 });

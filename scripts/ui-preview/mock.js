@@ -713,6 +713,21 @@
   const exampleDiff = { before: "# 折纸风车\n先折纸翼。", after: "# 折纸风车\n沿中线对折纸翼，再展开。"};
   let modules = { assets: true, content: params.get("content") !== "off", root: "~/Documents/vault",
     mappings: articles.map(({ path, status }) => ({ path: path.slice(0, path.lastIndexOf("/")), status })) };
+  function boardCard(entry) {
+    const source = modules.mappings.filter(m => entry.path === m.path || entry.path.startsWith(m.path + "/"))
+      .sort((a, b) => b.path.length - a.path.length)[0];
+    const parent = path => path.slice(0, path.lastIndexOf("/") + 1);
+    const targets = {};
+    for (const [status, label] of [["topics", "选题"], ["drafts", "草稿"], ["published", "已发"]]) {
+      if (status === entry.status) continue;
+      const dirs = modules.mappings.filter(m => m.status === status && source && parent(m.path) === parent(source.path) && !m.path.endsWith(".md"));
+      targets[status] = dirs.length === 1 && parent(source.path) && entry.path !== source.path
+        ? { path: dirs[0].path + entry.path.slice(source.path.length) }
+        : { reason: "请为这个平台配置一个" + label + "目录" };
+    }
+    return { ...entry, targets, revision: { hash: articleBodies.get(entry.path), modified: "fixture", vault: modules.root } };
+  }
+
   globalThis.wails = {
     Call: {
       async ByName(rawName, ...args) {
@@ -723,6 +738,22 @@
           case "ContentService.ChooseRoot": return "~/Documents/vault";
           case "ContentService.CheckRoot": return;
           case "ContentService.List": return articles;
+          case "ContentService.Board": return articles.filter(entry => entry.status !== "inbox").map(boardCard);
+          case "ContentService.Move": {
+            const [name, status, dest, revision] = args;
+            if (!modules.content) throw new Error("内容模块已关闭");
+            const item = articles.find(entry => entry.path === name);
+            if (!item) throw new Error("文件已移动或删除，请刷新看板");
+            const card = boardCard(item);
+            if (dest !== card.targets[status]?.path || !dest) throw new Error("目录映射变了，请刷新看板");
+            if (revision.hash !== card.revision.hash || revision.vault !== modules.root) throw new Error("文件已在别处被修改，请刷新看板");
+            if (articleBodies.has(dest)) throw new Error("目标文件夹已有同名文件");
+            articleBodies.set(dest, articleBodies.get(name));
+            articleBodies.delete(name);
+            item.path = dest;
+            item.status = status;
+            return dest;
+          }
           case "ContentService.Read": {
             const item = articles.find(entry => entry.path === args[0]);
             return { ...item, body: articleBodies.get(item.path) };
@@ -888,11 +919,20 @@
         await waitFor(() => document.querySelector(editor));
         document.querySelector(editor).click();
         await waitFor(() => document.getElementById("account-edit-panel").open);
-      } else if (["inbox", "board", "article", "edit", "edit-conflict", "quick-note", "new-topic"].includes(page)) {
-        const target = { article: "board", edit: "drafts", "edit-conflict": "drafts", "quick-note": "inbox", "new-topic": "topics" };
+      } else if (["inbox", "board", "board-moved", "article", "edit", "edit-conflict", "quick-note", "new-topic"].includes(page)) {
+        const target = { "board-moved": "board", article: "board", edit: "drafts", "edit-conflict": "drafts", "quick-note": "inbox", "new-topic": "topics" };
         await openPage(target[page] || page);
         await waitFor(() => document.querySelector(".article-link"));
-        if (page === "quick-note" || page === "new-topic") {
+        if (page === "board-moved") {
+          const card = document.querySelector('[data-path="writing/topics/bridge.md"]');
+          const drafts = document.querySelector('[data-column="drafts"]');
+          const dataTransfer = new DataTransfer();
+          for (const [element, type] of [[card, "dragstart"], [drafts, "dragover"], [drafts, "drop"], [card, "dragend"]]) {
+            element.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+          }
+          await waitFor(() => drafts.isConnected === false && document.querySelector('[data-column="drafts"] [data-path="writing/drafts/bridge.md"]')
+            && document.getElementById("status").textContent === "已移到草稿");
+        } else if (page === "quick-note" || page === "new-topic") {
           document.getElementById("content-new").click();
           await waitFor(() => document.querySelector("#content-create[open] #create-submit:enabled"));
           document.getElementById(page === "quick-note" ? "create-body" : "create-title").value =

@@ -37,6 +37,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=pending`
 - `?page=purposes`
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
+- `?page=board-moved` 演示把「纸桥的跨度」从选题拖到草稿，截图为 `board.png` 和 `board-moved.png`。
 - `?page=edit`、`?page=edit-conflict`（已编辑的 Markdown、保存时发现外部修改）
 - `?page=quick-note`、`?page=new-topic`（快速记一条和新建选题弹窗）
 - `?page=content-pending`（此预览将「内容改动」放在资产待确认区之前，默认 1280×900 窗口可同时展示展开的逐行对比和已过期提议）
