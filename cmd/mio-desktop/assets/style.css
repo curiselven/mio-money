@@ -1947,3 +1947,14 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   body { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
   .sidebar { max-width: var(--sidebar-width); padding: var(--space-3) var(--space-1); }
 }
+
+#content-create { width: min(62ch, 90vw); padding: 0; color: var(--ink); }
+#content-create::backdrop { background: var(--ink); opacity: .35; }
+#article-text, .content-diff pre { font-family: var(--font-mono); }
+#article-note, #create-note { position: static; margin-block: var(--space-2); }
+#article-note:empty, #create-note:empty { display: none; }
+.content-diff { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
+.content-diff pre { overflow: auto; max-height: 45vh; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); }
+.content-added { color: var(--green); background: var(--surface-success); }
+.content-removed { color: var(--red); background: var(--surface-danger); }
+@media (max-width: 620px) { .content-diff { grid-template-columns: minmax(0, 1fr); } }

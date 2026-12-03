@@ -120,39 +120,42 @@ run_with_timeout() {
 }
 
 failed=""
-for shot in home import import-done accounts account-edit pending purposes settings inbox board article home-content-off settings-content-off; do
+for shot in home import import-done accounts account-edit pending purposes settings inbox board article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="${shot%-content-off}"
   url="http://127.0.0.1:$port/?page=$page"
   if [[ "$page" != "$shot" ]]; then url+="&content=off"; fi
   png="$out/$shot.png"
-  rm -f "$png"
-  page_rc=0
-  run_with_timeout "$chrome" \
-    --headless=new \
-    --disable-gpu \
-    --disable-extensions \
-    --hide-scrollbars \
-    --no-first-run \
-    --no-default-browser-check \
-    --window-size=1280,900 \
-    --force-device-scale-factor=1 \
-    --virtual-time-budget=15000 \
-    --run-all-compositor-stages-before-draw \
-    $extra_chrome_flags \
-    --dump-dom --screenshot="$png" \
-    "$url" >"$dom" || page_rc=$?
-  if [[ $RUN_TIMED_OUT -eq 1 ]]; then
-    echo "截图超时（${shot_timeout}s）：$shot" >&2
-  elif [[ $page_rc -ne 0 ]]; then
-    echo "截图失败（退出码 ${page_rc}）：$shot" >&2
-  elif ! grep -q "<html [^>]*data-preview-ready=\"$shot\"" "$dom"; then
-    echo "截图失败（页面未就绪）：$shot" >&2
-  elif [[ ! -s "$png" ]] || (( $(wc -c <"$png") < 16384 )); then
-    echo "截图失败（PNG 缺失或疑似空白）：$shot" >&2
-  else
-    continue
-  fi
-  rm -f "$png"
+  for attempt in 1 2 3; do
+    rm -f "$png"
+    page_rc=0
+    run_with_timeout "$chrome" \
+      --headless=new \
+      --disable-gpu \
+      --disable-extensions \
+      --hide-scrollbars \
+      --no-first-run \
+      --no-default-browser-check \
+      --window-size=1280,900 \
+      --force-device-scale-factor=1 \
+      --virtual-time-budget=15000 \
+      --run-all-compositor-stages-before-draw \
+      $extra_chrome_flags \
+      --dump-dom --screenshot="$png" \
+      "$url" >"$dom" || page_rc=$?
+    if [[ $RUN_TIMED_OUT -eq 1 ]]; then
+      echo "截图超时（${shot_timeout}s）：$shot" >&2
+    elif [[ $page_rc -ne 0 ]]; then
+      echo "截图失败（退出码 ${page_rc}）：$shot" >&2
+    elif ! grep -q "<html [^>]*data-preview-ready=\"$shot\"" "$dom"; then
+      echo "截图失败（页面未就绪）：$shot" >&2
+    elif [[ ! -s "$png" ]] || (( $(wc -c <"$png") < 16384 )); then
+      echo "截图失败（PNG 缺失或疑似空白）：$shot" >&2
+    else
+      continue 2
+    fi
+    rm -f "$png"
+    echo "第 ${attempt}/3 次截图未通过：$shot" >&2
+  done
   failed="$failed $shot"
 done
 

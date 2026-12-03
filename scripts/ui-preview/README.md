@@ -12,7 +12,7 @@ CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/
 
 默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、设置、收集箱、看板和文章预览。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
-模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符或 PNG 小于 16 KiB 时删除该图并报错。
+模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
 
 每次调用 Chrome 都由 `timeout`/`gtimeout` 限制在 30 秒内；没有这两个命令时脚本会自己计时并在超时后结束该次调用。超时或失败只记为当前页失败，其余页继续截，最后列出失败页并以非零退出。可用 `SHOT_TIMEOUT` 改超时秒数，用 `EXTRA_CHROME_FLAGS` 追加参数（以空格分隔，如 `--no-sandbox`）：
 
@@ -37,6 +37,9 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=pending`
 - `?page=purposes`
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
+- `?page=edit`、`?page=edit-conflict`（已编辑的 Markdown、保存时发现外部修改）
+- `?page=quick-note`、`?page=new-topic`（快速记一条和新建选题弹窗）
+- `?page=content-pending`（桌面待确认中的逐行对比与已过期提议）
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

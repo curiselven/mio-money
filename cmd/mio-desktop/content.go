@@ -33,3 +33,40 @@ func (s *ContentService) Read(path string) (content.Document, error) {
 func (s *ContentService) Image(path, ref string) (string, error) {
 	return (content.Library{Settings: s.store}).Image(context.Background(), path, ref)
 }
+
+func (s *ContentService) OpenEdit(path string) (content.Edit, error) {
+	settings, err := s.Settings()
+	if err != nil {
+		return content.Edit{}, err
+	}
+	return settings.OpenEdit(context.Background(), path)
+}
+
+func (s *ContentService) Save(path, body string, revision content.Revision) error {
+	return s.store.SaveContent(context.Background(), path, body, revision)
+}
+
+func (s *ContentService) Directories(status string) ([]string, error) {
+	settings, err := s.Settings()
+	if err != nil {
+		return nil, err
+	}
+	return settings.Directories(status)
+}
+
+func (s *ContentService) Create(in content.CreateInput) (string, error) {
+	return s.store.CreateContent(context.Background(), in)
+}
+
+func (s *ContentService) Pending() ([]store.ContentChange, error) {
+	return s.store.ContentPending(context.Background())
+}
+func (s *ContentService) Diff(id string) (store.ContentDiff, error) {
+	return s.store.ContentDiff(context.Background(), id)
+}
+func (s *ContentService) Confirm(id string) error {
+	return s.store.ConfirmContent(context.Background(), id)
+}
+func (s *ContentService) Reject(id, reason string) error {
+	return s.store.RejectContent(context.Background(), id, reason)
+}

@@ -69,8 +69,8 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Versions 12 and 13 add optional settings. Asset queries still support v11.
-	if current == 12 || current == 13 {
+	// Versions 12 through 14 add optional settings and content proposals. Asset queries still support v11.
+	if current >= 12 && current <= 14 {
 		current = 11
 	}
 	if version < current {

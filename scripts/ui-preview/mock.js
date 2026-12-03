@@ -460,6 +460,7 @@
       mode: "existing",
       account_id: "fund_legacy",
       account_name: "示例旧基金账户",
+      top_account_id: "fund_legacy",
       direct: true,
       ignored: false,
       fund_count: 1,
@@ -697,6 +698,13 @@
     { title: "折纸风车", path: "writing/drafts/windmill.md", status: "drafts", words: 17 },
     { title: "小船下水", path: "writing/published/boat.md", status: "published", words: 32 },
   ];
+  const articleBodies = new Map(articles.map(entry => [entry.path, "# " + entry.title + "\n\n这是一篇用于预览的虚构手记。"]));
+  const examplePath = articles[2].path;
+  const contentChanges = [
+    { id: "note-1", kind: "update", path: examplePath, status: "pending", reason: "补上纸翼的折法", created_at: "2026-12-03T01:00:00Z" },
+    { id: "note-2", kind: "update", path: articles[1].path, status: "expired", reason: "补充跨度测量", created_at: "2026-12-03T01:10:00Z" },
+  ];
+  const exampleDiff = { before: "# 折纸风车\n先折纸翼。", after: "# 折纸风车\n沿中线对折纸翼，再展开。"};
   let modules = { assets: true, content: params.get("content") !== "off", root: "~/Documents/vault",
     mappings: articles.map(({ path, status }) => ({ path: path.slice(0, path.lastIndexOf("/")), status })) };
   globalThis.wails = {
@@ -711,7 +719,35 @@
           case "ContentService.List": return articles;
           case "ContentService.Read": {
             const item = articles.find(entry => entry.path === args[0]);
-            return { ...item, body: "# " + item.title + "\n\n这是一篇用于预览的虚构手记。" };
+            return { ...item, body: articleBodies.get(item.path) };
+          }
+          case "ContentService.OpenEdit": return { body: articleBodies.get(args[0]), hash: "preview", modified: "fixture", vault: "fixture" };
+          case "ContentService.Save": {
+            if (page === "edit-conflict") throw new Error("文件已在别处被修改，未覆盖");
+            articleBodies.set(args[0], args[1]);
+            const item = articles.find(entry => entry.path === args[0]);
+            item.title = args[1].match(/^# (.+)/m)?.[1] || item.title;
+            item.words = args[1].trim().length;
+            return;
+          }
+          case "ContentService.Directories":
+            return modules.mappings.filter(m => m.status === args[0]).map(m => m.path);
+          case "ContentService.Create": {
+            const { dir, title, body, status } = args[0];
+            const path = dir + "/fixture-" + (articles.length + 1) + ".md";
+            articles.push({ title, path, status, words: body.length });
+            articleBodies.set(path, status === "inbox" ? body : "# " + title + "\n\n" + body);
+            return path;
+          }
+          case "ContentService.Pending": return contentChanges;
+          case "ContentService.Diff": return exampleDiff;
+          case "ContentService.Confirm":
+          case "ContentService.Reject": {
+            const index = contentChanges.findIndex(row => row.id === args[0]);
+            if (index < 0) throw new Error("提议已处理");
+            if (name.endsWith(".Confirm")) articleBodies.set(contentChanges[index].path, exampleDiff.after);
+            contentChanges.splice(index, 1);
+            return;
           }
           case "PreferencesService.Get": return prefs;
           case "PreferencesService.AccountLayout":
@@ -847,13 +883,34 @@
         await waitFor(() => document.querySelector(editor));
         document.querySelector(editor).click();
         await waitFor(() => document.getElementById("account-edit-panel").open);
-      } else if (["inbox", "board", "article"].includes(page)) {
-        await openPage(page === "article" ? "board" : page);
+      } else if (["inbox", "board", "article", "edit", "edit-conflict", "quick-note", "new-topic"].includes(page)) {
+        const target = { article: "board", edit: "drafts", "edit-conflict": "drafts", "quick-note": "inbox", "new-topic": "topics" };
+        await openPage(target[page] || page);
         await waitFor(() => document.querySelector(".article-link"));
-        if (page === "article") {
+        if (page === "quick-note" || page === "new-topic") {
+          document.getElementById("content-new").click();
+          await waitFor(() => document.querySelector("#content-create[open] #create-submit:enabled"));
+          document.getElementById(page === "quick-note" ? "create-body" : "create-title").value =
+            page === "quick-note" ? "下次用方格纸试一只纸舟。" : "纸桥的第二次试验";
+        } else if (["article", "edit", "edit-conflict"].includes(page)) {
           document.querySelector(".article-link").click();
           await waitFor(() => document.querySelector("#article-body p"));
+          if (page !== "article") {
+            document.getElementById("article-toggle").click();
+            await waitFor(() => !document.getElementById("article-editor").hidden);
+            const editor = document.getElementById("article-text");
+            editor.value += "\n\n沿中线对折纸翼，再展开。";
+            editor.dispatchEvent(new Event("input", { bubbles: true }));
+            if (page === "edit-conflict") {
+              document.getElementById("article-save").click();
+              await waitFor(() => !document.getElementById("article-reload").hidden);
+            }
+          }
         }
+      } else if (page === "content-pending") {
+        await openPage("pending");
+        await waitFor(() => document.querySelector("#content-changes .content-added"));
+        document.getElementById("content-pending-panel").scrollIntoView();
       } else if (["accounts", "pending", "settings", "purposes"].includes(page)) {
         await openPage(page);
         const selector = { accounts: "#accounts-tree .manage-group", pending: "#list .account",

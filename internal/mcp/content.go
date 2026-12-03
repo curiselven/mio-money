@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/curiselven/mio-money/internal/content"
+	"github.com/curiselven/mio-money/internal/store"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -14,22 +15,23 @@ type contentList struct {
 	Entries []content.Entry `json:"entries"`
 }
 
-func bindContentTools(server *sdk.Server, settings content.SettingsSource) {
+func bindContentTools(server *sdk.Server, st *store.Store, writable bool) {
 	// A separate CLI can own the listener. Reconcile discovery against its live read connection.
 	var mu sync.Mutex
 	registered := false
 	refresh := func(ctx context.Context) {
 		mu.Lock()
 		defer mu.Unlock()
-		s, err := settings.ModuleSettings(ctx)
+		s, err := st.ModuleSettings(ctx)
 		enabled := err == nil && s.Content
 		if registered == enabled {
 			return
 		}
 		if enabled {
-			addContentTools(server, content.Library{Settings: settings})
+			addContentTools(server, content.Library{Settings: st})
+			addProposalTools(server, st, writable)
 		} else {
-			server.RemoveTools("content_list", "content_search", "content_inbox", "content_read")
+			server.RemoveTools("content_list", "content_search", "content_inbox", "content_read", "content_pending", "content_propose_create", "content_propose_update")
 		}
 		registered = enabled
 	}
@@ -72,5 +74,35 @@ func addContentTools(server *sdk.Server, library content.Library) {
 	sdk.AddTool(server, tool("content_read", "通过清单中的相对路径读取 Markdown 正文。"), func(ctx context.Context, _ *sdk.CallToolRequest, in readInput) (*sdk.CallToolResult, content.Document, error) {
 		doc, err := library.Read(ctx, in.Path)
 		return nil, doc, err
+	})
+}
+
+func addProposalTools(server *sdk.Server, st *store.Store, writable bool) {
+	type pending struct {
+		Changes []store.ContentChange `json:"changes"`
+	}
+	sdk.AddTool(server, &sdk.Tool{Name: "content_pending", Description: "仅列出待处理的内容提议", Annotations: &sdk.ToolAnnotations{ReadOnlyHint: true}}, func(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyInput) (*sdk.CallToolResult, pending, error) {
+		rows, err := st.ContentPending(ctx)
+		return nil, pending{rows}, err
+	})
+	if !writable {
+		return
+	}
+	type create struct {
+		content.CreateInput
+		Reason string `json:"reason,omitempty"`
+	}
+	sdk.AddTool(server, &sdk.Tool{Name: "content_propose_create", Description: "提议在 inbox、topics 或 drafts 的映射目录新建 Markdown，用户在桌面确认后写入"}, func(ctx context.Context, _ *sdk.CallToolRequest, in create) (*sdk.CallToolResult, store.ContentPreview, error) {
+		change, err := st.ProposeContentCreate(ctx, in.CreateInput, in.Reason)
+		return nil, change, err
+	})
+	type update struct {
+		Path   string `json:"path"`
+		Body   string `json:"body"`
+		Reason string `json:"reason,omitempty"`
+	}
+	sdk.AddTool(server, &sdk.Tool{Name: "content_propose_update", Description: "提议用完整 Markdown 正文修改清单中的文章，请在桌面核对前后对比"}, func(ctx context.Context, _ *sdk.CallToolRequest, in update) (*sdk.CallToolResult, store.ContentPreview, error) {
+		change, err := st.ProposeContentUpdate(ctx, in.Path, in.Body, in.Reason)
+		return nil, change, err
 	})
 }

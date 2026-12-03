@@ -14,16 +14,25 @@ import (
 )
 
 func (s *Store) ModuleSettings(ctx context.Context) (content.Settings, error) {
-	var raw string
-	err := s.db.QueryRowContext(ctx, "SELECT settings FROM module_settings WHERE id=1").Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return content.Defaults(), nil
-	}
+	settings, err := readModuleSettings(s.db.QueryRowContext(ctx, moduleSettingsQuery))
 	if err != nil {
 		// A read-only CLI may be serving an older asset database.
 		if v, e := s.SchemaVersion(ctx); e == nil && v < 13 {
 			return content.Defaults(), nil
 		}
+	}
+	return settings, err
+}
+
+const moduleSettingsQuery = "SELECT settings FROM module_settings WHERE id=1"
+
+func readModuleSettings(row *sql.Row) (content.Settings, error) {
+	var raw string
+	err := row.Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return content.Defaults(), nil
+	}
+	if err != nil {
 		return content.Settings{}, err
 	}
 	var settings content.Settings

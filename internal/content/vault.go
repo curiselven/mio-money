@@ -89,14 +89,18 @@ func (l Library) open(ctx context.Context) (Settings, *os.Root, error) {
 	if err != nil {
 		return s, nil, err
 	}
+	root, err := s.openVault()
+	return s, root, err
+}
+
+func (s Settings) openVault() (*os.Root, error) {
 	if !s.Content {
-		return s, nil, errors.New("内容模块已关闭")
+		return nil, errors.New("内容模块已关闭")
 	}
 	if err := s.Validate(); err != nil {
-		return s, nil, err
+		return nil, err
 	}
-	root, err := openRoot(s.Root)
-	return s, root, err
+	return openRoot(s.Root)
 }
 
 // Inspect each component so a link inside a mapping cannot grant access to an unmapped folder.
@@ -242,6 +246,10 @@ func readFile(root *os.Root, name string) ([]byte, error) {
 	return data, nil
 }
 
+func excludedDirectory(name string) bool {
+	return excluded(name) || strings.HasPrefix(path.Base(name), "_")
+}
+
 func article(name string) bool {
 	return validPath(name) && !excluded(name) && strings.EqualFold(path.Ext(name), ".md")
 }
@@ -253,16 +261,37 @@ func (l Library) List(ctx context.Context) ([]Entry, error) {
 	}
 	defer root.Close()
 	entries := []Entry{}
+	err = walkArticles(ctx, root, s.Mappings, func(name string) error {
+		f, err := openFile(root, name)
+		if err != nil {
+			return err
+		}
+		entry, err := describe(name, statusFor(s.Mappings, name), f)
+		f.Close()
+		if err != nil {
+			return err
+		}
+		entries = append(entries, entry)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
+	return entries, nil
+}
+
+func walkArticles(ctx context.Context, root *os.Root, mappings []Mapping, visit func(string) error) error {
 	// Different spellings on a case-insensitive filesystem and hard links can name one file.
 	type stamp struct{ size, modified int64 }
 	seen := map[stamp][]fs.FileInfo{}
-	for _, m := range s.Mappings {
+	for _, m := range mappings {
 		if _, err := realEntry(root, m.Path); errors.Is(err, fs.ErrNotExist) || errors.Is(err, errDocument) {
 			continue
 		} else if err != nil {
-			return nil, fmt.Errorf("无法访问映射 %s，请检查路径和权限", m.Path)
+			return fmt.Errorf("无法访问映射 %s，请检查路径和权限", m.Path)
 		}
-		err = fs.WalkDir(root.FS(), m.Path, func(name string, d fs.DirEntry, err error) error {
+		err := fs.WalkDir(root.FS(), m.Path, func(name string, d fs.DirEntry, err error) error {
 			if err != nil {
 				return fmt.Errorf("无法扫描 %s，请刷新或检查目录权限", name)
 			}
@@ -270,7 +299,7 @@ func (l Library) List(ctx context.Context) ([]Entry, error) {
 				return err
 			}
 			if d.IsDir() {
-				if excluded(name) || strings.HasPrefix(d.Name(), "_") {
+				if excludedDirectory(name) {
 					return fs.SkipDir
 				}
 				return nil
@@ -289,28 +318,20 @@ func (l Library) List(ctx context.Context) ([]Entry, error) {
 			if slices.ContainsFunc(seen[key], func(old fs.FileInfo) bool { return os.SameFile(old, info) }) {
 				return nil
 			}
-			f, err := openFile(root, name)
-			if errors.Is(err, errDocument) {
-				return nil
-			}
-			if err != nil {
+			if err := visit(name); err != nil {
+				if errors.Is(err, errDocument) {
+					return nil
+				}
 				return err
 			}
-			entry, err := describe(name, statusFor(s.Mappings, name), f)
-			f.Close()
-			if err != nil {
-				return err
-			}
-			entries = append(entries, entry)
 			seen[key] = append(seen[key], info)
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
 	}
-	slices.SortFunc(entries, func(a, b Entry) int { return strings.Compare(a.Path, b.Path) })
-	return entries, nil
+	return nil
 }
 
 func (l Library) Read(ctx context.Context, name string) (Document, error) {

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { availableView, formMappings, markdownBlocks, inlineParts } from "./content.mjs";
+import { availableView, formMappings, markdownBlocks, inlineParts, diffLines } from "./content.mjs";
 
 // 防止关闭资产后仍跳回资产页，或模块关闭后失去设置入口。
 test("隐藏模块的入口回到已开启的页面，设置始终可用", () => {
@@ -33,4 +33,15 @@ test("标题、代码、正文和图片引用有独立的渲染路径", () => {
   assert.deepEqual(inlineParts("![色块](assets/a%20b.png) 和 ![[tile.png]]").filter(p => p.tag), [
     { tag: "img", ref: "assets/a b.png", text: "色块" }, { tag: "img", ref: "tile.png", text: "tile.png" }
   ]);
+});
+
+// 防止插入一行后误标其余正文或吞掉空行，文库 HTML 必须作为原文参与对比。
+test("逐行对比保留共同段落及末尾换行", () => {
+  const a = "开头\n纸舟\n\n保持\n末尾";
+  const b = "开头\n<纸桥>\n\n保持\n末尾\n";
+  const rows = diffLines(a, b);
+  assert.equal(rows.filter(r => r.type !== "added").map(r => r.text).join(""), a + "\n");
+  assert.equal(rows.filter(r => r.type !== "removed").map(r => r.text).join(""), b + "\n");
+  assert.deepEqual(rows.filter(r => r.type === "removed").map(r => r.text), ["纸舟\n"]);
+  assert.deepEqual(diffLines("", "新建"), [{ type: "added", text: "新建\n" }]);
 });

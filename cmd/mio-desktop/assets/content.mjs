@@ -2,6 +2,7 @@ export const statuses = { inbox: "收集箱", topics: "选题", drafts: "草稿"
 export const contentViews = ["inbox", "topics", "drafts", "board"];
 
 export function availableView(view, modules) {
+  if (view === "content-pending") return modules.content ? view : modules.assets ? "pending" : "settings";
   if (view === "settings") return view;
   if (contentViews.includes(view) ? modules.content : modules.assets) return view;
   return modules.assets ? "overview" : modules.content ? "board" : "settings";
@@ -63,4 +64,48 @@ export function inlineParts(text) {
   }
   parts.push(text.slice(offset));
   return parts;
+}
+
+// Preserve ordered common lines without a quadratic comparison table for large articles.
+export function diffLines(before, after) {
+  const lines = text => text ? text.replaceAll("\r\n", "\n").split("\n") : [];
+  const a = lines(before), b = lines(after);
+  let start = 0, endA = a.length, endB = b.length;
+  while (start < endA && start < endB && a[start] === b[start]) start++;
+  while (endA > start && endB > start && a[endA - 1] === b[endB - 1]) { endA--; endB--; }
+  const result = [];
+  function add(type, rows) {
+    if (!rows.length) return;
+    const text = rows.join("\n") + "\n";
+    if (result.at(-1)?.type === type) result.at(-1).text += text;
+    else result.push({ type, text });
+  }
+  add("same", a.slice(0, start));
+  if (start !== endA && start !== endB) {
+    const occurrences = new Map();
+    for (let j = start; j < endB; j++) {
+      if (!occurrences.has(b[j])) occurrences.set(b[j], { rows: [], cursor: 0 });
+      occurrences.get(b[j]).rows.push(j);
+    }
+    let pendingA = start, pendingB = start;
+    for (let i = start; i < endA; i++) {
+      const match = occurrences.get(a[i]);
+      if (!match) continue;
+      while (match.rows[match.cursor] < pendingB) match.cursor++;
+      const j = match.rows[match.cursor++];
+      if (j === undefined) continue;
+      add("removed", a.slice(pendingA, i));
+      add("added", b.slice(pendingB, j));
+      add("same", [a[i]]);
+      pendingA = i + 1;
+      pendingB = j + 1;
+    }
+    add("removed", a.slice(pendingA, endA));
+    add("added", b.slice(pendingB, endB));
+  } else {
+    add("removed", a.slice(start, endA));
+    add("added", b.slice(start, endB));
+  }
+  add("same", a.slice(endA));
+  return result;
 }

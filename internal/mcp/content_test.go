@@ -119,7 +119,13 @@ func TestContentModuleInLiveSession(t *testing.T) {
 			settings.Root = vault
 			save()
 			assets, on := toolNames()
-			if !slices.Equal(assets, assetTools) || !slices.Equal(on, []string{"content_inbox", "content_list", "content_read", "content_search"}) {
+			// 防止 AI 给自己的提议点确认，或通过只读服务提交提议。
+			want := []string{"content_inbox", "content_list", "content_pending", "content_read", "content_search"}
+			if mode == "writable" {
+				want = append(want, "content_propose_create", "content_propose_update")
+				slices.Sort(want)
+			}
+			if !slices.Equal(assets, assetTools) || !slices.Equal(on, want) {
 				t.Fatalf("enabled %v %v", assets, on)
 			}
 			var rows struct {

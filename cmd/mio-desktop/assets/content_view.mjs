@@ -14,6 +14,12 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
   let listRequest = 0;
   let previewRequest = 0;
   let validation = 0;
+  let view = "";
+  let doc, edit, leave;
+  let editing = false, busy = false, conflict = false;
+  const editor = byID("article-text");
+  const create = byID("content-create");
+  const newLabels = { inbox: "快速记一条", topics: "新建选题", drafts: "新建草稿" };
 
   for (const [key, label] of Object.entries(statuses)) {
     const field = node("label", "", label);
@@ -33,10 +39,15 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
     byID("asset-nav").hidden = !settings.assets;
     byID("content-nav").hidden = !settings.content;
     form.hidden = !settings.content;
+    byID("content-pending-nav").hidden = settings.assets || !settings.content;
+    byID("content-pending-panel").hidden = !settings.content;
+    byID("asset-pending-panel").hidden = !settings.assets;
     if (!settings.content) {
       listRequest++;
       result.replaceChildren();
       if (dialog.open) dialog.close();
+      if (create.open) create.close();
+      byID("content-changes").replaceChildren();
     }
     for (const input of form.elements) input.disabled = saving;
   }
@@ -129,23 +140,174 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
     }
   }
 
+  function dirty() { return edit && editor.value !== edit.body; }
+
+  function editorControls(message = "", error = false) {
+    byID("article-editor").hidden = !editing;
+    byID("article-body").hidden = editing;
+    editor.readOnly = busy;
+    byID("article-toggle").textContent = editing ? "预览" : "编辑";
+    byID("article-toggle").disabled = busy || !doc;
+    byID("article-close").disabled = busy;
+    byID("article-save").hidden = !edit;
+    byID("article-save").disabled = !dirty() || busy || conflict;
+    byID("article-copy").hidden = byID("article-reload").hidden = !conflict;
+    byID("article-reload").disabled = busy;
+    byID("article-note").textContent = message || (conflict ? "文件已在别处被修改，未覆盖" : dirty() ? "有未保存的修改" : "");
+    byID("article-note").classList.toggle("error", error || conflict);
+  }
+
+  function mayLeave(action) {
+    if (busy) return;
+    if (!dirty()) { action(); return; }
+    leave = action;
+    byID("article-discard").hidden = false;
+    byID("article-stay").focus();
+  }
+
+  function resetEditor() {
+    doc = edit = leave = null;
+    conflict = busy = editing = false;
+    editor.value = "";
+    byID("article-discard").hidden = true;
+    editorControls();
+  }
+
   async function openArticle(path) {
     const request = ++previewRequest;
+    resetEditor();
     byID("article-title").textContent = "文章预览";
     byID("article-path").textContent = path;
     byID("article-body").textContent = "正在读取…";
-    dialog.showModal();
+    if (!dialog.open) dialog.showModal();
     try {
-      const doc = await call("ContentService.Read", path);
+      const data = await call("ContentService.Read", path);
       if (request !== previewRequest) return;
+      doc = data;
       byID("article-title").textContent = doc.title;
       byID("article-path").textContent = doc.path + " · " + doc.words + " 字";
       renderBody(doc, request);
+      editorControls();
     } catch (error) {
       if (request === previewRequest) byID("article-body").textContent = errorText(error);
     }
   }
-  dialog.addEventListener("close", () => { previewRequest++; byID("article-body").replaceChildren(); });
+
+  async function loadEditor() {
+    const request = ++previewRequest;
+    busy = true;
+    editorControls("正在读取…");
+    try {
+      const data = await call("ContentService.OpenEdit", doc.path);
+      if (request !== previewRequest) return;
+      edit = data;
+      editor.value = edit.body;
+      conflict = false;
+      editing = true;
+      busy = false;
+      editorControls();
+      editor.focus();
+    } catch (error) {
+      if (request !== previewRequest) return;
+      busy = false;
+      editorControls(errorText(error), true);
+    }
+  }
+  byID("article-toggle").onclick = () => {
+    if (!edit) return loadEditor();
+    editing = !editing;
+    if (!editing) renderBody({ ...doc, body: editor.value }, ++previewRequest);
+    editorControls();
+    if (editing) editor.focus();
+  };
+  editor.oninput = () => editorControls();
+  byID("article-reload").onclick = loadEditor;
+  byID("article-copy").onclick = async () => {
+    editing = true;
+    editorControls();
+    editor.focus();
+    editor.select();
+    try {
+      await navigator.clipboard.writeText(editor.value);
+      editorControls("已复制我的文本");
+    } catch { editorControls("文本已选中，可按快捷键复制"); }
+  };
+  byID("article-save").onclick = async () => {
+    busy = true;
+    editorControls("正在保存…");
+    try {
+      const { hash, modified, vault } = edit;
+      await call("ContentService.Save", doc.path, editor.value, { hash, modified, vault });
+      dialog.close();
+      showStatus("文章已保存");
+      await list(view);
+    } catch (error) {
+      const message = errorText(error);
+      conflict = message.includes("文件已在别处被修改");
+      if (conflict) editing = true;
+      busy = false;
+      editorControls(message, true);
+    }
+  };
+  byID("article-close").onclick = () => mayLeave(() => dialog.close());
+  dialog.addEventListener("cancel", event => { event.preventDefault(); byID("article-close").click(); });
+  byID("article-stay").onclick = () => {
+    leave = null;
+    byID("article-discard").hidden = true;
+    (editing ? editor : byID("article-toggle")).focus();
+  };
+  byID("article-leave").onclick = () => {
+    byID("article-discard").hidden = true;
+    if (!busy) leave?.();
+    leave = null;
+  };
+  dialog.addEventListener("close", () => {
+    previewRequest++;
+    resetEditor();
+    byID("article-body").replaceChildren();
+  });
+  window.addEventListener("beforeunload", event => {
+    if (dialog.open && dirty()) { event.preventDefault(); event.returnValue = ""; }
+  });
+
+  const createForm = byID("create-form");
+  const dir = byID("create-dir");
+  byID("content-new").onclick = async () => {
+    const status = view;
+    const quick = status === "inbox";
+    createForm.reset();
+    dir.replaceChildren();
+    byID("create-heading").textContent = newLabels[status];
+    byID("create-title-field").hidden = quick;
+    byID("create-title").required = !quick;
+    byID("create-body-label").textContent = quick ? "随记" : "正文（可选）";
+    byID("create-body").required = quick;
+    byID("create-submit").disabled = true;
+    byID("create-note").textContent = "";
+    create.showModal();
+    try {
+      const dirs = await call("ContentService.Directories", status);
+      if (status !== view || !create.open) return;
+      for (const value of dirs) dir.add(new Option(value, value));
+      byID("create-submit").disabled = false;
+      byID(quick ? "create-body" : "create-title").focus();
+    } catch (error) { byID("create-note").textContent = errorText(error); }
+  };
+  byID("create-cancel").onclick = () => create.close();
+  create.addEventListener("cancel", event => { if (byID("create-cancel").disabled) event.preventDefault(); });
+  createForm.onsubmit = async event => {
+    event.preventDefault();
+    const body = byID("create-body").value;
+    const title = view === "inbox" ? body.trim().split("\n", 1)[0] : byID("create-title").value;
+    byID("create-submit").disabled = byID("create-cancel").disabled = true;
+    try {
+      await call("ContentService.Create", { status: view, dir: dir.value, title, body });
+      create.close();
+      showStatus("条目已保存");
+      await list(view);
+    } catch (error) { byID("create-note").textContent = errorText(error); }
+    finally { byID("create-submit").disabled = byID("create-cancel").disabled = false; }
+  };
 
   function section(key, entries) {
     const panel = node("section", "panel");
@@ -158,14 +320,17 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
       const link = node("button", "article-link");
       link.type = "button";
       link.append(node("strong", "", entry.title), node("small", "", entry.path + " · " + entry.words + " 字"));
-      link.addEventListener("click", () => openArticle(entry.path));
+      link.addEventListener("click", () => mayLeave(() => openArticle(entry.path)));
       list.append(link);
     }
     panel.append(list);
     return panel;
   }
 
-  async function list(view) {
+  async function list(nextView) {
+    view = nextView;
+    byID("content-new").hidden = !newLabels[view];
+    byID("content-new").textContent = newLabels[view] || "";
     const request = ++listRequest;
     byID("content-title").textContent = statuses[view] || "写作看板";
     byID("content-sub").textContent = {

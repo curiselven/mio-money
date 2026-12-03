@@ -7,6 +7,7 @@ import { groupState, importSummary, mergeResults, portfolioChoices, priorImportU
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
+import { renderContentPending } from "./content_pending.mjs";
 import { bindContent } from "./content_view.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
@@ -145,7 +146,14 @@ function hideStatus() {
   statusBox.hidden = true;
 }
 
-function setPendingCount(count) {
+let assetPending = 0, contentPending = 0;
+function setPendingCount(assetCount = assetPending) {
+  assetPending = assetCount;
+  const count = (content.settings.assets ? assetCount : 0) + (content.settings.content ? contentPending : 0);
+  const contentBadge = document.querySelector("#content-pending-nav .count");
+  contentBadge.textContent = String(count);
+  contentBadge.hidden = count === 0;
+  contentBadge.parentElement.setAttribute("aria-label", count ? `待确认，共 ${count} 项` : "待确认");
   pendingCount.textContent = String(count);
   pendingCount.hidden = count === 0;
   pendingCount.closest("button").setAttribute("aria-label", count ? `待确认，共 ${count} 项` : "待确认");
@@ -774,8 +782,26 @@ function renderPending(reviews) {
   }
 }
 
+let pendingRequest = 0;
+async function refreshContentPending(render = false) {
+  const request = ++pendingRequest;
+  const changes = content.settings.content ? await call("ContentService.Pending") : [];
+  if (request !== pendingRequest || !content.settings.content) {
+    if (!content.settings.content) { contentPending = 0; setPendingCount(); }
+    return;
+  }
+  contentPending = changes.length;
+  setPendingCount();
+  if (render) renderContentPending(changes, call, efundNode, errorText, reloadPending, showStatus);
+}
+
 async function reloadPending() {
-  const [snapshots, changes] = await Promise.all([call("PendingService.List"), call("PurposeService.Pending")]);
+  const assets = content.settings.assets;
+  const [snapshots, changes] = await Promise.all([
+    assets ? call("PendingService.List") : [],
+    assets ? call("PurposeService.Pending") : [],
+    refreshContentPending(true).catch(error => showStatus(errorText(error), "error")),
+  ]);
   renderPending([...changes, ...snapshots]);
 }
 
@@ -2096,7 +2122,6 @@ function renderEfundResults() {
     };
     const label = labels[result.status] || [result.status, "efund-tag muted-tag"];
     title.append(efundNode("span", label[1], label[0]));
-    title.append(purposeTag(top));
     left.append(title);
     if (result.message) left.append(efundNode("p", "efund-result-message", result.message));
     for (const anomaly of result.anomalies || []) {
@@ -2326,7 +2351,6 @@ function renderEfundComplete(preview, summary) {
     const left = efundNode("div");
     const title = efundNode("h3", "", entry.name);
     title.append(efundNode("span", "efund-tag warn-tag", "待确认"));
-    title.append(purposeTag(top));
     left.append(title);
     const message = entry.outcome?.status === "skipped"
       ? "这次导入还在待确认里"
@@ -2352,7 +2376,6 @@ function renderEfundComplete(preview, summary) {
     const left = efundNode("div");
     const title = efundNode("h3", "", entry.name);
     title.append(efundNode("span", "efund-tag muted-tag", "之前已导入"));
-    title.append(purposeTag(top));
     left.append(title);
     const message = entry.message || entry.target?.imported_status || "之前已导入：该账户已有同日期快照";
     left.append(efundNode("p", "efund-result-message", message));
@@ -2880,7 +2903,7 @@ accountEditForm.addEventListener("submit", event => {
     if (assignment) {
       try {
         const change = await call("PurposeService.Submit", assignment);
-        if (change.status === "pending") setPendingCount(Number(pendingCount.textContent) + 1);
+        if (change.status === "pending") setPendingCount(assetPending + 1);
         return change.message;
       } catch (error) {
         if (details) {
@@ -3031,8 +3054,12 @@ async function reloadOverview() {
 const content = bindContent(call, efundNode, errorText, showStatus, showView, modules => {
   const next = availableView(currentView, modules);
   if (next !== currentView) showView(next);
+  else refreshContentPending().catch(error => showStatus(errorText(error), "error"));
 });
-document.getElementById("content-rescan").addEventListener("click", () => content.list(currentView));
+document.getElementById("content-rescan").addEventListener("click", () => showView(currentView));
+window.addEventListener("focus", () => {
+  if (pendingView.hidden && content.settings.content) refreshContentPending().catch(error => showStatus(errorText(error), "error"));
+});
 
 async function showView(view, successMessage = "") {
   view = availableView(view, content.settings);
@@ -3051,16 +3078,19 @@ async function showView(view, successMessage = "") {
   document.getElementById("asset-note").hidden = view === "settings";
   settingsView.hidden = view !== "settings";
   overviewView.hidden = view !== "overview";
-  pendingView.hidden = view !== "pending";
+  const isPending = view === "pending" || view === "content-pending";
+  pendingView.hidden = !isPending;
+  if (isPending && !content.settings.assets) document.getElementById("asset-note").hidden = true;
   loanView.hidden = view !== "loan";
   efundView.hidden = view !== "efund";
   accountsView.hidden = view !== "accounts";
   purposesView.hidden = view !== "purposes";
   hideStatus();
   try {
+    if (!isPending) refreshContentPending().catch(error => showStatus(errorText(error), "error"));
     if (isContent) await content.list(view);
     else if (view === "overview") await reloadOverview();
-    else if (view === "pending") await reloadPending();
+    else if (isPending) await reloadPending();
     else if (view === "settings") {
       content.checkRoot();
       confirmLargeChanges.disabled = true;
@@ -3083,7 +3113,7 @@ for (const item of navItems) {
 
 refresh.addEventListener("click", () => {
   if (currentView === "overview") showView("overview");
-  else if (currentView === "pending") showView("pending");
+  else if (!pendingView.hidden) showView(currentView);
   else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
   else if (currentView === "accounts" || currentView === "purposes") showView(currentView);
   else if (currentView === "settings") showView("settings");

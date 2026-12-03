@@ -167,6 +167,8 @@
 - 焦点：`outline: 2px solid var(--clay-soft)` + `border-color: var(--clay)`。
 - 错误文案就近显示，颜色 `--red`，不要只靠边框颜色表达。
 
+内容编辑弹窗复用 `.panel` 和 `.reason`，Markdown 输入使用 `--font-mono`。未保存和冲突提示紧邻编辑框。待确认用原生 `details` 展开「改动前 / 改动后」，用文本节点与增删语义色，窄屏改为上下排列。
+
 ### 表格与金额
 
 - 表格：`.accounts-table`、`.holdings`、`.schedule-table`、`.reconcile-table`。

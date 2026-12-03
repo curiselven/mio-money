@@ -172,7 +172,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 13 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 14 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -263,7 +263,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 13 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 14 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -328,7 +328,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 13 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 14 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -394,7 +394,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 13 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 14 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -448,7 +448,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 13 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 14 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {

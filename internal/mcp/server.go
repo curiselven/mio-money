@@ -6,12 +6,13 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/curiselven/mio-money/internal/content"
 	"github.com/curiselven/mio-money/internal/domain"
+	"github.com/curiselven/mio-money/internal/store"
 )
 
-func NewServer(svc *domain.Service, settings content.SettingsSource) *sdk.Server {
-	server := NewReadOnlyServer(svc, settings)
+func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
+	server := queryServer(svc)
+	bindContentTools(server, st, true)
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_purpose_change",
@@ -161,12 +162,17 @@ func NewServer(svc *domain.Service, settings content.SettingsSource) *sdk.Server
 	return server
 }
 
-func NewReadOnlyServer(svc *domain.Service, settings content.SettingsSource) *sdk.Server {
+func NewReadOnlyServer(svc *domain.Service, st *store.Store) *sdk.Server {
+	server := queryServer(svc)
+	bindContentTools(server, st, false)
+	return server
+}
+
+func queryServer(svc *domain.Service) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{
 		Name:    "mio-money",
 		Version: "0.1.0",
 	}, nil)
-	bindContentTools(server, settings)
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_purpose_progress",

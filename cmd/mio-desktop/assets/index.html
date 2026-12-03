@@ -27,6 +27,7 @@
         <button class="nav-item" type="button" data-view="topics">选题</button>
         <button class="nav-item" type="button" data-view="drafts">草稿</button>
         <button class="nav-item" type="button" data-view="board">看板</button>
+        <button id="content-pending-nav" class="nav-item" type="button" data-view="content-pending" hidden>待确认<span class="count" hidden></span></button>
       </section>
       <footer class="sidebar-footer">
         <button class="nav-item" type="button" data-view="settings">设置</button>
@@ -145,12 +146,41 @@
     <section id="content-view" class="view" hidden>
       <header class="page-head">
         <div><p class="eyebrow">内容</p><h1 id="content-title"></h1><p id="content-sub" class="page-sub"></p></div>
-        <button id="content-rescan" class="btn" type="button">重新扫描</button>
+        <div class="confirm-actions">
+          <button id="content-new" class="btn pri" type="button" hidden></button>
+          <button id="content-rescan" class="btn" type="button">重新扫描</button>
+        </div>
       </header>
       <div id="content-results" aria-live="polite"></div>
       <dialog id="article-dialog" class="panel" aria-labelledby="article-title">
-        <header class="ph"><h2 id="article-title">文章预览</h2><form method="dialog"><button class="btn small">关闭</button></form></header>
-        <div class="article-paper"><p id="article-path" class="page-sub"></p><article id="article-body"></article></div>
+        <header class="ph"><h2 id="article-title">文章预览</h2><div class="confirm-actions">
+          <button id="article-toggle" class="btn small" type="button" disabled>编辑</button>
+          <button id="article-close" class="btn small" type="button">关闭</button>
+        </div></header>
+        <div class="article-paper"><p id="article-path" class="page-sub"></p><article id="article-body"></article>
+          <label id="article-editor" class="reason-field" hidden>Markdown 正文<textarea id="article-text" class="reason mono" rows="16"></textarea></label>
+          <p id="article-note" class="status" role="status"></p>
+          <div class="confirm-actions">
+            <button id="article-save" class="btn pri" type="button" hidden>保存</button>
+            <button id="article-reload" class="btn" type="button" hidden>放弃我的修改，重新载入</button>
+            <button id="article-copy" class="btn" type="button" hidden>复制我的文本</button>
+          </div>
+          <div id="article-discard" class="confirm-panel" hidden>
+            <p role="alert">有未保存的修改，要放弃吗？</p>
+            <button id="article-stay" class="btn" type="button">继续编辑</button>
+            <button id="article-leave" class="btn warn" type="button">放弃修改</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="content-create" class="panel" aria-labelledby="create-heading">
+        <header class="ph"><h2 id="create-heading"></h2><button id="create-cancel" class="btn small" type="button">关闭</button></header>
+        <form id="create-form" class="article-paper">
+          <label id="create-dir-field" class="reason-field">保存目录<select id="create-dir" class="in"></select></label>
+          <label id="create-title-field" class="reason-field">标题<input id="create-title" class="in"></label>
+          <label class="reason-field"><span id="create-body-label">正文（可选）</span><textarea id="create-body" class="reason" rows="6"></textarea></label>
+          <p id="create-note" class="status error" role="status"></p>
+          <button id="create-submit" class="btn pri" type="submit">保存</button>
+        </form>
       </dialog>
     </section>
 
@@ -190,17 +220,21 @@
         <div>
           <p class="eyebrow">核对</p>
           <h1>待确认</h1>
-          <p class="page-sub">核对异常快照和用途变更，确认后生效。</p>
+          <p class="page-sub">核对待处理的改动，确认后生效。</p>
         </div>
         <span class="page-note">同屏逐条处理</span>
       </header>
-      <section class="panel pending-panel">
+      <section id="asset-pending-panel" class="panel pending-panel">
         <div class="ph"><h2>需要你确认</h2><span>确认后生效</span></div>
         <div id="list" class="list"></div>
         <div id="empty" class="empty" hidden>
           <strong>没有待确认记录</strong>
           <span>需要核对的快照和用途变更会出现在这里。</span>
         </div>
+      </section>
+      <section id="content-pending-panel" class="panel pending-panel" hidden>
+        <div class="ph"><h2>内容改动</h2><span>确认后写入文库</span></div>
+        <div id="content-changes" class="list"></div>
       </section>
     </section>
 
