@@ -65,6 +65,7 @@
   --space-7: 36px;
   --sidebar-width: 152px;
   --account-snapshot-col: 156px;
+  --account-row-actions-col: 146px;
   --account-action-col: 120px;
   --radius-sm: 8px;
   --radius-md: 10px;
@@ -1556,6 +1557,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   width: 100%;
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3-5);
+  padding-right: calc(var(--space-3-5) + var(--space-2-5) + var(--account-row-actions-col));
   background: var(--surface-muted);
   font-size: var(--text-md);
 }
@@ -1576,7 +1578,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .group-sum { margin-left: auto; }
 .manage-row {
   display: grid;
-  grid-template-columns: var(--space-4) minmax(0, 1fr) minmax(0, .6fr) var(--account-snapshot-col) auto;
+  grid-template-columns: var(--space-4) minmax(0, 1fr) minmax(0, .6fr) var(--account-snapshot-col) var(--account-row-actions-col);
   grid-template-areas: "grip main tags amount edit";
   align-items: center;
   gap: var(--space-2-5);
@@ -1591,7 +1593,8 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .manage-main strong { font-size: var(--text-md); color: var(--ink-strong); overflow-wrap: anywhere; }
 .manage-sub { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
 .manage-shortcuts { display: inline-flex; gap: var(--space-2); }
-.manage-shortcuts .btn { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--clay-strong); font-size: var(--text-xs); box-shadow: none; }
+.manage-shortcuts .btn,
+.manage-sub .manage-loan-shortcut { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--clay-strong); font-size: var(--text-xs); box-shadow: none; }
 @media (hover: hover) {
   .manage-row:not(:hover):not(:focus-within) .manage-shortcuts { opacity: 0; }
 }
@@ -1614,7 +1617,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .purpose-pill[data-purpose="unclassified"] { border: 1px dashed var(--border-strong); background: transparent; color: var(--muted); }
 .classification-pill { background: var(--surface-warn-soft); color: var(--amber-deep); }
 .manage-amount { grid-area: amount; display: grid; justify-items: end; }
-.manage-actions { grid-area: edit; display: inline-flex; gap: var(--space-1); justify-self: end; }
+.manage-actions { grid-area: edit; display: flex; width: 100%; align-items: center; justify-content: flex-end; gap: var(--space-1); }
 .manage-edit { justify-self: end; }
 .manage-edit::before { content: "✎"; }
 .manage-row[data-drop-edge="before"] { box-shadow: inset 0 var(--space-0-5) var(--clay); }
@@ -1859,6 +1862,17 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   #efund-view .meta-item:nth-child(2n) { border-right: 0; }
 }
 
+@container (max-width: 720px) {
+  .manage-row {
+    grid-template-columns: var(--space-3) minmax(0, 1fr) auto;
+    grid-template-areas: "grip main amount" ". tags edit";
+    gap: var(--space-1-5);
+  }
+  .manage-tags { display: flex; flex-wrap: wrap; }
+  .manage-row.child .manage-main { padding-left: var(--space-3); }
+  .manage-group > .account-toggle { padding-right: var(--space-3-5); }
+}
+
 @container (max-width: 620px) {
   .page-head {
     flex-direction: column;
@@ -1888,14 +1902,6 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   .account-form .field-wide { grid-column: auto; }
   #efund-view .efund-map-row select,
   #efund-view .efund-map-row input { width: 100%; max-width: none; }
-  .manage-row {
-    grid-template-columns: var(--space-3) minmax(0, 1fr) auto;
-    grid-template-areas: "grip main amount" ". tags edit";
-    gap: var(--space-1-5);
-  }
-  .manage-tags { display: flex; flex-wrap: wrap; }
-  .manage-row.child .manage-main { padding-left: var(--space-3); }
-
 }
 
 #settings-view .guide {

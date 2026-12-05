@@ -1591,8 +1591,8 @@ async function saveLoan(form) {
   }
 }
 
-function loanActionButton(account) {
-  const button = efundNode("button", account.loan ? "btn small" : "btn small warn loan-setup",
+function loanActionButton(account, className) {
+  const button = efundNode("button", className || (account.loan ? "btn small" : "btn small warn loan-setup"),
     account.loan ? "修改还款计划" : "设为贷款…");
   button.type = "button";
   button.addEventListener("click", () => openLoanView(account));
@@ -2621,8 +2621,11 @@ function renderAccountTree(tree) {
       shortcuts.append(add);
     }
     const overviewAccount = group?.accounts[index];
-    if (overviewAccount && showLoanAction(overviewAccount)) sub.append(loanActionButton(overviewAccount));
+    const offerLoan = Boolean(overviewAccount && showLoanAction(overviewAccount));
     sub.append(shortcuts);
+    if (offerLoan && item.can_update_amount) {
+      sub.append(loanActionButton(overviewAccount, "btn text manage-loan-shortcut"));
+    }
     main.append(name, sub);
 
     const tags = efundNode("div", "manage-tags");
@@ -2641,7 +2644,9 @@ function renderAccountTree(tree) {
     amount.append(efundNode("strong", "", value == null ? "—" : money(value)),
       efundNode("small", "account-date", balance?.totalAsOf || item.latest_as_of || "—"));
     const actions = efundNode("div", "manage-actions");
-    if (item.can_update_amount) {
+    if (offerLoan && !item.can_update_amount) {
+      actions.append(loanActionButton(overviewAccount));
+    } else if (item.can_update_amount) {
       const term = item.type === "liability" ? "更新欠款" : "更新金额";
       const update = efundNode("button", "btn small manage-update-amount", term);
       update.type = "button";
