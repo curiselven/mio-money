@@ -31,7 +31,8 @@ type Repo interface {
 
 	InsertSnapshot(ctx context.Context, s *Snapshot) error
 	GetSnapshot(ctx context.Context, id string) (*Snapshot, error)
-	UpdateSnapshotStatus(ctx context.Context, id string, status SnapshotStatus, confirmedAt *time.Time) error
+	TransitionSnapshot(ctx context.Context, id string, from, to SnapshotStatus, confirmedAt *time.Time) (bool, error)
+	UndoSnapshotIfCurrent(ctx context.Context, accountID, snapshotID string) (bool, error)
 	LastConfirmedBefore(ctx context.Context, accountID, date string) (*Snapshot, error)
 	LastConfirmed(ctx context.Context, accountID string) (*Snapshot, error)
 	LatestConfirmedPerAccount(ctx context.Context, asOf string) ([]*Snapshot, error)
@@ -205,8 +206,12 @@ func (s *Service) confirm(ctx context.Context, snapshotID string, allowAnomalies
 		return nil, fmt.Errorf("%w: %s", ErrAnomaly, strings.Join(anomalyMessages(anomalies), "；"))
 	}
 	now := s.now().UTC()
-	if err := s.repo.UpdateSnapshotStatus(ctx, snapshot.ID, StatusConfirmed, &now); err != nil {
+	ok, err := s.repo.TransitionSnapshot(ctx, snapshot.ID, StatusPending, StatusConfirmed, &now)
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("snapshot %s is no longer pending", snapshotID)
 	}
 	snapshot.Status = StatusConfirmed
 	snapshot.ConfirmedAt = &now
@@ -230,8 +235,12 @@ func (s *Service) Reject(ctx context.Context, snapshotID, reason string) (*Snaps
 	if snapshot.Status != StatusPending {
 		return nil, fmt.Errorf("snapshot %s is %s, only pending snapshots can be rejected", snapshotID, snapshot.Status)
 	}
-	if err := s.repo.UpdateSnapshotStatus(ctx, snapshot.ID, StatusRejected, nil); err != nil {
+	ok, err := s.repo.TransitionSnapshot(ctx, snapshot.ID, StatusPending, StatusRejected, nil)
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, fmt.Errorf("snapshot %s is no longer pending", snapshotID)
 	}
 	snapshot.Status = StatusRejected
 	if err := s.audit(ctx, "reject", snapshot, reason); err != nil {
@@ -249,8 +258,12 @@ func (s *Service) Undo(ctx context.Context, accountID string) (*Snapshot, error)
 	if snapshot == nil {
 		return nil, fmt.Errorf("account %s has no confirmed snapshot to undo", accountID)
 	}
-	if err := s.repo.UpdateSnapshotStatus(ctx, snapshot.ID, StatusUndone, snapshot.ConfirmedAt); err != nil {
+	ok, err := s.repo.UndoSnapshotIfCurrent(ctx, accountID, snapshot.ID)
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("该快照不是账户当前最新的已确认快照，不能撤销")
 	}
 	snapshot.Status = StatusUndone
 	if err := s.audit(ctx, "undo", snapshot, ""); err != nil {
@@ -279,8 +292,12 @@ func (s *Service) UndoSnapshot(ctx context.Context, snapshotID string) (*Snapsho
 	if latest == nil || latest.ID != snapshotID {
 		return nil, errors.New("该快照不是账户当前最新的已确认快照，不能撤销")
 	}
-	if err := s.repo.UpdateSnapshotStatus(ctx, snapshot.ID, StatusUndone, snapshot.ConfirmedAt); err != nil {
+	ok, err := s.repo.UndoSnapshotIfCurrent(ctx, snapshot.AccountID, snapshot.ID)
+	if err != nil {
 		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("该快照不是账户当前最新的已确认快照，不能撤销")
 	}
 	snapshot.Status = StatusUndone
 	if err := s.audit(ctx, "undo", snapshot, "按快照撤销基金E账户导入"); err != nil {

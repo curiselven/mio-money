@@ -58,8 +58,8 @@ func TestRoundTrip(t *testing.T) {
 	}
 
 	confirmedAt := now.Add(time.Minute)
-	if err := st.UpdateSnapshotStatus(ctx, "snp_test", domain.StatusConfirmed, &confirmedAt); err != nil {
-		t.Fatalf("confirm: %v", err)
+	if ok, err := st.TransitionSnapshot(ctx, "snp_test", domain.StatusPending, domain.StatusConfirmed, &confirmedAt); err != nil || !ok {
+		t.Fatalf("confirm: ok=%v err=%v", ok, err)
 	}
 	latest, err := st.LastConfirmedBefore(ctx, "acc_test", "2026-11-01")
 	if err != nil || latest == nil || latest.ID != "snp_test" {

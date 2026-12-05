@@ -67,20 +67,31 @@ func (s *Store) GetSnapshot(ctx context.Context, id string) (*domain.Snapshot, e
 	return sn, nil
 }
 
-func (s *Store) UpdateSnapshotStatus(ctx context.Context, id string, status domain.SnapshotStatus, confirmedAt *time.Time) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE snapshots SET status = ?, confirmed_at = ? WHERE id = ?`,
-		status, nullableTime(confirmedAt), id)
+func (s *Store) TransitionSnapshot(ctx context.Context, id string, from, to domain.SnapshotStatus, confirmedAt *time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE snapshots SET status = ?, confirmed_at = ? WHERE id = ? AND status = ?`,
+		to, nullableTime(confirmedAt), id, from)
 	if err != nil {
-		return err
+		return false, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return err
+		return false, err
 	}
-	if n == 0 {
-		return fmt.Errorf("snapshot %s: %w", id, ErrNotFound)
+	return n > 0, nil
+}
+
+func (s *Store) UndoSnapshotIfCurrent(ctx context.Context, accountID, snapshotID string) (bool, error) {
+	res, err := s.db.ExecContext(ctx, `UPDATE snapshots SET status = 'undone' WHERE id = ? AND status = 'confirmed'
+		AND id = (SELECT id FROM snapshots WHERE account_id = ? AND status = 'confirmed'
+		ORDER BY confirmed_at DESC, rowid DESC LIMIT 1)`, snapshotID, accountID)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
 }
 
 const latestConfirmedOrder = ` ORDER BY as_of DESC, confirmed_at DESC, rowid DESC LIMIT 1`
