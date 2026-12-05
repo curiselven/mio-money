@@ -3,12 +3,13 @@
 \* internal/domain/service.go and internal/store/snapshots.go.
 \*
 \* Each service call is split at the statement boundary the code actually has:
-\* a read (GetSnapshot / LastConfirmed) and a later write (UpdateSnapshotStatus).
-\* snapshots.go:71 writes unconditionally, so a write applies even when the
-\* status changed after the read. AtomicCAS = TRUE models the fix: the guard and
-\* the write are one atomic step. For confirm/reject the guard is status =
+\* a read (GetSnapshot / LastConfirmed) and a later transition
+\* (TransitionSnapshot / UndoSnapshotIfCurrent in internal/store/snapshots.go).
+\* AtomicCAS = TRUE models the current guarded writes: the guard and the write
+\* are one atomic step. Set it to FALSE to recover the pre-fix unconditional
+\* UPDATE and see the model fail. For confirm/reject the guard is status =
 \* "pending"; for undo it is "the target is still the account's current
-\* confirmed snapshot", which a status-only guard does not express.
+\* confirmed snapshot".
 \*
 \* Not modeled: anomaly refusal, writableAccount/archival checks, Submit, purpose
 \* changes, loan schedules, SQLite locking, crash recovery, more than two
@@ -53,8 +54,8 @@ Init ==
     /\ undoWrites = 0
     /\ undoNonCurrent = 0
 
-\* service.go:188-194 (confirm) and :226-232 (reject): read the row, then test
-\* Status != pending. The test uses the value read here, not a fresh read.
+\* Service.confirm (service.go:188) and Reject (service.go:230) read the row,
+\* then test Status != pending. The test uses the value read here.
 ResolveRead(c, s, o) ==
     /\ local[c].pc = "idle"
     /\ o \in Outcomes
@@ -62,9 +63,8 @@ ResolveRead(c, s, o) ==
             [pc |-> "write", op |-> o, target |-> s, seen |-> status[s]]]
     /\ UNCHANGED <<status, confirmedSeq, pendingExits, undoWrites, undoNonCurrent>>
 
-\* service.go:208 (confirm) and :233 (reject) call UpdateSnapshotStatus, which at
-\* snapshots.go:71 is an unconditional UPDATE ... WHERE id = ?. With AtomicCAS it
-\* is modeled as UPDATE ... WHERE id = ? AND status = 'pending'.
+\* service.go:209 (confirm) and :238 (reject) call Store.TransitionSnapshot
+\* (snapshots.go:70). With AtomicCAS the UPDATE includes status = 'pending'.
 ResolveWrite(c) ==
     LET s == local[c].target
         applies == local[c].seen = "pending" /\ (~AtomicCAS \/ status[s] = "pending")
@@ -84,8 +84,8 @@ ResolveWrite(c) ==
           /\ local' = [local EXCEPT ![c].pc = "done"]
           /\ UNCHANGED <<status, confirmedSeq, pendingExits, undoWrites, undoNonCurrent>>
 
-\* service.go:245 (Undo) and :275-281 (UndoSnapshot): LastConfirmed reads the
-\* latest confirmed row; the snapshot id is chosen here.
+\* Undo (service.go:253) and UndoSnapshot (service.go:277) call LastConfirmed
+\* (snapshots.go:127); the snapshot id is chosen here.
 UndoRead(c) ==
     /\ local[c].pc = "idle"
     /\ currentConfirmed # "none"
@@ -94,9 +94,9 @@ UndoRead(c) ==
              seen |-> status[currentConfirmed]]]
     /\ UNCHANGED <<status, confirmedSeq, pendingExits, undoWrites, undoNonCurrent>>
 
-\* service.go:252 and :282 call UpdateSnapshotStatus with StatusUndone, again an
-\* unconditional UPDATE. With AtomicCAS the write applies only while the target
-\* is still the account's current confirmed snapshot.
+\* service.go:261 and :295 call Store.UndoSnapshotIfCurrent (snapshots.go:83).
+\* With AtomicCAS the write applies only while the target is still the account's
+\* current confirmed snapshot.
 UndoWrite(c) ==
     LET s == local[c].target
         applies == ~AtomicCAS \/ s = currentConfirmed

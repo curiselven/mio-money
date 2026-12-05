@@ -14,11 +14,10 @@ TEMURIN_SHA256=848feb1906c7de79de4f8391636042193fbd46eff86e26299506c4656f62c260
 TEMURIN_URL="https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/${TEMURIN_NAME}"
 
 config="$skill_dir/snapshot_lifecycle-current.cfg"
-case "${1:-}" in
-  "") ;;
-  --fixed) config="$skill_dir/snapshot_lifecycle-fixed.cfg" ;;
-  *) echo "用法：$0 [--fixed]" >&2; exit 2 ;;
-esac
+if [[ $# -gt 0 ]]; then
+  echo "用法：$0" >&2
+  exit 2
+fi
 
 mkdir -p "$cache"
 
