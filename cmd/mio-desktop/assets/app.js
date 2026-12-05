@@ -1,7 +1,7 @@
 if (window.location.protocol === "wails:" || window.location.hostname === "wails.localhost") {
   await import("/wails/runtime.js");
 }
-import { accountDetailChanges, accountEditValues, openingDebtCents, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
@@ -99,6 +99,8 @@ let accountTree = null;
 let archiveArmed = false;
 let editTriggerID = "";
 let createdAccountID = "";
+let openingAmountSubmitted = false;
+let purposeSubmitted = false;
 let savingEdit = false;
 let completedEdit = "";
 let statusTimer = 0;
@@ -2605,7 +2607,6 @@ function renderAccountTree(tree) {
     const meta = [typeLabels[item.type], item.owner || "未归属"];
     if (childCount) meta.push(`${childCount} 个组合`);
     name.title = meta.join(" · ");
-    sub.append(efundNode("span", "platform-name", item.platform || "—"));
     if (item.archived) name.append(efundNode("span", "tag", "已归档"));
     if (item.has_snapshots && item.latest_value_cents == null) name.append(efundNode("span", "tag", "有快照"));
     const shortcuts = efundNode("span", "manage-shortcuts");
@@ -2639,12 +2640,23 @@ function renderAccountTree(tree) {
     const amount = efundNode("div", `manage-amount num${item.type === "liability" ? " neg" : ""}`);
     amount.append(efundNode("strong", "", value == null ? "—" : money(value)),
       efundNode("small", "account-date", balance?.totalAsOf || item.latest_as_of || "—"));
+    const actions = efundNode("div", "manage-actions");
+    if (item.can_update_amount) {
+      const term = item.type === "liability" ? "更新欠款" : "更新金额";
+      const update = efundNode("button", "btn small manage-update-amount", term);
+      update.type = "button";
+      update.dataset.amountId = item.id;
+      update.setAttribute("aria-label", `${term}${item.name}`);
+      update.addEventListener("click", () => openAmountEditor(item, value));
+      actions.append(update);
+    }
     const edit = efundNode("button", "btn small manage-edit", "编辑");
     edit.type = "button";
     edit.dataset.editId = item.id;
     edit.setAttribute("aria-label", `编辑${item.name}`);
     edit.addEventListener("click", () => openAccountEditor(item.id));
-    row.append(slot, main, tags, amount, edit);
+    actions.append(edit);
+    row.append(slot, main, tags, amount, actions);
     return row;
   }
 
@@ -2696,7 +2708,7 @@ function fillAccountOptions(tree) {
   for (const item of [...tree.accounts, ...tree.portfolios]) {
     const option = document.createElement("option");
     option.value = item.id;
-    option.textContent = [accountLabel(item), item.platform].filter(Boolean).join(" · ");
+    option.textContent = accountLabel(item);
     accountEditSelect.append(option);
   }
   accountEditSelect.value = selected;
@@ -2710,7 +2722,8 @@ function syncAccountTypeFields() {
   card.disabled = !liability;
   card.hidden = !liability;
   if (!liability && classification.value === "credit_card") classification.value = "";
-  document.getElementById("opening-debt-field").hidden = !!editTriggerID || !liability;
+  document.getElementById("opening-amount-field").hidden = !!editTriggerID;
+  document.getElementById("opening-amount-label").textContent = liability ? "当前欠款（选填）" : "当前金额（选填）";
 }
 
 function syncAccountEdit() {
@@ -2732,7 +2745,6 @@ function syncAccountEdit() {
     ownerNote.hidden = !values.isPortfolio;
     ownerNote.textContent = accountOwnerNote(item, accountTree?.accounts || []);
     accountEditForm.elements.name.value = values.name;
-    accountEditForm.elements.platform.value = item.platform || "—";
     document.getElementById("edit-currency").hidden = values.isPortfolio;
     const typeSelect = accountEditForm.elements.type;
     if (![...typeSelect.options].some((option) => option.value === values.type)) {
@@ -2760,6 +2772,8 @@ function syncAccountEdit() {
 function openAccountEditor(id = "") {
   editTriggerID = id;
   createdAccountID = "";
+  openingAmountSubmitted = false;
+  purposeSubmitted = false;
   completedEdit = "";
   accountEditForm.reset();
   for (const control of accountEditForm.elements) control.disabled = false;
@@ -2778,6 +2792,12 @@ function openAccountEditor(id = "") {
   } else {
     text("#account-edit-title", "新建账户");
     document.getElementById("account-owner-note").hidden = true;
+    accountEditForm.elements.type.value = defaultAccountType;
+    accountEditForm.elements.owner.value = "我";
+    const purpose = accountEditForm.elements.purpose;
+    purpose.replaceChildren(...(accountTree?.purposes || []).map(p => new Option(p.name, p.id)));
+    purpose.value = "unclassified";
+    purpose.disabled = false;
     syncAccountTypeFields();
   }
   accountEditPanel.showModal();
@@ -2892,17 +2912,36 @@ accountEditForm.addEventListener("submit", event => {
     };
     if (!editTriggerID) {
       if (!values.name) throw new Error("名称不能为空");
-      const debt = openingDebtCents(values.type, elements.opening_debt.value);
+      const amount = amountCents(elements.opening_amount.value);
+      const amountTerm = values.type === "liability" ? "当前欠款" : "当前金额";
       if (!createdAccountID) createdAccountID = (await call("AccountService.SaveAccount", values)).id;
-      if (debt == null) return "账户已创建";
-      try {
-        const snapshot = await call("AccountService.SubmitOpeningDebt", createdAccountID, debt);
-        return snapshot.status === "pending" ? "账户已创建，当前欠款待确认" : "账户已创建，当前欠款已生效";
-      } catch (error) {
-        for (const control of accountEditForm.querySelectorAll("input, select")) control.disabled = true;
-        accountEditForm.querySelector('[type="submit"]').textContent = "重试欠款";
-        throw new Error(`账户已创建，提交当前欠款失败：${errorText(error)}`);
+      const notes = ["账户已创建"];
+      if (!openingAmountSubmitted && amount != null) {
+        try {
+          const snapshot = await call("AccountService.SubmitOpeningBalance", createdAccountID, amount);
+          openingAmountSubmitted = true;
+          notes.push(snapshot.status === "pending" ? `${amountTerm}待确认` : `${amountTerm}已生效`);
+        } catch (error) {
+          for (const control of accountEditForm.querySelectorAll("input, select")) control.disabled = true;
+          accountEditForm.querySelector('[type="submit"]').textContent = `重试${amountTerm}`;
+          throw new Error(`账户已创建，提交${amountTerm}失败：${errorText(error)}`);
+        }
       }
+      const purposeValue = elements.purpose.value;
+      if (!purposeSubmitted && purposeValue && purposeValue !== "unclassified") {
+        try {
+          const change = await call("PurposeService.Submit", {
+            action: "assign", account_id: createdAccountID, purpose_id: purposeValue,
+          });
+          purposeSubmitted = true;
+          notes.push(change.status === "pending" ? "用途待确认" : "用途已生效");
+        } catch (error) {
+          for (const control of accountEditForm.querySelectorAll("input, select")) control.disabled = true;
+          accountEditForm.querySelector('[type="submit"]').textContent = "重试用途";
+          throw new Error(`账户已创建，提交用途失败：${errorText(error)}`);
+        }
+      }
+      return notes.join("，");
     }
     const item = accountItem(accountEditSelect.value);
     const details = accountDetailChanges(item, values);
@@ -2944,6 +2983,115 @@ accountEditForm.querySelector(".account-archive").addEventListener("click", () =
     await call(item.parent_id ? "AccountService.SavePortfolio" : "AccountService.SaveAccount", { id: item.id, archived: true });
     return "已归档";
   });
+});
+
+/* ---------- account amount update ---------- */
+
+const amountPanel = document.getElementById("amount-panel");
+const amountForm = document.getElementById("amount-form");
+const amountError = document.getElementById("amount-error");
+
+let amountItem = null;
+let amountTriggerID = "";
+let amountResult = null;
+let savingAmount = false;
+
+function showAmountError(message) {
+  amountError.textContent = message;
+  amountError.hidden = false;
+}
+
+function openAmountEditor(item, value) {
+  amountItem = item;
+  amountTriggerID = item.id;
+  amountResult = null;
+  const liability = item.type === "liability";
+  const term = liability ? "更新欠款" : "更新金额";
+  const today = localToday();
+  amountForm.reset();
+  amountForm.inert = false;
+  for (const control of amountForm.elements) control.disabled = false;
+  amountForm.querySelector('[type="submit"]').textContent = term;
+  text("#amount-title", term);
+  text("#amount-subtitle", accountLabel(item));
+  text("#amount-field-label", liability ? "当前欠款（元）" : "当前金额（元）");
+  amountForm.elements.amount.value = value == null ? "" : centsToYuan(Math.abs(value));
+  amountForm.elements.as_of.value = today;
+  amountForm.elements.as_of.max = today;
+  if (item.latest_as_of) {
+    amountForm.elements.as_of.min = item.latest_as_of;
+    text("#amount-help", `最早可选 ${item.latest_as_of}，最晚可选今天 ${today}。`);
+  } else {
+    amountForm.elements.as_of.removeAttribute("min");
+    text("#amount-help", `最晚可选今天 ${today}。`);
+  }
+  amountError.hidden = true;
+  amountPanel.showModal();
+  amountForm.elements.amount.focus();
+}
+
+amountForm.querySelector(".edit-close").addEventListener("click", () => amountPanel.close());
+amountForm.querySelector(".amount-form-cancel").addEventListener("click", () => amountPanel.close());
+amountPanel.addEventListener("cancel", event => {
+  if (savingAmount) event.preventDefault();
+});
+amountPanel.addEventListener("click", event => {
+  if (event.target === amountPanel && !savingAmount) amountPanel.close();
+});
+amountPanel.addEventListener("close", () => {
+  const trigger = amountTriggerID && accountsTree.querySelector(`[data-amount-id="${CSS.escape(amountTriggerID)}"]`);
+  (trigger || accountCreateOpen).focus();
+});
+
+amountForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  if (savingAmount || !amountItem) return;
+  amountError.hidden = true;
+  const submit = amountForm.querySelector('[type="submit"]');
+  const term = amountItem.type === "liability" ? "更新欠款" : "更新金额";
+  if (!amountResult) {
+    let cents, asOf;
+    try {
+      cents = amountCents(amountForm.elements.amount.value);
+      if (cents == null) throw new Error("请填写金额");
+      asOf = amountForm.elements.as_of.value;
+      if (!asOf) throw new Error("请选择日期");
+    } catch (error) {
+      showAmountError(errorText(error));
+      return;
+    }
+    savingAmount = true;
+    amountForm.inert = true;
+    submit.textContent = "正在更新…";
+    try {
+      amountResult = await call("AccountService.UpdateBalance", amountItem.id, cents, asOf);
+    } catch (error) {
+      savingAmount = false;
+      amountForm.inert = false;
+      submit.textContent = term;
+      showAmountError(errorText(error));
+      return;
+    }
+  } else {
+    savingAmount = true;
+    amountForm.inert = true;
+    submit.textContent = "正在更新…";
+  }
+  try {
+    await reloadAccounts();
+  } catch (error) {
+    savingAmount = false;
+    amountForm.inert = false;
+    for (const control of amountForm.querySelectorAll("input")) control.disabled = true;
+    submit.textContent = "重试刷新";
+    showAmountError(`金额已提交，但列表刷新失败：${errorText(error)}`);
+    return;
+  }
+  savingAmount = false;
+  amountForm.inert = false;
+  const message = amountResult.status === "pending" ? "金额变更待确认" : "金额已更新";
+  amountPanel.close();
+  showStatus(message);
 });
 
 /* ---------- purposes ---------- */

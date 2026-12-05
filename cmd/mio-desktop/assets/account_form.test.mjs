@@ -1,13 +1,20 @@
 import assert from "node:assert/strict";
-import { accountDetailChanges, accountEditValues, openingDebtCents, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { readFileSync } from "node:fs";
+import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 
-// 防止切回资产或留空时误记欠款，也防止金额舍入或正负号颠倒。
-assert.equal(openingDebtCents("cash", "12.34"), null);
-assert.equal(openingDebtCents("liability", " "), null);
-assert.equal(openingDebtCents("liability", "12.34"), 1234);
-assert.equal(openingDebtCents("liability", "0"), 0);
-assert.throws(() => openingDebtCents("liability", "-1"), /非负/);
-assert.throws(() => openingDebtCents("liability", "1.234"), /两位小数/);
+// 防止空输入生成零金额快照，也防止金额舍入或负数被放行；正负号由后端按账户类型决定。
+assert.equal(amountCents(" "), null);
+assert.equal(amountCents("12.34"), 1234);
+assert.equal(amountCents("0"), 0);
+assert.throws(() => amountCents("-1"), /非负/);
+assert.throws(() => amountCents("1.234"), /两位小数/);
+
+const indexHtml = readFileSync(new URL("./index.html", import.meta.url), "utf8");
+const typeSelect = /<select name="type">([\s\S]*?)<\/select>/.exec(indexHtml);
+assert.ok(typeSelect, "账户类型下拉框缺失");
+const typeOrder = [...typeSelect[1].matchAll(/<option value="([^"]+)"/g)].map((match) => match[1]);
+assert.deepEqual(typeOrder, ["cash", "fund", "stock", "mixed", "other", "liability"]);
+assert.equal(typeOrder[0], defaultAccountType);
 
 for (const type of ["fund", "mixed", "cash", "stock", "other"]) {
   const values = accountEditValues({

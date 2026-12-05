@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/store"
@@ -139,8 +141,8 @@ func TestAccountRejectsLiabilityTypeChange(t *testing.T) {
 	}
 }
 
-// 防止欠款记为资产、绕过确认开关，或在重试时重复记账。
-func TestOpeningDebtFollowsConfirmationPolicy(t *testing.T) {
+// 防止初始金额符号颠倒、负数被接受、绕过确认开关，或在重试时重复记账。
+func TestOpeningBalanceFollowsConfirmationPolicy(t *testing.T) {
 	for _, status := range []domain.SnapshotStatus{domain.StatusConfirmed, domain.StatusPending} {
 		t.Run(string(status), func(t *testing.T) {
 			accounts := newAccountTest(t)
@@ -149,26 +151,311 @@ func TestOpeningDebtFollowsConfirmationPolicy(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			account, err := accounts.SaveAccount(AccountFormInput{Name: "示例负债", Type: domain.AccountLiability})
+			liability, err := accounts.SaveAccount(AccountFormInput{Name: "示例负债", Type: domain.AccountLiability})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := accounts.SubmitOpeningDebt(account.ID, -1); err == nil {
-				t.Fatal("负数欠款被接受")
-			}
-			result, err := accounts.SubmitOpeningDebt(account.ID, 12345)
+			cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
 			if err != nil {
 				t.Fatal(err)
 			}
-			snapshot, err := accounts.st.GetSnapshot(t.Context(), result.SnapshotID)
-			if err != nil || snapshot.AccountID != account.ID || snapshot.Status != status ||
-				snapshot.TotalCents() != -12345 || snapshot.Source != domain.SourceManual {
-				t.Fatalf("欠款快照 %+v，错误 %v", snapshot, err)
+			if _, err := accounts.SubmitOpeningBalance(liability.ID, -1); err == nil || !strings.Contains(err.Error(), "请填写非负金额") {
+				t.Fatalf("负数金额错误 %v", err)
 			}
-			if _, err := accounts.SubmitOpeningDebt(account.ID, 12345); err == nil {
-				t.Fatal("重复提交了初始欠款")
+			liabilityResult, err := accounts.SubmitOpeningBalance(liability.ID, 12345)
+			if err != nil {
+				t.Fatal(err)
+			}
+			liabilitySnapshot, err := accounts.st.GetSnapshot(t.Context(), liabilityResult.SnapshotID)
+			if err != nil || liabilitySnapshot.AccountID != liability.ID || liabilitySnapshot.Status != status ||
+				liabilitySnapshot.TotalCents() != -12345 || liabilitySnapshot.Source != domain.SourceManual ||
+				liabilitySnapshot.SourceNote != "新建账户时填写的金额" {
+				t.Fatalf("负债初始金额 %+v，错误 %v", liabilitySnapshot, err)
+			}
+			cashResult, err := accounts.SubmitOpeningBalance(cash.ID, 12345)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cashSnapshot, err := accounts.st.GetSnapshot(t.Context(), cashResult.SnapshotID)
+			if err != nil || cashSnapshot.TotalCents() != 12345 {
+				t.Fatalf("现金初始金额 %+v，错误 %v", cashSnapshot, err)
+			}
+			if _, err := accounts.SubmitOpeningBalance(liability.ID, 12345); err == nil || !strings.Contains(err.Error(), "该账户已有快照") {
+				t.Fatalf("重复提交初始金额错误 %v", err)
 			}
 		})
+	}
+}
+
+func updateBalanceError(t *testing.T, accounts *AccountService, accountID string, cents int64, asOf, want string) {
+	t.Helper()
+	if _, err := accounts.UpdateBalance(accountID, cents, asOf); err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("UpdateBalance(%s, %d, %s) 错误 %v，期望包含 %q", accountID, cents, asOf, err, want)
+	}
+}
+
+// 防止负债符号颠倒、同日更新被拒，或更新绕过确认开关。
+func TestUpdateBalanceWritesSignedSnapshots(t *testing.T) {
+	accounts := newAccountTest(t)
+	today := time.Now().Format(time.DateOnly)
+	cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitCashConfirmed(t, accounts.svc, cash.ID, "2020-01-01", 5_000)
+	result, err := accounts.UpdateBalance(cash.ID, 12_345, today)
+	if err != nil || result.Status != domain.StatusConfirmed {
+		t.Fatalf("现金更新结果 %+v，错误 %v", result, err)
+	}
+	snapshot, err := accounts.st.GetSnapshot(t.Context(), result.SnapshotID)
+	if err != nil || snapshot.TotalCents() != 12_345 || snapshot.AsOf != today ||
+		snapshot.Source != domain.SourceManual || snapshot.SourceNote != "桌面端更新金额" {
+		t.Fatalf("现金金额快照 %+v，错误 %v", snapshot, err)
+	}
+	if _, err := accounts.UpdateBalance(cash.ID, 20_000, today); err != nil {
+		t.Fatalf("同日更新被拒：%v", err)
+	}
+
+	liability, err := accounts.SaveAccount(AccountFormInput{Name: "示例负债", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	liabilityResult, err := accounts.UpdateBalance(liability.ID, 700, today)
+	if err != nil {
+		t.Fatal(err)
+	}
+	liabilitySnapshot, err := accounts.st.GetSnapshot(t.Context(), liabilityResult.SnapshotID)
+	if err != nil || liabilitySnapshot.TotalCents() != -700 {
+		t.Fatalf("负债金额快照 %+v，错误 %v", liabilitySnapshot, err)
+	}
+}
+
+// 防止不合格账户从行内更新拿到快照，或错误信息与行内按钮的禁用理由不一致。
+func TestUpdateBalanceRejectsIneligibleUpdates(t *testing.T) {
+	today := time.Now().Format(time.DateOnly)
+	tomorrow := time.Now().AddDate(0, 0, 1).Format(time.DateOnly)
+
+	t.Run("负数金额", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, cash.ID, -1, today, "请填写非负金额")
+	})
+	t.Run("投资类账户", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		fund, err := accounts.SaveAccount(AccountFormInput{Name: "示例基金", Type: domain.AccountFund})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, fund.ID, 100, today, "投资类账户请用导入或持仓记录更新")
+	})
+	t.Run("有组合的账户", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		parent, err := accounts.SaveAccount(AccountFormInput{Name: "示例上级账户", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := accounts.SavePortfolio(PortfolioFormInput{ParentID: parent.ID, Name: "示例组合"}); err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, parent.ID, 100, today, "该账户下有组合，请更新具体组合")
+	})
+	t.Run("已归档账户", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		archived, err := accounts.SaveAccount(AccountFormInput{
+			Name: "示例归档账户", Type: domain.AccountOther, Archived: boolp(true),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, archived.ID, 100, today, "账户已归档，请先恢复后再更新金额")
+	})
+	t.Run("有持仓明细的账户", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		submitConfirmed(t, accounts.svc, cash.ID, "2020-01-01", 100)
+		updateBalanceError(t, accounts, cash.ID, 100, today, "该账户有持仓明细，请用完整快照更新")
+	})
+	t.Run("有贷款计划的负债", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		liability, err := accounts.SaveAccount(AccountFormInput{Name: "示例房贷", Type: domain.AccountLiability})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := accounts.st.UpsertLoan(t.Context(), &domain.LoanTerms{
+			AccountID: liability.ID, AnchorDate: "2020-01-01", AnchorPrincipalCents: 100_000,
+			AnnualRate: "3.10", Method: domain.LoanInterestOnly, PaymentDay: 8, RemainingPeriods: 12,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, liability.ID, 100, today, "该账户有贷款计划，请用贷款页更新")
+	})
+	t.Run("有贷款历史的负债", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		liability, err := accounts.SaveAccount(AccountFormInput{Name: "示例历史房贷", Type: domain.AccountLiability})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := accounts.st.UpsertLoanHistory(t.Context(), &domain.LoanHistory{
+			AccountID: liability.ID, OriginalPrincipalCents: 100_000,
+			FirstPaymentDate: "2020-01-31", TotalPeriods: 12,
+			Method: domain.LoanInterestOnly, DayCount: domain.Act365, InitialAnnualRate: "3.10",
+		}); err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, liability.ID, 100, today, "该账户有贷款计划，请用贷款页更新")
+	})
+	t.Run("未来日期", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, cash.ID, 100, tomorrow, "日期不能晚于今天")
+	})
+	t.Run("早于最近快照", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		submitCashConfirmed(t, accounts.svc, cash.ID, "2020-01-02", 5_000)
+		updateBalanceError(t, accounts, cash.ID, 100, "2020-01-01", "日期不能早于最近快照 2020-01-02")
+	})
+	t.Run("非法日期", func(t *testing.T) {
+		accounts := newAccountTest(t)
+		cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		updateBalanceError(t, accounts, cash.ID, 100, "2020-1-2", "请填写有效日期")
+	})
+}
+
+// 防止开启确认后桌面更新直接生效。
+func TestUpdateBalanceFollowsConfirmationPolicy(t *testing.T) {
+	accounts := newAccountTest(t)
+	if err := accounts.st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+		t.Fatal(err)
+	}
+	cash, err := accounts.SaveAccount(AccountFormInput{Name: "示例现金", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := accounts.UpdateBalance(cash.ID, 100, time.Now().Format(time.DateOnly))
+	if err != nil || result.Status != domain.StatusPending {
+		t.Fatalf("更新结果 %+v，错误 %v", result, err)
+	}
+	snapshot, err := accounts.st.GetSnapshot(t.Context(), result.SnapshotID)
+	if err != nil || snapshot.Status != domain.StatusPending {
+		t.Fatalf("更新快照 %+v，错误 %v", snapshot, err)
+	}
+}
+
+// 防止行内按钮出现在投资类、有组合、有持仓、有贷款计划或已归档的账户上。
+func TestAccountListMarksAmountUpdatable(t *testing.T) {
+	accounts := newAccountTest(t)
+	create := func(name string, accountType domain.AccountType, archived bool) *domain.Account {
+		t.Helper()
+		account, err := accounts.SaveAccount(AccountFormInput{
+			Name: name, Type: accountType, Archived: boolp(archived),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account
+	}
+	want := map[string]bool{}
+
+	for _, accountType := range []domain.AccountType{domain.AccountCash, domain.AccountOther, domain.AccountLiability} {
+		account := create("示例"+string(accountType), accountType, false)
+		want[account.ID] = true
+	}
+	for _, accountType := range []domain.AccountType{domain.AccountFund, domain.AccountStock, domain.AccountMixed} {
+		account := create("示例"+string(accountType), accountType, false)
+		want[account.ID] = false
+	}
+	archived := create("示例归档", domain.AccountOther, true)
+	want[archived.ID] = false
+
+	parent, err := accounts.SaveAccount(AccountFormInput{Name: "示例上级", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[parent.ID] = false
+	cashPortfolio, err := accounts.SavePortfolio(PortfolioFormInput{ParentID: parent.ID, Name: "示例现金组合"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[cashPortfolio.ID] = true
+
+	fundParent, err := accounts.SaveAccount(AccountFormInput{Name: "示例基金上级", Type: domain.AccountFund})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[fundParent.ID] = false
+	investmentPortfolio, err := accounts.SavePortfolio(PortfolioFormInput{ParentID: fundParent.ID, Name: "示例基金组合"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want[investmentPortfolio.ID] = false
+
+	itemAccount, err := accounts.SaveAccount(AccountFormInput{Name: "示例持仓现金", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitConfirmed(t, accounts.svc, itemAccount.ID, "2020-01-01", 100)
+	want[itemAccount.ID] = false
+
+	loanAccount, err := accounts.SaveAccount(AccountFormInput{Name: "示例贷款负债", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.st.UpsertLoan(t.Context(), &domain.LoanTerms{
+		AccountID: loanAccount.ID, AnchorDate: "2020-01-01", AnchorPrincipalCents: 100_000,
+		AnnualRate: "3.10", Method: domain.LoanInterestOnly, PaymentDay: 8, RemainingPeriods: 12,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want[loanAccount.ID] = false
+
+	historyAccount, err := accounts.SaveAccount(AccountFormInput{Name: "示例历史贷款负债", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.st.UpsertLoanHistory(t.Context(), &domain.LoanHistory{
+		AccountID: historyAccount.ID, OriginalPrincipalCents: 100_000,
+		FirstPaymentDate: "2020-01-31", TotalPeriods: 12,
+		Method: domain.LoanInterestOnly, DayCount: domain.Act365, InitialAnnualRate: "3.10",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	want[historyAccount.ID] = false
+
+	tree, err := accounts.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	items := map[string]AccountManageItem{}
+	for _, item := range tree.Accounts {
+		items[item.ID] = item
+	}
+	for _, item := range tree.Portfolios {
+		items[item.ID] = item
+	}
+	for id, expected := range want {
+		item, ok := items[id]
+		if !ok {
+			t.Fatalf("账户列表缺少 %s", id)
+		}
+		if item.CanUpdateAmount != expected {
+			t.Fatalf("账户 %s（%s）CanUpdateAmount = %v，期望 %v", item.Name, item.Type, item.CanUpdateAmount, expected)
+		}
 	}
 }
 

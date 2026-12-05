@@ -33,7 +33,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）
-- `?page=account-edit`（直接打开两列编辑弹窗，可查看平台、分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
+- `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=pending`
 - `?page=purposes`
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）

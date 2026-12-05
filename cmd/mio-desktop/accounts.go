@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"time"
 
@@ -32,6 +33,7 @@ type AccountManageItem struct {
 	ChildCount       int                `json:"child_count"`
 	LatestValueCents *int64             `json:"latest_value_cents,omitempty"`
 	LatestAsOf       string             `json:"latest_as_of,omitempty"`
+	CanUpdateAmount  bool               `json:"can_update_amount"`
 }
 
 type AccountTree struct {
@@ -63,6 +65,25 @@ func NewAccountService(svc *domain.Service, st *store.Store) *AccountService {
 	return &AccountService{svc: svc, st: st}
 }
 
+// updateAmountBlocked explains why an account cannot take a cash-only amount
+// update, or returns "" when it can. List and UpdateBalance share this rule so
+// the row action and the service guard never disagree.
+func updateAmountBlocked(account *domain.Account, hasChildren, hasLoanPlan, hasItems bool) string {
+	switch {
+	case account.Archived:
+		return "账户已归档，请先恢复后再更新金额"
+	case account.Type == domain.AccountFund || account.Type == domain.AccountStock || account.Type == domain.AccountMixed:
+		return "投资类账户请用导入或持仓记录更新"
+	case hasChildren:
+		return "该账户下有组合，请更新具体组合"
+	case hasLoanPlan:
+		return "该账户有贷款计划，请用贷款页更新"
+	case hasItems:
+		return "该账户有持仓明细，请用完整快照更新"
+	}
+	return ""
+}
+
 func (s *AccountService) List() (*AccountTree, error) {
 	ctx := context.Background()
 	accounts, err := s.svc.ListAccounts(ctx)
@@ -76,6 +97,21 @@ func (s *AccountService) List() (*AccountTree, error) {
 	latest := make(map[string]domain.Holdings, len(holdings))
 	for _, holding := range holdings {
 		latest[holding.AccountID] = holding
+	}
+	loans, err := s.st.ListLoans(ctx)
+	if err != nil {
+		return nil, err
+	}
+	loanAccounts := make(map[string]bool, len(loans))
+	for _, loan := range loans {
+		loanAccounts[loan.AccountID] = true
+	}
+	histories, err := s.st.ListLoanHistories(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, history := range histories {
+		loanAccounts[history.AccountID] = true
 	}
 	childCounts := map[string]int{}
 	for _, account := range accounts {
@@ -101,13 +137,18 @@ func (s *AccountService) List() (*AccountTree, error) {
 		if err != nil {
 			return nil, err
 		}
+		hasItems := false
+		if holding, ok := latest[account.ID]; ok {
+			hasItems = len(holding.Items) > 0
+		}
 		item := AccountManageItem{
 			PurposeID: account.PurposeID, InheritsPurpose: account.InheritsPurpose,
 			Classification: account.Classification, ID: account.ID, Name: account.Name, Platform: account.Platform,
 			Type: account.Type, Currency: account.Currency, Owner: account.Owner,
 			ParentID: account.ParentID, Archived: account.Archived,
 			HasSnapshots: hasSnapshots, HasChildren: hasChildren,
-			ChildCount: childCounts[account.ID],
+			ChildCount:      childCounts[account.ID],
+			CanUpdateAmount: updateAmountBlocked(&account.Account, hasChildren, loanAccounts[account.ID], hasItems) == "",
 		}
 		if holding, ok := latest[account.ID]; ok {
 			value := holding.TotalCents
@@ -173,25 +214,75 @@ func (s *AccountService) SaveAccount(in AccountFormInput) (*domain.Account, erro
 	})
 }
 
-func (s *AccountService) SubmitOpeningDebt(accountID string, debtCents int64) (*domain.SubmitResult, error) {
+func (s *AccountService) submitCashSnapshot(account *domain.Account, amountCents int64, asOf, note string) (*domain.SubmitResult, error) {
+	balance := amountCents
+	if account.Type == domain.AccountLiability {
+		balance = -amountCents
+	}
+	return s.svc.Submit(context.Background(), domain.SubmitInput{
+		AccountID: account.ID, AsOf: asOf,
+		Source: domain.SourceManual, SourceNote: note, CashCents: &balance,
+	})
+}
+
+func (s *AccountService) SubmitOpeningBalance(accountID string, amountCents int64) (*domain.SubmitResult, error) {
 	ctx := context.Background()
 	account, err := s.st.GetAccount(ctx, accountID)
 	if err != nil {
 		return nil, err
 	}
-	if account.Type != domain.AccountLiability || debtCents < 0 {
-		return nil, errors.New("请为负债账户填写非负的当前欠款")
+	if amountCents < 0 {
+		return nil, errors.New("请填写非负金额")
 	}
 	if has, err := s.st.HasAnySnapshot(ctx, accountID); err != nil {
 		return nil, err
 	} else if has {
-		return nil, errors.New("该账户已有快照，请核对当前欠款")
+		return nil, errors.New("该账户已有快照，请核对当前金额")
 	}
-	balance := -debtCents
-	return s.svc.Submit(ctx, domain.SubmitInput{
-		AccountID: accountID, AsOf: time.Now().Format(time.DateOnly),
-		Source: domain.SourceManual, SourceNote: "新建账户时填写的当前欠款", CashCents: &balance,
-	})
+	return s.submitCashSnapshot(account, amountCents, time.Now().Format(time.DateOnly), "新建账户时填写的金额")
+}
+
+func (s *AccountService) UpdateBalance(accountID string, amountCents int64, asOf string) (*domain.SubmitResult, error) {
+	ctx := context.Background()
+	account, err := s.st.GetAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	hasChildren, err := s.st.HasChildren(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	loan, err := s.st.GetLoan(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	history, err := s.st.GetLoanHistory(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	latest, err := s.st.LastConfirmedBefore(ctx, accountID, "")
+	if err != nil {
+		return nil, err
+	}
+	hasItems := latest != nil && len(latest.Items) > 0
+	if reason := updateAmountBlocked(account, hasChildren, loan != nil || history != nil, hasItems); reason != "" {
+		return nil, errors.New(reason)
+	}
+	if amountCents < 0 {
+		return nil, errors.New("请填写非负金额")
+	}
+	parsed, err := time.Parse(time.DateOnly, asOf)
+	if err != nil || parsed.Format(time.DateOnly) != asOf {
+		return nil, errors.New("请填写有效日期（YYYY-MM-DD）")
+	}
+	today := time.Now().Format(time.DateOnly)
+	if asOf > today {
+		return nil, errors.New("日期不能晚于今天")
+	}
+	if latest != nil && asOf < latest.AsOf {
+		return nil, fmt.Errorf("日期不能早于最近快照 %s", latest.AsOf)
+	}
+	return s.submitCashSnapshot(account, amountCents, asOf, "桌面端更新金额")
 }
 
 func (s *AccountService) SavePortfolio(in PortfolioFormInput) (*domain.Account, error) {

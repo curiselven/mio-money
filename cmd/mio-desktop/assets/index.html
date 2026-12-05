@@ -325,15 +325,14 @@
           <label class="field-wide">名称<input name="name" autofocus required></label>
           <label>类型
             <select name="type">
-              <option value="fund">基金</option>
-              <option value="mixed">混合</option>
               <option value="cash">现金</option>
+              <option value="fund">基金</option>
               <option value="stock">股票</option>
+              <option value="mixed">混合</option>
               <option value="other">其他</option>
               <option value="liability">负债</option>
             </select>
           </label>
-          <label class="edit-only">平台<input name="platform" readonly></label>
           <label>账户分类
             <select name="classification" aria-describedby="classification-help">
               <option value="">不分类</option>
@@ -342,11 +341,11 @@
             </select>
             <small id="classification-help">房产和房贷随首页勾选框计入净资产，信用卡始终计入。</small>
           </label>
-          <label id="opening-debt-field" hidden>当前欠款（选填）
-            <input name="opening_debt" inputmode="decimal" aria-describedby="opening-debt-help">
-            <small id="opening-debt-help">按账户币种填写，最多两位小数。</small>
+          <label id="opening-amount-field" hidden><span id="opening-amount-label">当前金额（选填）</span>
+            <input name="opening_amount" inputmode="decimal" aria-describedby="opening-amount-help">
+            <small id="opening-amount-help">按账户币种填写，最多两位小数。</small>
           </label>
-          <label class="edit-only">用途<select name="purpose" aria-describedby="purpose-help"></select>
+          <label>用途<select name="purpose" aria-describedby="purpose-help"></select>
             <small id="purpose-help"></small>
           </label>
           <label class="account-only field-wide">归属成员<input name="owner" list="owner-options"></label>
@@ -360,6 +359,27 @@
             <button class="btn account-archive edit-only" type="button">归档</button>
             <button class="btn account-form-cancel" type="button">取消</button>
             <button class="btn pri" type="submit">保存</button>
+          </footer>
+        </form>
+      </dialog>
+      <dialog id="amount-panel" class="panel" aria-labelledby="amount-title">
+        <form id="amount-form" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="amount-title">更新金额</h2>
+              <p id="amount-subtitle" class="account-date"></p>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label class="field-wide"><span id="amount-field-label">当前金额（元）</span>
+            <input name="amount" inputmode="decimal" aria-describedby="amount-help">
+            <small id="amount-help"></small>
+          </label>
+          <label>日期<input name="as_of" type="date" required></label>
+          <p id="amount-error" class="efund-issue" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn amount-form-cancel" type="button">取消</button>
+            <button class="btn pri" type="submit">更新金额</button>
           </footer>
         </form>
       </dialog>

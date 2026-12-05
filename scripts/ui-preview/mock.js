@@ -163,12 +163,12 @@
     accounts: [
       { id: "acc_broker", platform: "示例证券平台 A", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_fund", platform: "示例基金平台 B", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
-      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18" },
-      { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-10-18" },
+      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18", can_update_amount: true },
+      { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-10-18", can_update_amount: true },
       { id: "acc_loan", platform: "示例贷款平台 D", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
-      { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18" },
+      { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18", can_update_amount: true },
       { id: "acc_archive", name: "示例旧账户", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
-      { id: "acc_new", name: "示例备用账户", type: "other", currency: "CNY", owner: "", parent_id: "", archived: false, has_snapshots: false, has_children: false, child_count: 0 },
+      { id: "acc_new", name: "示例备用账户", type: "other", currency: "CNY", owner: "", parent_id: "", archived: false, has_snapshots: false, has_children: false, child_count: 0, can_update_amount: true },
     ],
     portfolios: [
       { id: "acc_growth", name: "示例组合A", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "acc_broker", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(386520.4), latest_as_of: "2026-10-18" },
@@ -824,19 +824,36 @@
             if (item) Object.assign(item, input);
             return item;
           }
-          case "AccountService.SubmitOpeningDebt": {
+          case "AccountService.SubmitOpeningBalance": {
             const [id, cents] = args;
             const item = accountTree.accounts.find(a => a.id === id);
+            const signed = item.type === "liability" ? -cents : cents;
             const asOf = overview.as_of;
             item.has_snapshots = true;
             if (prefs.confirm_large_changes) {
               pending.push({ snapshot_id: crypto.randomUUID(), account_id: id, account_name: item.name,
                 as_of: asOf, source: "manual", anomalies: [],
-                diff: { ...emptyDiff, cash_after_cents: -cents, total_after_cents: -cents, total_delta_cents: -cents } });
+                diff: { ...emptyDiff, cash_after_cents: signed, total_after_cents: signed, total_delta_cents: signed } });
               return { status: "pending" };
             }
-            Object.assign(item, { latest_value_cents: -cents, latest_as_of: asOf });
-            Object.assign(overview.accounts.find(a => a.account_id === id), { cash_cents: -cents, value_cents: -cents, as_of: asOf });
+            Object.assign(item, { latest_value_cents: signed, latest_as_of: asOf });
+            Object.assign(overview.accounts.find(a => a.account_id === id), { cash_cents: signed, value_cents: signed, as_of: asOf });
+            return { status: "confirmed" };
+          }
+          case "AccountService.UpdateBalance": {
+            const [id, cents, asOf] = args;
+            const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === id);
+            if (!item) throw new Error("账户不存在");
+            const signed = item.type === "liability" ? -cents : cents;
+            if (prefs.confirm_large_changes) {
+              pending.push({ snapshot_id: crypto.randomUUID(), account_id: id, account_name: item.name,
+                as_of: asOf, source: "manual", anomalies: [],
+                diff: { ...emptyDiff, cash_after_cents: signed, total_after_cents: signed, total_delta_cents: signed } });
+              return { status: "pending" };
+            }
+            Object.assign(item, { has_snapshots: true, latest_value_cents: signed, latest_as_of: asOf });
+            const overviewItem = overview.accounts.find(a => a.account_id === id);
+            if (overviewItem) Object.assign(overviewItem, { cash_cents: signed, value_cents: signed, as_of: asOf });
             return { status: "confirmed" };
           }
           case "PurposeService.Pending":
