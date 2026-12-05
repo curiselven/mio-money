@@ -10,7 +10,7 @@ description: 用 TLA+ 模型检查快照的确认/拒绝/撤销顺序：每个 p
 改动以下任一函数，或改动 MCP / 桌面端并发调用确认、拒绝、撤销的路径时：
 
 - `internal/domain/service.go`：`Confirm`、`ApproveAnomalous`、`confirm`、`Reject`、`Undo`、`UndoSnapshot`
-- `internal/store/snapshots.go`：`GetSnapshot`、`UpdateSnapshotStatus`、`LastConfirmed`、`LastConfirmedBefore`
+- `internal/store/snapshots.go`：`GetSnapshot`、`TransitionSnapshot`、`UndoSnapshotIfCurrent`、`LastConfirmed`、`LastConfirmedBefore`
 
 ## 验证的承诺
 

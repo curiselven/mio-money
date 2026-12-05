@@ -66,7 +66,6 @@ const ownerOptions = document.getElementById("owner-options");
 
 const sourceLabels = { mcp: "Agent 提交", screenshot: "截图", statement: "对账单", manual: "手动", efund_import: "基金E账户" };
 const typeLabels = { cash: "现金", fund: "基金", stock: "股票", mixed: "混合", liability: "负债", other: "其他" };
-const typeColors = { stock: "#E07A5F", fund: "#6E8B5B", cash: "#D4A64A", mixed: "#C98A2B", other: "#8D7B66" };
 const efundMaxFileBytes = 32 * 1024 * 1024; // Keep in sync with efund.MaxInputBytes.
 const principalRuleLabels = { new_schedule: "新月供本金", fixed_payment: "月供不变", old_schedule: "旧月供本金" };
 const warningSeverityLabels = { info: "提示", warning: "注意", blocks_write: "将阻止写入" };
@@ -556,7 +555,7 @@ function renderAllocation(overview) {
     bar.className = "bar";
     const fill = document.createElement("i");
     fill.style.width = `${percent}%`;
-    fill.style.background = typeColors[type] || "#8D7B66";
+    fill.className = `type-${type}`;
     bar.append(fill);
     const pct = document.createElement("span");
     pct.className = "pct num";
@@ -620,8 +619,8 @@ function renderChart(points) {
   const defs = svgEl("defs", {});
   const gradient = svgEl("linearGradient", { id: "chartFill", x1: 0, y1: 0, x2: 0, y2: 1 });
   gradient.append(
-    svgEl("stop", { offset: "0", "stop-color": "#C8754B", "stop-opacity": "0.25" }),
-    svgEl("stop", { offset: "1", "stop-color": "#C8754B", "stop-opacity": "0" }),
+    svgEl("stop", { offset: "0", class: "chart-fill-start" }),
+    svgEl("stop", { offset: "1", class: "chart-fill-end" }),
   );
   defs.append(gradient);
   svg.append(defs);

@@ -4,130 +4,105 @@
 
 ## 目录
 
-- [气质与原则](#气质与原则)
 - [Token](#token)
 - [组件](#组件)
 - [页面布局](#页面布局)
-- [文案语气](#文案语气)
-- [落地检查](#落地检查)
-
-## 气质与原则
-
-- 温暖、安静、可信：米白纸张底、陶土橙强调、墨色文字。不用纯白大面积铺底，不用高饱和渐变。
-- 信息密度优先：金额和表格是主角；装饰让位于可读性。
-- 层级靠字体粗细、留白和细边框区分，不靠大色块。
-- 危险、警告、成功只在语义明确时出现；同屏最多一个主按钮。
-- 动效只用于状态变化（展开、加载、提示），不做装饰性动画。
 
 ## Token
 
-所有 token 定义在 `cmd/mio-desktop/assets/style.css` 的 `:root`，本节与之逐项对应。新增 token 时同步更新这里。
+所有 token 定义在 `cmd/mio-desktop/assets/style.css` 的 `:root`，本文只写用途，值以该文件为准。`scripts/check.sh` 校验 `var(--x)` 均有定义、`:root` 没有未使用 token，并检查本文引用的 token 存在。
 
 ### 颜色
 
-| Token | 值 | 用途 |
-|---|---|---|
-| `--bg` | `#f5eee3` | 页面底色 |
-| `--paper` | `#fffbf5` | 面板、卡片底色 |
-| `--white` | `#fff` | 输入框、主按钮文字 |
-| `--ink` | `#3d3329` | 正文 |
-| `--ink-strong` | `#2e251c` | 标题、强调数字 |
-| `--ink-secondary` | `#5a4a3a` | 次按钮文字 |
-| `--ink-warm` | `#7a6a58` | 弱化说明、明细行文字 |
-| `--muted` | `#8d7b66` | 次要信息 |
-| `--faint` | `#a08f7c` | 最弱信息、占位 |
-| `--line` | `#efe3d3` | 常规分隔线 |
-| `--line-soft` | `#f3eadd` | 表格行、卡片内分隔线 |
-| `--border-strong` | `#e2d3bf` | 输入框、次按钮边框 |
-| `--border-warn` | `#e8c79a` | 警告提示、警告按钮边框 |
-| `--border-danger` | `#ebc6bc` | 错误提示、危险操作边框 |
-| `--border-topbar` | `#e8dccb` | 顶栏下边框 |
-| `--clay` | `#c8754b` | 品牌强调、主按钮、链接 |
-| `--clay-soft` | `#fce3d3` | 强调底色、焦点外圈 |
-| `--clay-hover` | `#b8663e` | 主按钮悬停 |
-| `--clay-strong` | `#a9552f` | 选中态文字 |
-| `--clay-focus` | `rgba(200, 117, 75, .22)` | 输入框焦点外圈 |
-| `--green` | `#5e8c55` | 正向金额、成功 |
-| `--red` | `#b4533f` | 负向金额、错误、危险 |
-| `--amber` | `#c98a2b` | 警告强调 |
-| `--amber-bg` | `#fff1c2` | 警告徽标、调整行底色 |
-| `--amber-ink` | `#8a5a20` | 警告文字 |
-| `--amber-deep` | `#7a5410` | 深警告文字 |
-| `--amber-dark` | `#6b4a0e` | 调整行文字 |
-| `--amber-bright` | `#9a6a12` | 调整备注 |
-| `--gold` | `#d4a64a` | 占比条、辅助图表 |
-| `--gold-line` | `#d9922e` | 调整行左侧标记 |
-| `--stock` | `#e07a5f` | 待办计数徽标 |
-| `--surface-muted` | `#f3eadd` | 次按钮、标签底色 |
-| `--surface-soft` | `#fffdf9` | 更亮的面板/分组底 |
-| `--surface-warn` | `#fff8e7` | 警告块底色 |
-| `--surface-warn-soft` | `#fff1dc` | 轻警告条底色 |
-| `--surface-danger` | `#fbede7` | 错误块底色 |
-| `--surface-success` | `#eef5e8` | 成功徽标底色 |
-| `--surface-note` | `#fcf3ea` | 添加行/注释底色 |
-| `--hover-row` | `#fbf3e8` | 表格行悬停 |
-| `--hover-sub` | `#faf3e8` | 明细行、统计块底色 |
-| `--hover-soft` | `#ede0d0` | 次按钮悬停 |
-| `--chart-grid` | `#f0e6d8` | 图表网格线 |
+| Token | 用途 |
+|---|---|
+| `--bg` | 页面底色 |
+| `--paper` | 面板、卡片底色 |
+| `--white` | 输入框、主按钮文字 |
+| `--ink` | 正文 |
+| `--ink-strong` | 标题、强调数字 |
+| `--ink-secondary` | 次按钮文字 |
+| `--ink-warm` | 弱化说明、明细行文字 |
+| `--muted` | 次要信息 |
+| `--faint` | 最弱信息、占位 |
+| `--line` | 常规分隔线 |
+| `--line-soft` | 表格行、卡片内分隔线 |
+| `--border-strong` | 输入框、次按钮边框 |
+| `--border-warn` | 警告提示、警告按钮边框 |
+| `--border-danger` | 错误提示、危险操作边框 |
+| `--clay` | 品牌强调、主按钮、链接 |
+| `--clay-soft` | 强调底色、焦点外圈 |
+| `--clay-hover` | 主按钮悬停 |
+| `--clay-strong` | 选中态文字 |
+| `--clay-focus` | 输入框焦点外圈 |
+| `--green` | 正向金额、成功 |
+| `--red` | 负向金额、错误、危险 |
+| `--amber` | 警告强调 |
+| `--amber-bg` | 警告徽标、调整行底色 |
+| `--amber-ink` | 警告文字 |
+| `--amber-deep` | 深警告文字 |
+| `--amber-dark` | 调整行文字 |
+| `--amber-bright` | 调整备注 |
+| `--gold` | 占比条、辅助图表 |
+| `--gold-line` | 调整行左侧标记 |
+| `--stock` | 待办计数徽标、股票占比条 |
+| `--chart-fund` | 基金占比条与图表填色 |
+| `--surface-muted` | 次按钮、标签底色 |
+| `--surface-soft` | 更亮的面板/分组底 |
+| `--surface-warn` | 警告块底色 |
+| `--surface-warn-soft` | 轻警告条底色 |
+| `--surface-danger` | 错误块底色 |
+| `--surface-success` | 成功徽标底色 |
+| `--surface-note` | 添加行/注释底色 |
+| `--hover-row` | 表格行悬停 |
+| `--hover-sub` | 明细行、统计块底色 |
+| `--hover-soft` | 次按钮悬停 |
+| `--chart-grid` | 图表网格线 |
 
 金额语义：正数用 `--green`，负数用 `--red`，借款/负债金额用 `--red`；中性金额用 `--ink`。
 
 ### 字体与字号
 
-| Token | 值 | 用途 |
-|---|---|---|
-| `--font-sans` | 系统无衬线（PingFang SC 等） | 全部正文 |
-| `--font-mono` | SF Mono / JetBrains Mono 等 | 金额、代码、日期、表格数字 |
-| `--text-xs` | `10.5px` | 徽标、表格表头 |
-| `--text-sm` | `12px` | 辅助文字、表单控件 |
-| `--text-md` | `13px` | 页面正文 |
-| `--text-lg` | `15px` | 卡片/分组标题 |
-| `--text-xl` | `20px` | 次级大数字 |
-| `--text-2xl` | `30px` | 首页核心数字 |
-
-历史样式里仍有 `11px`、`11.5px`、`12.5px` 等字号，改版时向上述 scale 收敛，不要新增历史值。
+| Token | 用途 |
+|---|---|
+| `--font-sans` | 全部正文 |
+| `--font-mono` | 金额、代码、日期、表格数字 |
+| `--text-xs` | 徽标、表格表头 |
+| `--text-sm` | 辅助文字、表单控件 |
+| `--text-md` | 页面正文 |
+| `--text-lg` | 卡片/分组标题 |
+| `--text-xl` | 次级大数字 |
+| `--text-2xl` | 首页核心数字 |
 
 ### 间距
 
-以 4px 为步进，半档用 `-5` 后缀（`--space-3` = 12px，`--space-2-5` = 10px）。
-
-| Token | 值 | Token | 值 |
-|---|---|---|---|
-| `--space-0-5` | `2px` | `--space-3-5` | `14px` |
-| `--space-1` | `4px` | `--space-4` | `16px` |
-| `--space-1-5` | `6px` | `--space-4-5` | `18px` |
-| `--space-2` | `8px` | `--space-5` | `20px` |
-| `--space-2-5` | `10px` | `--space-5-5` | `24px` |
-| `--space-3` | `12px` | `--space-6` | `28px` |
-|  |  | `--space-7` | `36px` |
-
-现有样式仍有少量 `1px/3px/5px/7px/9px` 的历史微调值；新代码不新增这类散值，改版时按相近 token 收敛。
+以 4px 为步进，半档用 `-5` 后缀。取值见 `:root`，新代码只用 `--space-*`，不写裸值。
 
 ### 布局列宽
 
-| Token | 值 | 用途 |
-|---|---|---|
-| `--sidebar-width` | `152px` | 桌面分组导航宽度 |
-| `--account-snapshot-col` | `156px` | 账户管理快照列的金额与日期 |
-| `--account-action-col` | `120px` | 用途页进度条宽度 |
+| Token | 用途 |
+|---|---|
+| `--sidebar-width` | 桌面分组导航宽度 |
+| `--account-snapshot-col` | 账户管理快照列的金额与日期 |
+| `--account-action-col` | 用途页进度条宽度 |
 
 ### 圆角
 
-| Token | 值 | 用途 |
-|---|---|---|
-| `--radius-sm` | `8px` | 小标记 |
-| `--radius-md` | `10px` | 按钮、输入框、提示块 |
-| `--radius-lg` | `12px` | 分组卡片 |
-| `--radius-xl` | `16px` | 页面面板 |
-| `--radius-pill` | `999px` | 徽标、计数 |
+| Token | 用途 |
+|---|---|
+| `--radius-sm` | 小标记 |
+| `--radius-md` | 按钮、输入框、提示块 |
+| `--radius-lg` | 分组卡片 |
+| `--radius-xl` | 页面面板 |
+| `--radius-pill` | 徽标、计数 |
 
 ### 阴影与焦点
 
-| Token | 值 | 用途 |
-|---|---|---|
-| `--shadow-1` | 柔和双层阴影 | 面板 |
-| `--shadow-2` | 陶土色投影 | 主按钮 |
-| `--focus-ring` | 陶土色 3px 外圈 | 键盘焦点补充 |
+| Token | 用途 |
+|---|---|
+| `--shadow-1` | 面板 |
+| `--shadow-2` | 主按钮 |
+| `--focus-ring` | 键盘焦点补充 |
 
 键盘焦点必须有可见样式：按钮/输入框用 `outline: 2px solid var(--clay-focus)` 配 `border-color: var(--clay)`；文字按钮用 `outline` + `outline-offset`。
 
@@ -274,20 +249,3 @@
 - 双栏 `.row2`：主栏 `minmax(0, 1fr)`，侧栏 330px；920px 以下变单列。
 - 桌面宽度优先；620px 以下表格允许横向滚动，按钮换行，表单单列。
 - 页面内区块按「概览 → 明细 → 操作」排列，主操作放区块末尾或右上。
-
-## 文案语气
-
-- 中文、短句、直接说结果：「已保存」「映射未保存：…」「该账户已有同日期快照，已跳过」。
-- 动词开头，不用「请点击下方按钮」这类废话。
-- 错误文案包含原因和下一步；不暴露堆栈、路径、密码、证件信息。
-- 金额、日期、数量用统一格式；未知值用「—」。
-- 不用感叹号，不用夸张词（「超级」「重磅」）；确定的事用确定语气。
-- 面向用户说「账户」「组合」「快照」「待确认」，不引入内部字段名。
-
-## 落地检查
-
-- 新代码不出现十六进制颜色、`rgb()/rgba()`、裸 `px` 间距和字号；先查本文件是否已有 token，没有再扩展 `:root` 并同步本文档。
-- 金额走 `money()`/`signedMoney()`，用 `.num` 等宽右对齐。
-- 可点击的非按钮元素必须有键盘等价物和可见焦点。
-- 新逻辑能抽成纯函数时，放到 `assets/*.mjs` 并用 `node assets/*.test.mjs` 覆盖。
-- 改版前后用 [`scripts/ui-preview`](../scripts/ui-preview/README.md) 的虚构数据预览对比截图；除明确要求外，视觉应保持稳定。
