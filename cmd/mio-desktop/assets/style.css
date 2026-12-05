@@ -1653,6 +1653,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .edit-head .edit-close { align-self: start; background: transparent; border-color: transparent; color: var(--muted); font-size: var(--text-lg); box-shadow: none; }
 #account-edit small, #edit-currency { font-size: var(--text-xs); font-weight: 400; color: var(--ink-warm); }
 #account-edit #purpose-help { color: var(--amber-deep); }
+#account-edit.create-mode .edit-only { display: none; }
 #account-edit .field-wide { grid-column: 1 / -1; }
 #account-edit input[readonly] { color: var(--ink-warm); background: var(--surface-soft); }
 #edit-currency summary { cursor: pointer; }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"time"
 
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/store"
@@ -153,16 +154,43 @@ func (s *AccountService) List() (*AccountTree, error) {
 }
 
 func (s *AccountService) SaveAccount(in AccountFormInput) (*domain.Account, error) {
-	if in.Type == domain.AccountLiability {
-		return nil, errors.New("负债账户请在贷款模块管理")
+	ctx := context.Background()
+	if (in.ID == "" || in.Type != "") && !in.Type.Valid() {
+		return nil, errors.New("请选择有效的账户类型")
 	}
-	if in.Type != "" && in.Type != domain.AccountFund && in.Type != domain.AccountMixed &&
-		in.Type != domain.AccountCash && in.Type != domain.AccountStock && in.Type != domain.AccountOther {
-		return nil, errors.New("账户类型必须是 fund、mixed、cash、stock 或 other")
+	if in.ID != "" && in.Type != "" {
+		account, err := s.st.GetAccount(ctx, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		if account.Type != in.Type && (account.Type == domain.AccountLiability || in.Type == domain.AccountLiability) {
+			return nil, errors.New("已有账户不能在资产与负债之间转换")
+		}
 	}
-	return s.svc.UpsertAccount(context.Background(), domain.UpsertAccountInput{
+	return s.svc.UpsertAccount(ctx, domain.UpsertAccountInput{
 		ID: in.ID, Name: in.Name, Platform: in.Platform, Type: in.Type,
 		Currency: in.Currency, Owner: in.Owner, Archived: in.Archived, Classification: in.Classification,
+	})
+}
+
+func (s *AccountService) SubmitOpeningDebt(accountID string, debtCents int64) (*domain.SubmitResult, error) {
+	ctx := context.Background()
+	account, err := s.st.GetAccount(ctx, accountID)
+	if err != nil {
+		return nil, err
+	}
+	if account.Type != domain.AccountLiability || debtCents < 0 {
+		return nil, errors.New("请为负债账户填写非负的当前欠款")
+	}
+	if has, err := s.st.HasAnySnapshot(ctx, accountID); err != nil {
+		return nil, err
+	} else if has {
+		return nil, errors.New("该账户已有快照，请核对当前欠款")
+	}
+	balance := -debtCents
+	return s.svc.Submit(ctx, domain.SubmitInput{
+		AccountID: accountID, AsOf: time.Now().Format(time.DateOnly),
+		Source: domain.SourceManual, SourceNote: "新建账户时填写的当前欠款", CashCents: &balance,
 	})
 }
 

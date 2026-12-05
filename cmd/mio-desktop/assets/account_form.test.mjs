@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
-import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, openingDebtCents, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 
-assert.deepEqual(accountFormVisibility(null), { create: false, portfolio: false, edit: false });
-for (const name of ["create", "portfolio", "edit"]) {
-  const visible = accountFormVisibility(name);
-  assert.deepEqual(Object.keys(visible).filter((key) => visible[key]), [name]);
-}
+// 防止切回资产或留空时误记欠款，也防止金额舍入或正负号颠倒。
+assert.equal(openingDebtCents("cash", "12.34"), null);
+assert.equal(openingDebtCents("liability", " "), null);
+assert.equal(openingDebtCents("liability", "12.34"), 1234);
+assert.equal(openingDebtCents("liability", "0"), 0);
+assert.throws(() => openingDebtCents("liability", "-1"), /非负/);
+assert.throws(() => openingDebtCents("liability", "1.234"), /两位小数/);
 
 for (const type of ["fund", "mixed", "cash", "stock", "other"]) {
   const values = accountEditValues({
@@ -68,3 +70,6 @@ assert.equal(accountDetailChanges(item, accountEditValues(item)), null);
 assert.deepEqual(accountDetailChanges(item, { ...accountEditValues(item), classification: "" }), { id: "loan", classification: "" });
 assert.deepEqual(accountDetailChanges({ ...item, parent_id: "p" }, { name: "新组合", owner: "其他" }), { id: "loan", name: "新组合" });
 assert.throws(() => accountDetailChanges(item, { name: " " }), /名称不能为空/);
+
+// 防止已有负债在编辑表单里被改成资产。
+assert.equal(accountDetailChanges(item, { ...accountEditValues(item), type: "cash" }), null);

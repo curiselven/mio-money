@@ -40,6 +40,7 @@ func TestAppJSUsesNoBlockingPrompts(t *testing.T) {
 	}
 }
 
+// 防止导入入口或账户弹窗支持的类型从桌面资源中漏掉。
 func TestEfundAssetsPresent(t *testing.T) {
 	index, err := assets.ReadFile("assets/index.html")
 	if err != nil {
@@ -61,8 +62,10 @@ func TestEfundAssetsPresent(t *testing.T) {
 	if !strings.Contains(string(app), "AccountService.List") {
 		t.Fatal("account service calls are missing")
 	}
-	if strings.Count(string(index), `<option value="stock">`) < 2 {
-		t.Fatal("stock option is missing from an account type select")
+	for _, option := range []string{`<option value="stock">`, `<option value="liability">`} {
+		if !strings.Contains(string(index), option) {
+			t.Fatalf("账户弹窗缺少可选类型 %s", option)
+		}
 	}
 	if !strings.Contains(string(app), "openAccountEditor") || !strings.Contains(string(app), "accountEditPanel.showModal()") {
 		t.Fatal("account editor does not reveal itself visibly")

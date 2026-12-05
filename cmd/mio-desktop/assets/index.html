@@ -286,7 +286,7 @@
         </div>
         <div class="ph-actions">
           <button id="portfolio-create-open" class="btn" type="button" aria-controls="portfolio-create-panel">新建组合</button>
-          <button id="account-create-open" class="btn pri" type="button" aria-controls="account-create-panel"><span aria-hidden="true">＋</span>新建账户</button>
+          <button id="account-create-open" class="btn pri" type="button" aria-controls="account-edit-panel" aria-haspopup="dialog"><span aria-hidden="true">＋</span>新建账户</button>
         </div>
       </header>
 
@@ -300,28 +300,6 @@
       <div id="accounts-tree" class="account-tree"></div>
 
       <div class="row2 account-forms">
-        <section id="account-create-panel" class="panel account-form-panel" hidden>
-          <div class="ph"><h2>新建账户</h2><span>顶层账户</span></div>
-          <form id="account-create" class="efund-form account-form" novalidate>
-            <label>名称<input name="name" required></label>
-            <label>类型
-              <select name="type">
-                <option value="fund">基金</option>
-                <option value="mixed">混合</option>
-                <option value="cash">现金</option>
-                <option value="stock">股票</option>
-                <option value="other">其他</option>
-              </select>
-            </label>
-            <label>币种<input name="currency" value="CNY"></label>
-            <label>归属成员<input name="owner" list="owner-options" placeholder="可输入新成员"></label>
-            <div class="form-actions">
-              <button class="btn account-form-cancel" type="button">取消</button>
-              <button class="btn pri" type="submit">新建账户</button>
-            </div>
-          </form>
-        </section>
-
         <section id="portfolio-create-panel" class="panel account-form-panel" hidden>
           <div class="ph"><h2>新建组合</h2><span>挂在顶层账户下</span></div>
           <form id="portfolio-create" class="efund-form account-form" novalidate>
@@ -340,9 +318,9 @@
           <header class="edit-head">
             <div>
               <h2 id="account-edit-title">编辑账户</h2>
-              <select name="target" id="account-edit-select" aria-label="切换编辑对象"></select>
+              <select name="target" class="edit-only" id="account-edit-select" aria-label="切换编辑对象"></select>
             </div>
-            <button class="btn edit-close" type="button" aria-label="关闭编辑弹窗">×</button>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
           </header>
           <label class="field-wide">名称<input name="name" autofocus required></label>
           <label>类型
@@ -352,30 +330,34 @@
               <option value="cash">现金</option>
               <option value="stock">股票</option>
               <option value="other">其他</option>
-              <option value="liability" disabled>负债</option>
+              <option value="liability">负债</option>
             </select>
           </label>
-          <label>平台<input name="platform" readonly></label>
+          <label class="edit-only">平台<input name="platform" readonly></label>
           <label>账户分类
             <select name="classification" aria-describedby="classification-help">
-              <option value="">普通账户</option>
-              <option value="real_estate">计入不动产（房产或房贷）</option>
+              <option value="">不分类</option>
+              <option value="real_estate">房产</option>
               <option value="credit_card">信用卡</option>
             </select>
             <small id="classification-help">房产和房贷随首页勾选框计入净资产，信用卡始终计入。</small>
           </label>
-          <label>用途<select name="purpose" aria-describedby="purpose-help"></select>
+          <label id="opening-debt-field" hidden>当前欠款（选填）
+            <input name="opening_debt" inputmode="decimal" aria-describedby="opening-debt-help">
+            <small id="opening-debt-help">按账户币种填写，最多两位小数。</small>
+          </label>
+          <label class="edit-only">用途<select name="purpose" aria-describedby="purpose-help"></select>
             <small id="purpose-help"></small>
           </label>
           <label class="account-only field-wide">归属成员<input name="owner" list="owner-options"></label>
           <p id="account-owner-note" class="account-owner-note field-wide" hidden></p>
           <details id="edit-currency" class="field-wide">
             <summary>币种</summary>
-            <label>账户币种<input name="currency"></label>
+            <label>账户币种<input name="currency" value="CNY"></label>
           </details>
           <p id="account-edit-error" class="efund-issue" role="alert" hidden></p>
           <footer class="form-actions">
-            <button class="btn account-archive" type="button">归档</button>
+            <button class="btn account-archive edit-only" type="button">归档</button>
             <button class="btn account-form-cancel" type="button">取消</button>
             <button class="btn pri" type="submit">保存</button>
           </footer>

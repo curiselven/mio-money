@@ -1,7 +1,7 @@
 if (window.location.protocol === "wails:" || window.location.hostname === "wails.localhost") {
   await import("/wails/runtime.js");
 }
-import { accountDetailChanges, accountEditValues, accountFormVisibility, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, openingDebtCents, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 
@@ -54,12 +54,10 @@ const efundResultRoot = document.getElementById("efund-result");
 const efundUpload = document.getElementById("efund-upload");
 const efundSteps = [...document.querySelectorAll("#efund-steps [data-step]")];
 const accountsTree = document.getElementById("accounts-tree");
-const accountCreatePanel = document.getElementById("account-create-panel");
 const portfolioCreatePanel = document.getElementById("portfolio-create-panel");
 const accountEditPanel = document.getElementById("account-edit-panel");
 const accountCreateOpen = document.getElementById("account-create-open");
 const portfolioCreateOpen = document.getElementById("portfolio-create-open");
-const accountCreateForm = document.getElementById("account-create");
 const portfolioCreateForm = document.getElementById("portfolio-create");
 const accountEditForm = document.getElementById("account-edit");
 const accountEditSelect = document.getElementById("account-edit-select");
@@ -101,6 +99,7 @@ let efundSaveTimer = 0;
 let accountTree = null;
 let archiveArmed = false;
 let editTriggerID = "";
+let createdAccountID = "";
 let savingEdit = false;
 let completedEdit = "";
 let statusTimer = 0;
@@ -439,14 +438,7 @@ function appendOverviewAccount(account, info, group, index) {
   row.append(cell(row, (info.root ? info.totalAsOf : account.as_of) || "—", "num faint"));
   const action = document.createElement("td");
   action.className = "account-action";
-  if (showLoanAction(account)) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = account.loan ? "btn small" : "btn small warn loan-setup";
-    button.textContent = account.loan ? "修改还款计划" : "设为贷款…";
-    button.addEventListener("click", () => openLoanView(account));
-    action.append(button);
-  }
+  if (showLoanAction(account)) action.append(loanActionButton(account));
   if (group) appendMoveButtons(action, group, index);
   row.append(action);
   accountsBody.append(row);
@@ -1598,6 +1590,14 @@ async function saveLoan(form) {
   }
 }
 
+function loanActionButton(account) {
+  const button = efundNode("button", account.loan ? "btn small" : "btn small warn loan-setup",
+    account.loan ? "修改还款计划" : "设为贷款…");
+  button.type = "button";
+  button.addEventListener("click", () => openLoanView(account));
+  return button;
+}
+
 function openLoanView(account) {
   loanAccount = account;
   reconcileValues = new Map();
@@ -2569,25 +2569,12 @@ function accountLabel(item) {
   return `组合：${parent?.name || "?"} / ${item.name}`;
 }
 
-function showAccountForm(open) {
-  const visible = accountFormVisibility(open);
-  accountCreatePanel.hidden = !visible.create;
-  portfolioCreatePanel.hidden = !visible.portfolio;
-  if (!visible.edit && accountEditPanel.open) accountEditPanel.close();
-}
-
-function openAccountCreate() {
-  showAccountForm("create");
-  accountCreatePanel.scrollIntoView({ behavior: "smooth", block: "center" });
-  accountCreateForm.elements.name.focus({ preventScroll: true });
-}
-
 function openPortfolioCreate(parentId) {
   const select = portfolioCreateForm.elements.parent_id;
   if (parentId && [...select.options].some((option) => option.value === parentId)) {
     select.value = parentId;
   }
-  showAccountForm("portfolio");
+  portfolioCreatePanel.hidden = false;
   portfolioCreatePanel.scrollIntoView({ behavior: "smooth", block: "center" });
   portfolioCreateForm.elements.name.focus({ preventScroll: true });
 }
@@ -2633,6 +2620,8 @@ function renderAccountTree(tree) {
       add.addEventListener("click", () => openPortfolioCreate(item.id));
       shortcuts.append(add);
     }
+    const overviewAccount = group?.accounts[index];
+    if (overviewAccount && showLoanAction(overviewAccount)) sub.append(loanActionButton(overviewAccount));
     sub.append(shortcuts);
     main.append(name, sub);
 
@@ -2714,6 +2703,17 @@ function fillAccountOptions(tree) {
   accountEditSelect.value = selected;
 }
 
+function syncAccountTypeFields() {
+  const { type, classification } = accountEditForm.elements;
+  const liability = type.value === "liability";
+  classification.querySelector('[value="real_estate"]').textContent = liability ? "房贷（房产）" : "房产";
+  const card = classification.querySelector('[value="credit_card"]');
+  card.disabled = !liability;
+  card.hidden = !liability;
+  if (!liability && classification.value === "credit_card") classification.value = "";
+  document.getElementById("opening-debt-field").hidden = !!editTriggerID || !liability;
+}
+
 function syncAccountEdit() {
   archiveArmed = false;
   editError.hidden = true;
@@ -2742,7 +2742,7 @@ function syncAccountEdit() {
     typeSelect.value = values.type;
     typeSelect.disabled = values.isPortfolio || values.type === "liability";
     const classification = accountEditForm.elements.classification;
-    classification.querySelector('[value="credit_card"]').hidden = values.type !== "liability";
+    syncAccountTypeFields();
     classification.value = values.classification;
     classification.disabled = values.isPortfolio;
     accountEditForm.elements.currency.value = values.currency;
@@ -2758,19 +2758,34 @@ function syncAccountEdit() {
   }
 }
 
-function openAccountEditor(id) {
+function openAccountEditor(id = "") {
   editTriggerID = id;
+  createdAccountID = "";
   completedEdit = "";
+  accountEditForm.reset();
   for (const control of accountEditForm.elements) control.disabled = false;
-  accountEditForm.querySelector('[type="submit"]').textContent = "保存";
-  document.getElementById("edit-currency").open = false;
-  accountEditSelect.value = id;
-  showAccountForm("edit");
+  accountEditForm.classList.toggle("create-mode", !id);
+  accountEditForm.classList.remove("portfolio-mode");
+  accountEditForm.elements.type.querySelector('[value="liability"]').disabled = Boolean(id);
+  accountEditForm.querySelector('[type="submit"]').textContent = id ? "保存" : "新建账户";
+  const currency = document.getElementById("edit-currency");
+  currency.open = false;
+  currency.hidden = false;
+  portfolioCreatePanel.hidden = true;
+  editError.hidden = true;
+  if (id) {
+    accountEditSelect.value = id;
+    syncAccountEdit();
+  } else {
+    text("#account-edit-title", "新建账户");
+    document.getElementById("account-owner-note").hidden = true;
+    syncAccountTypeFields();
+  }
   accountEditPanel.showModal();
-  syncAccountEdit();
   accountEditForm.elements.name.focus();
 }
 
+accountEditForm.elements.type.addEventListener("change", syncAccountTypeFields);
 accountEditForm.querySelector(".edit-close").addEventListener("click", () => accountEditPanel.close());
 accountEditPanel.addEventListener("cancel", event => {
   if (savingEdit) event.preventDefault();
@@ -2779,6 +2794,11 @@ accountEditPanel.addEventListener("click", event => {
   if (event.target === accountEditPanel && !savingEdit) accountEditPanel.close();
 });
 accountEditPanel.addEventListener("close", () => {
+  if (!editTriggerID) {
+    accountCreateOpen.focus();
+    if (createdAccountID && !completedEdit) reloadAccounts().catch(error => showStatus(errorText(error), "error"));
+    return;
+  }
   const trigger = accountsTree.querySelector(`[data-edit-id="${CSS.escape(editTriggerID)}"]`);
   const group = accountGroupID(accountItem(editTriggerID)?.type);
   (trigger || accountsTree.querySelector(`[data-group="${group}"]`) || accountCreateOpen).focus();
@@ -2794,6 +2814,7 @@ async function reloadAccounts() {
     call("AccountService.List"), call("OverviewService.Get"), call("PreferencesService.Get"), loadAccountLayout(),
   ]);
   text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
+  setPendingCount(overview.pending_count);
   accountTree = { ...tree, overviewAccounts: overview.accounts };
   renderAccountTree(accountTree);
   fillAccountOptions(accountTree);
@@ -2808,40 +2829,15 @@ async function reloadAccounts() {
   }
 }
 
-accountCreateOpen.addEventListener("click", openAccountCreate);
+accountCreateOpen.addEventListener("click", () => openAccountEditor());
 portfolioCreateOpen.addEventListener("click", () => openPortfolioCreate());
 
-accountCreateForm.querySelector(".account-form-cancel").addEventListener("click", () => {
-  accountCreateForm.reset();
-  accountCreateForm.elements.currency.value = "CNY";
-  showAccountForm(null);
-});
 portfolioCreateForm.querySelector(".account-form-cancel").addEventListener("click", () => {
   portfolioCreateForm.elements.name.value = "";
-  showAccountForm(null);
+  portfolioCreatePanel.hidden = true;
 });
 accountEditForm.querySelector(".account-form-cancel").addEventListener("click", () => {
-  showAccountForm(null);
-});
-
-accountCreateForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const elements = accountCreateForm.elements;
-  try {
-    await call("AccountService.SaveAccount", {
-      name: elements.name.value.trim(),
-      type: elements.type.value,
-      currency: elements.currency.value.trim() || "CNY",
-      owner: elements.owner.value.trim(),
-    });
-    accountCreateForm.reset();
-    accountCreateForm.elements.currency.value = "CNY";
-    await reloadAccounts();
-    showAccountForm(null);
-    showStatus("账户已创建");
-  } catch (error) {
-    showStatus(errorText(error), "error");
-  }
+  accountEditPanel.close();
 });
 
 portfolioCreateForm.addEventListener("submit", async (event) => {
@@ -2854,7 +2850,7 @@ portfolioCreateForm.addEventListener("submit", async (event) => {
     });
     elements.name.value = "";
     await reloadAccounts();
-    showAccountForm(null);
+    portfolioCreatePanel.hidden = true;
     showStatus("组合已创建");
   } catch (error) {
     showStatus(errorText(error), "error");
@@ -2890,12 +2886,27 @@ async function finishAccountEdit(action) {
 accountEditForm.addEventListener("submit", event => {
   event.preventDefault();
   finishAccountEdit(async () => {
-    const item = accountItem(accountEditSelect.value);
     const elements = accountEditForm.elements;
-    const details = accountDetailChanges(item, {
-      name: elements.name.value, type: elements.type.value, classification: elements.classification.value,
-      currency: elements.currency.value, owner: elements.owner.value,
-    });
+    const values = {
+      name: elements.name.value.trim(), type: elements.type.value, classification: elements.classification.value,
+      currency: elements.currency.value.trim() || "CNY", owner: elements.owner.value.trim(),
+    };
+    if (!editTriggerID) {
+      if (!values.name) throw new Error("名称不能为空");
+      const debt = openingDebtCents(values.type, elements.opening_debt.value);
+      if (!createdAccountID) createdAccountID = (await call("AccountService.SaveAccount", values)).id;
+      if (debt == null) return "账户已创建";
+      try {
+        const snapshot = await call("AccountService.SubmitOpeningDebt", createdAccountID, debt);
+        return snapshot.status === "pending" ? "账户已创建，当前欠款待确认" : "账户已创建，当前欠款已生效";
+      } catch (error) {
+        for (const control of accountEditForm.querySelectorAll("input, select")) control.disabled = true;
+        accountEditForm.querySelector('[type="submit"]').textContent = "重试欠款";
+        throw new Error(`账户已创建，提交当前欠款失败：${errorText(error)}`);
+      }
+    }
+    const item = accountItem(accountEditSelect.value);
+    const details = accountDetailChanges(item, values);
     const assignment = elements.purpose.disabled ? null : purposeAssignment(item, elements.purpose.value);
     if (details) {
       await call(item.parent_id ? "AccountService.SavePortfolio" : "AccountService.SaveAccount", details);

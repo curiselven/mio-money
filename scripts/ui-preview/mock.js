@@ -812,9 +812,32 @@
             return effectiveAccountTree();
           case "AccountService.SavePortfolio":
           case "AccountService.SaveAccount": {
-            const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === args[0].id);
-            if (item) Object.assign(item, args[0]);
+            const input = args[0];
+            if (name === "AccountService.SaveAccount" && !input.id) {
+              if (accountTree.accounts.some(a => !a.archived && a.name === input.name)) throw new Error("同名账户已存在");
+              const item = { ...input, id: crypto.randomUUID() };
+              accountTree.accounts.push(item);
+              overview.accounts.push({ account_id: item.id, value_cents: 0, items: [] });
+              return item;
+            }
+            const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === input.id);
+            if (item) Object.assign(item, input);
             return item;
+          }
+          case "AccountService.SubmitOpeningDebt": {
+            const [id, cents] = args;
+            const item = accountTree.accounts.find(a => a.id === id);
+            const asOf = overview.as_of;
+            item.has_snapshots = true;
+            if (prefs.confirm_large_changes) {
+              pending.push({ snapshot_id: crypto.randomUUID(), account_id: id, account_name: item.name,
+                as_of: asOf, source: "manual", anomalies: [],
+                diff: { ...emptyDiff, cash_after_cents: -cents, total_after_cents: -cents, total_delta_cents: -cents } });
+              return { status: "pending" };
+            }
+            Object.assign(item, { latest_value_cents: -cents, latest_as_of: asOf });
+            Object.assign(overview.accounts.find(a => a.account_id === id), { cash_cents: -cents, value_cents: -cents, as_of: asOf });
+            return { status: "confirmed" };
           }
           case "PurposeService.Pending":
             return purposeChanges;

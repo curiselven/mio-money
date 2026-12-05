@@ -72,9 +72,6 @@ func TestAccountServiceTreeRenameAndArchive(t *testing.T) {
 	if _, err := accounts.SaveAccount(AccountFormInput{ID: top.ID, Archived: boolp(true)}); err == nil {
 		t.Fatal("account with portfolio was archived")
 	}
-	if _, err := accounts.SaveAccount(AccountFormInput{Name: "负债", Type: domain.AccountLiability}); err == nil {
-		t.Fatal("liability account was created from account manager")
-	}
 
 	result, err := svc.Submit(context.Background(), domain.SubmitInput{
 		AccountID: portfolio.ID, AsOf: "2026-11-17", Source: domain.SourceMCP,
@@ -88,6 +85,90 @@ func TestAccountServiceTreeRenameAndArchive(t *testing.T) {
 	}
 	if _, err := accounts.SavePortfolio(PortfolioFormInput{ID: portfolio.ID, Archived: boolp(true)}); err == nil {
 		t.Fatal("portfolio with snapshot was archived")
+	}
+}
+
+func newAccountTest(t *testing.T) *AccountService {
+	t.Helper()
+	st, err := store.Open(filepath.Join(t.TempDir(), "fictional.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return NewAccountService(domain.NewService(st, 0.2), st)
+}
+
+// 防止创建信用卡时丢失负债分类，或被要求先设置贷款计划。
+func TestCreateCreditCardLiability(t *testing.T) {
+	accounts := newAccountTest(t)
+	card := domain.ClassificationCreditCard
+	account, err := accounts.SaveAccount(AccountFormInput{Name: "示例信用卡", Type: domain.AccountLiability, Classification: &card})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := accounts.st.GetAccount(t.Context(), account.ID)
+	if err != nil || stored.Type != domain.AccountLiability || stored.Classification != card {
+		t.Fatalf("信用卡建档结果 %+v，错误 %v", stored, err)
+	}
+	if has, err := accounts.st.HasAnySnapshot(t.Context(), account.ID); err != nil || has {
+		t.Fatalf("未填欠款时已有快照 %v，错误 %v", has, err)
+	}
+}
+
+// 防止开放负债选项时一并放行未知账户类型。
+func TestAccountRejectsUnknownType(t *testing.T) {
+	accounts := newAccountTest(t)
+	if _, err := accounts.SaveAccount(AccountFormInput{Name: "示例账户", Type: "unknown"}); err == nil {
+		t.Fatal("非法类型被接受")
+	}
+}
+
+// 防止绕过弹窗把已有负债改成资产，即使它没有分类或快照。
+func TestAccountRejectsLiabilityTypeChange(t *testing.T) {
+	accounts := newAccountTest(t)
+	account, err := accounts.SaveAccount(AccountFormInput{Name: "示例负债", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accounts.SaveAccount(AccountFormInput{ID: account.ID, Type: domain.AccountCash}); err == nil {
+		t.Fatal("已有负债被改成现金")
+	}
+	stored, err := accounts.st.GetAccount(t.Context(), account.ID)
+	if err != nil || stored.Type != domain.AccountLiability {
+		t.Fatalf("拒绝修改后的账户 %+v，错误 %v", stored, err)
+	}
+}
+
+// 防止欠款记为资产、绕过确认开关，或在重试时重复记账。
+func TestOpeningDebtFollowsConfirmationPolicy(t *testing.T) {
+	for _, status := range []domain.SnapshotStatus{domain.StatusConfirmed, domain.StatusPending} {
+		t.Run(string(status), func(t *testing.T) {
+			accounts := newAccountTest(t)
+			if status == domain.StatusPending {
+				if err := accounts.st.SetConfirmLargeChanges(t.Context(), true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			account, err := accounts.SaveAccount(AccountFormInput{Name: "示例负债", Type: domain.AccountLiability})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := accounts.SubmitOpeningDebt(account.ID, -1); err == nil {
+				t.Fatal("负数欠款被接受")
+			}
+			result, err := accounts.SubmitOpeningDebt(account.ID, 12345)
+			if err != nil {
+				t.Fatal(err)
+			}
+			snapshot, err := accounts.st.GetSnapshot(t.Context(), result.SnapshotID)
+			if err != nil || snapshot.AccountID != account.ID || snapshot.Status != status ||
+				snapshot.TotalCents() != -12345 || snapshot.Source != domain.SourceManual {
+				t.Fatalf("欠款快照 %+v，错误 %v", snapshot, err)
+			}
+			if _, err := accounts.SubmitOpeningDebt(account.ID, 12345); err == nil {
+				t.Fatal("重复提交了初始欠款")
+			}
+		})
 	}
 }
 

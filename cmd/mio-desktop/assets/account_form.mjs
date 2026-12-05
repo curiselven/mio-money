@@ -1,11 +1,12 @@
+import { yuanToCents } from "./purposes.mjs";
+
 const manageableTypes = new Set(["fund", "mixed", "cash", "stock", "other", "liability"]);
 
-export function accountFormVisibility(open) {
-  return {
-    create: open === "create",
-    portfolio: open === "portfolio",
-    edit: open === "edit",
-  };
+export function openingDebtCents(type, amount) {
+  if (type !== "liability" || !amount.trim()) return null;
+  const cents = yuanToCents(amount);
+  if (cents == null) throw new Error("当前欠款须为非负金额，最多两位小数");
+  return cents;
 }
 
 export function accountEditValues(item) {
