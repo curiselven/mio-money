@@ -138,7 +138,7 @@ go run ./examples/stdio-demo
 
 服务从数据库同目录的 `mcp-http-token` 读取已有凭据（macOS 默认为 `~/Library/Application Support/MioMoney/mcp-http-token`），文件缺失时使用环境变量 `MIO_HTTP_TOKEN`。凭据至少需要 24 个可见 ASCII 字符，每个 MCP 请求都要通过 Bearer 鉴权，空闲会话 30 分钟后过期。
 
-`scripts/install-mac.sh` 首次安装时已生成该文件（权限 0600，目录 0700）。手动安装或需要重建时运行 `./bin/mio mcp-token`，它只在文件缺失时写入，已有 token 保持不变。
+`scripts/install-mac.sh` 首次安装时已生成该文件（权限 0600，新建的数据目录 0700）。手动安装或需要重建时运行 `./bin/mio mcp-token`，它只在文件缺失时写入，已有 token 保持不变。
 
 同一数据库已有独立 Mio 服务时，桌面会复用它，工具权限由已有实例决定。需要全天提供写入时可独立运行 `mio --http`，只需查询时可运行 `mio --http --read-only`。关闭窗口后服务继续运行，退出桌面只关闭它自己启动的实例。遇到其他程序占用端口或凭据配置问题时，「设置」会显示提示。
 

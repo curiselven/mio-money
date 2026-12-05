@@ -132,7 +132,7 @@ The desktop app starts a writable MCP service in the background on `127.0.0.1:74
 
 The service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS). When the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Each MCP request requires bearer authentication. Idle sessions expire after 30 minutes.
 
-A first `scripts/install-mac.sh` run already creates this file (mode 0600, directory 0700). For a manual install, or to recreate it, run `./bin/mio mcp-token`; it only writes when the file is missing and leaves an existing token untouched.
+A first `scripts/install-mac.sh` run already creates this file (mode 0600, a newly created data directory at 0700). For a manual install, or to recreate it, run `./bin/mio mcp-token`; it only writes when the file is missing and leaves an existing token untouched.
 
 The desktop can reuse a Mio service already serving the same database. Clients retain the tools of that instance. For access while the desktop is closed, run `mio --http` for the full tool set or `mio --http --read-only` for queries. Hiding the window keeps the service running. Quitting the app stops only its own listener. Settings shows credential and port conflicts.
 
