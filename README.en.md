@@ -82,7 +82,7 @@ go build -o bin/mio-desktop ./cmd/mio-desktop
 go run ./examples/stdio-demo
 ```
 
-`scripts/install-mac.sh` builds `Mio.app` and the CLI, backs up the database (including wal/shm) with mode 0600, archives the previous app and ad-hoc signs the bundle. `--dry-run` prints the steps only; see [`scripts/install-mac.sh`](scripts/install-mac.sh). The UI preview captures `home`, `import`, `import-done`, `accounts` and `pending`; see [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md) for manual preview.
+`scripts/install-mac.sh` builds `Mio.app` and the CLI, backs up the database (including wal/shm) with mode 0600, archives the previous app and ad-hoc signs the bundle. A first install also writes a 0600 `mcp-http-token` beside the database; reinstalling keeps the existing token. `--dry-run` prints the steps only; see [`scripts/install-mac.sh`](scripts/install-mac.sh). The UI preview captures `home`, `import`, `import-done`, `accounts` and `pending`; see [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md) for manual preview.
 
 The default database is `~/Library/Application Support/MioMoney/mio.db` on macOS (`~/.config/MioMoney/mio.db` on Linux). Pass `--db` to use another file. `mio` runs over stdio by default and is normally started by an MCP client; running it directly waits for stdin.
 
@@ -131,6 +131,8 @@ Point your agent at the built binary. Add `--db` to `args` to use another databa
 The desktop app starts a writable MCP service in the background on `127.0.0.1:7420` by default. It provides the same tools as `mio --http`. The desktop and MCP share the database’s snapshot confirmation setting. Loans sync once at startup and balances reflect scheduled repayments when queried.
 
 The service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS). When the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Each MCP request requires bearer authentication. Idle sessions expire after 30 minutes.
+
+A first `scripts/install-mac.sh` run already creates this file (mode 0600, a newly created data directory at 0700). For a manual install, or to recreate it, run `./bin/mio mcp-token`; it only writes when the file is missing and leaves an existing token untouched.
 
 The desktop can reuse a Mio service already serving the same database. Clients retain the tools of that instance. For access while the desktop is closed, run `mio --http` for the full tool set or `mio --http --read-only` for queries. Hiding the window keeps the service running. Quitting the app stops only its own listener. Settings shows credential and port conflicts.
 

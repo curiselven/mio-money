@@ -82,7 +82,7 @@ go build -o bin/mio-desktop ./cmd/mio-desktop
 go run ./examples/stdio-demo
 ```
 
-`scripts/install-mac.sh` 会构建 `Mio.app` 和 CLI，以 0600 备份数据库（含 wal/shm）、归档旧应用并 ad-hoc 签名；`--dry-run` 只打印步骤。参数见 [`scripts/install-mac.sh`](scripts/install-mac.sh)。UI 预览默认截 `home`/`import`/`import-done`/`accounts`/`pending` 五页，手动预览见 [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md)。
+`scripts/install-mac.sh` 会构建 `Mio.app` 和 CLI，以 0600 备份数据库（含 wal/shm）、归档旧应用并 ad-hoc 签名；首次安装还会在数据库同目录生成 0600 的 `mcp-http-token`，重复安装保持已有 token 不变。`--dry-run` 只打印步骤。参数见 [`scripts/install-mac.sh`](scripts/install-mac.sh)。UI 预览默认截 `home`/`import`/`import-done`/`accounts`/`pending` 五页，手动预览见 [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md)。
 
 默认数据库位于 macOS 的 `~/Library/Application Support/MioMoney/mio.db`（Linux 为 `~/.config/MioMoney/mio.db`），用 `--db` 可以指向其他文件。`mio` 默认以 stdio 模式运行，通常由 MCP 客户端启动；直接在终端运行会等待 stdin 输入。
 
@@ -137,6 +137,8 @@ go run ./examples/stdio-demo
 桌面版默认在后台启动可写 MCP，监听 `127.0.0.1:7420`。它与 `mio --http` 提供相同的完整工具集。它读取同一数据库的快照确认开关。贷款在桌面启动时同步一次。
 
 服务从数据库同目录的 `mcp-http-token` 读取已有凭据（macOS 默认为 `~/Library/Application Support/MioMoney/mcp-http-token`），文件缺失时使用环境变量 `MIO_HTTP_TOKEN`。凭据至少需要 24 个可见 ASCII 字符，每个 MCP 请求都要通过 Bearer 鉴权，空闲会话 30 分钟后过期。
+
+`scripts/install-mac.sh` 首次安装时已生成该文件（权限 0600，新建的数据目录 0700）。手动安装或需要重建时运行 `./bin/mio mcp-token`，它只在文件缺失时写入，已有 token 保持不变。
 
 同一数据库已有独立 Mio 服务时，桌面会复用它，工具权限由已有实例决定。需要全天提供写入时可独立运行 `mio --http`，只需查询时可运行 `mio --http --read-only`。关闭窗口后服务继续运行，退出桌面只关闭它自己启动的实例。遇到其他程序占用端口或凭据配置问题时，「设置」会显示提示。
 

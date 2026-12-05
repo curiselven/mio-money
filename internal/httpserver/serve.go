@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -26,7 +25,7 @@ const (
 
 // ReadToken never creates credentials. A Finder launch can use the same token as the CLI.
 func ReadToken(dbPath string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(dbPath), "mcp-http-token"))
+	data, err := os.ReadFile(TokenPath(dbPath))
 	token := strings.TrimRight(string(data), "\r\n")
 	if errors.Is(err, os.ErrNotExist) {
 		token = os.Getenv("MIO_HTTP_TOKEN")

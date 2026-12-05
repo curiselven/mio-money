@@ -121,6 +121,12 @@ run mkdir -p "$BUILD_DIR" "$ROOT/bin" "$APP_PATH/Contents/MacOS" "$APP_PATH/Cont
 run go build -o "$ROOT/bin/mio" ./cmd/mio
 run go build -o "$APP_PATH/Contents/MacOS/$EXECUTABLE_NAME" ./cmd/mio-desktop
 
+step "准备 MCP HTTP 凭据"
+echo "  $ROOT/bin/mio mcp-token --db ${DB_PATH}（已有文件则保持不变）"
+if [[ "$DRY_RUN" -eq 0 ]]; then
+  "$ROOT/bin/mio" mcp-token --db "$DB_PATH"
+fi
+
 step "写入 Info.plist"
 run cp "$ROOT/packaging/macos/Info.plist" "$APP_PATH/Contents/Info.plist"
 if [[ "$DRY_RUN" -eq 0 ]]; then
