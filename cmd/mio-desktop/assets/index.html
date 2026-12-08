@@ -58,7 +58,10 @@
               <label><input id="include-real-estate" type="checkbox" checked disabled> 包含房产和房贷</label>
             </div>
             <div id="net-worth" class="kv num">¥0.00</div>
-            <div id="net-change" class="delta num" hidden></div>
+            <div class="net-change-row">
+              <div id="net-change" class="delta num" hidden></div>
+              <button id="change-explain" class="btn small" type="button" hidden>为什么变了</button>
+            </div>
           </section>
           <section class="panel kpi">
             <div class="lab">资产</div>
@@ -116,6 +119,22 @@
           </div>
         </section>
       </div>
+      <dialog id="change-dialog" class="panel" aria-labelledby="change-title">
+        <header class="ph change-head">
+          <div class="ph-copy">
+            <h2 id="change-title">为什么变了</h2>
+            <span id="change-period"></span>
+          </div>
+          <button id="change-close" class="btn small" type="button">关闭</button>
+        </header>
+        <div class="change-body">
+          <p id="change-total" class="change-total num"></p>
+          <p id="change-movers" class="change-movers"></p>
+          <div id="change-accounts" class="change-accounts"></div>
+          <p id="change-note" class="change-note"></p>
+          <p id="change-error" class="efund-issue" role="alert" hidden></p>
+        </div>
+      </dialog>
     </section>
 
     <section id="purposes-view" class="view" hidden>

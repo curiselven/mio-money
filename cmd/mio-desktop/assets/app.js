@@ -6,6 +6,7 @@ import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationT
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
 import { daysBetween, staleAccounts } from "./stale.mjs";
+import { changeAccountRows, periodText, topMovers } from "./change_explain.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
@@ -38,6 +39,15 @@ const staleCount = document.getElementById("stale-count");
 const netWorth = document.getElementById("net-worth");
 const netAsOf = document.getElementById("net-asof");
 const netChange = document.getElementById("net-change");
+const changeButton = document.getElementById("change-explain");
+const changeClose = document.getElementById("change-close");
+const changeDialog = document.getElementById("change-dialog");
+const changePeriod = document.getElementById("change-period");
+const changeTotal = document.getElementById("change-total");
+const changeMovers = document.getElementById("change-movers");
+const changeAccounts = document.getElementById("change-accounts");
+const changeNote = document.getElementById("change-note");
+const changeError = document.getElementById("change-error");
 const assets = document.getElementById("assets");
 const liabilities = document.getElementById("liabilities");
 const assetCount = document.getElementById("asset-count");
@@ -109,6 +119,7 @@ let purposeSubmitted = false;
 let savingEdit = false;
 let completedEdit = "";
 let statusTimer = 0;
+let lastHistory = [];
 
 async function call(method, ...args) {
   if (!globalThis.wails?.Call?.ByName) {
@@ -206,6 +217,8 @@ function renderOverview(overview) {
     netChange.className = `delta num ${overview.change_cents >= 0 ? "up" : "down"}`;
     netChange.hidden = false;
   }
+  lastHistory = overview.history || [];
+  changeButton.hidden = lastHistory.length < 2;
 
   const activeLoans = overview.accounts.filter((a) => a.loan?.next_date);
   activeLoans.sort((a, b) => a.loan.next_date.localeCompare(b.loan.next_date));
@@ -225,6 +238,99 @@ function renderOverview(overview) {
   renderAllocation(overview);
   renderChart(overview.history);
 }
+
+function changeItemLine(item) {
+  const row = document.createElement("li");
+  row.className = "change-item";
+  const head = document.createElement("div");
+  head.className = "change-item-head";
+  const name = document.createElement("span");
+  name.className = "change-item-name";
+  name.textContent = item.code ? `${item.name}（${item.code}）` : item.name;
+  const amount = document.createElement("span");
+  amount.className = `num ${item.changeCents >= 0 ? "pos" : "neg"}`;
+  amount.textContent = signedMoney(item.changeCents);
+  head.append(name, amount);
+  const meta = document.createElement("p");
+  meta.className = "change-item-meta";
+  const parts = [];
+  if (item.quantity !== "—") parts.push(`份额 ${item.quantity}`);
+  parts.push(item.statusLabel);
+  if (item.flowCents != null) parts.push(`流向 ${signedMoney(item.flowCents)}`);
+  if (item.priceEffectCents != null) parts.push(`价格 ${signedMoney(item.priceEffectCents)}`);
+  meta.textContent = parts.join(" · ");
+  row.append(head, meta);
+  return row;
+}
+
+function changeAccountBlock(account) {
+  const box = document.createElement("section");
+  box.className = "change-account";
+  const head = document.createElement("div");
+  head.className = "change-account-head";
+  const name = document.createElement("h3");
+  name.textContent = account.name;
+  const amount = document.createElement("span");
+  amount.className = `num ${account.changeCents >= 0 ? "pos" : "neg"}`;
+  amount.textContent = signedMoney(account.changeCents);
+  head.append(name, amount);
+  const split = document.createElement("p");
+  split.className = "change-account-split";
+  split.textContent = `现金 ${signedMoney(account.cashChangeCents)} · 持仓 ${signedMoney(account.holdingsChangeCents)}`;
+  box.append(head, split);
+  if (account.items.length > 0) {
+    const items = document.createElement("ul");
+    items.className = "change-items";
+    for (const item of account.items) items.append(changeItemLine(item));
+    box.append(items);
+  }
+  return box;
+}
+
+function renderChangeDialog(explanation) {
+  changePeriod.textContent = periodText(explanation);
+  const total = explanation.change_cents ?? 0;
+  const direction = total > 0 ? "增加" : total < 0 ? "减少" : "不变";
+  changeTotal.textContent = `${signedMoney(total)} · ${direction}`;
+  changeTotal.className = `change-total num ${total > 0 ? "pos" : total < 0 ? "neg" : ""}`;
+  const movers = topMovers(explanation);
+  changeMovers.textContent = movers.length > 0
+    ? `主要变动：${movers.map((mover) => `${mover.name} ${signedMoney(mover.changeCents)}`).join("、")}`
+    : "没有账户发生变动";
+  changeAccounts.replaceChildren(...changeAccountRows(explanation).map(changeAccountBlock));
+  changeNote.textContent = explanation.note || "";
+  changeError.hidden = true;
+}
+
+async function openChangeDialog() {
+  if (lastHistory.length < 2) return;
+  const from = lastHistory.at(-2).as_of;
+  const to = lastHistory.at(-1).as_of;
+  changePeriod.textContent = "正在计算…";
+  changeTotal.textContent = "";
+  changeTotal.className = "change-total num";
+  changeMovers.textContent = "";
+  changeAccounts.replaceChildren();
+  changeNote.textContent = "";
+  changeError.hidden = true;
+  changeButton.disabled = true;
+  changeDialog.showModal();
+  try {
+    const explanation = await call("ChangeService.Explain", from, to, includeRealEstate.checked);
+    renderChangeDialog(explanation);
+  } catch (error) {
+    changeError.textContent = errorText(error);
+    changeError.hidden = false;
+  } finally {
+    changeButton.disabled = false;
+  }
+}
+
+changeButton.addEventListener("click", openChangeDialog);
+changeClose.addEventListener("click", () => changeDialog.close());
+changeDialog.addEventListener("click", (event) => {
+  if (event.target === changeDialog) changeDialog.close();
+});
 
 function cell(row, value, className = "") {
   const td = document.createElement("td");

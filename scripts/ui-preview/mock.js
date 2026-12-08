@@ -161,6 +161,57 @@
     ],
   };
 
+  const changeExplanation = {
+    from: "2026-09-18",
+    to: "2026-10-18",
+    from_net_cents: w(1236000),
+    to_net_cents: w(1260000),
+    change_cents: w(24000),
+    note: "按前后两次已确认快照估算；份额变化按期末价格视为净买入/卖出，价格影响为差额。",
+    accounts: [
+      {
+        account_id: "acc_growth",
+        name: "示例组合A",
+        type: "stock",
+        from_total_cents: w(360000),
+        to_total_cents: w(386520.4),
+        change_cents: w(26520.4),
+        cash_change_cents: 0,
+        holdings_change_cents: w(26520.4),
+        items: [
+          { name: "虚构科技A", code: "600001", from_quantity: "4000", to_quantity: "4200", from_value_cents: w(210000), to_value_cents: w(226400.4), change_cents: w(16400.4), estimated_flow_cents: w(10550), estimated_price_effect_cents: w(5850.4), status: "priced" },
+          { name: "虚构宽基ETF", code: "510001", from_quantity: "120000", to_quantity: "125000", from_value_cents: w(150000), to_value_cents: w(160120), change_cents: w(10120), estimated_flow_cents: w(6262.5), estimated_price_effect_cents: w(3857.5), status: "priced" },
+          { name: "虚构新发基金", code: "000021", to_quantity: "3000", to_value_cents: w(5000), change_cents: w(5000), estimated_flow_cents: w(5000), estimated_price_effect_cents: 0, status: "new" },
+          { name: "虚构待补份额", code: "000022", from_quantity: "800", from_value_cents: w(8000), to_value_cents: w(3000), change_cents: w(-5000), status: "unpriced" },
+        ],
+      },
+      {
+        account_id: "acc_cash",
+        name: "示例现金",
+        type: "cash",
+        from_total_cents: w(39661),
+        to_total_cents: w(42800),
+        change_cents: w(3139),
+        cash_change_cents: w(3139),
+        holdings_change_cents: 0,
+        items: [],
+      },
+      {
+        account_id: "acc_dividend",
+        name: "示例组合B",
+        type: "stock",
+        from_total_cents: w(618000),
+        to_total_cents: w(612340.6),
+        change_cents: w(-5659.4),
+        cash_change_cents: 0,
+        holdings_change_cents: w(-5659.4),
+        items: [
+          { name: "虚构红利ETF", code: "510002", from_quantity: "190000", to_quantity: "188000", from_value_cents: w(618000), to_value_cents: w(612340.6), change_cents: w(-5659.4), estimated_flow_cents: w(-6462.6), estimated_price_effect_cents: w(803.2), status: "priced" },
+        ],
+      },
+    ],
+  };
+
   const purposes = [
     { id: "emergency", name: "应急金", total_cents: w(32000), target_cents: w(50000), percent: 64 },
     { id: "investment", name: "长期投资", total_cents: w(1210000), target_cents: w(1000000), percent: 121 },
@@ -821,6 +872,8 @@
             return null;
           case "OverviewService.Get":
             return currentOverview();
+          case "ChangeService.Explain":
+            return { ...changeExplanation, from: args[0], to: args[1] };
           case "AccountService.List":
             return effectiveAccountTree();
           case "AccountService.SavePortfolio":
@@ -962,6 +1015,12 @@
   async function boot() {
     try {
       await waitFor(() => document.querySelector("#overview-view:not([hidden]) #accounts tr"));
+      if (params.get("change") === "1") {
+        const button = document.getElementById("change-explain");
+        await waitFor(() => button && !button.hidden);
+        button.click();
+        await waitFor(() => document.getElementById("change-dialog").open && document.querySelector("#change-accounts .change-account"));
+      }
       if (params.get("expand")) {
         const withItems = new Set(overview.accounts.filter((a) => (a.items || []).length).map((a) => a.account_id));
         for (const account of overview.accounts) {
