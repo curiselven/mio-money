@@ -1,4 +1,4 @@
-const statusLabels = { priced: "份额+价格", new: "新增", cleared: "清仓", unpriced: "缺份额" };
+const statusLabels = { priced: "份额+价格", new: "新增", cleared: "清仓", unpriced: "无法拆分" };
 
 export function statusLabel(status) {
   return statusLabels[status] || status || "";

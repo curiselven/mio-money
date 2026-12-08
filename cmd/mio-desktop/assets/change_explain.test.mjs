@@ -7,7 +7,7 @@ test("状态显示中文标签并保留未知状态", () => {
   assert.equal(statusLabel("priced"), "份额+价格");
   assert.equal(statusLabel("new"), "新增");
   assert.equal(statusLabel("cleared"), "清仓");
-  assert.equal(statusLabel("unpriced"), "缺份额");
+  assert.equal(statusLabel("unpriced"), "无法拆分");
   assert.equal(statusLabel("other"), "other");
   assert.equal(statusLabel(""), "");
   assert.equal(statusLabel(), "");
@@ -83,7 +83,7 @@ test("账户和持仓行映射为弹窗字段", () => {
         flowCents: null,
         priceEffectCents: null,
         status: "unpriced",
-        statusLabel: "缺份额",
+        statusLabel: "无法拆分",
       },
     ],
   });
