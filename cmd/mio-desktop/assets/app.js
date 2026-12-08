@@ -5,6 +5,7 @@ import { accountDetailChanges, accountEditValues, amountCents, defaultAccountTyp
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
+import { daysBetween, staleAccounts } from "./stale.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
@@ -33,6 +34,7 @@ const chartBox = document.getElementById("chart");
 const chartNote = document.getElementById("chart-note");
 const allocationBox = document.getElementById("allocation");
 const accountCount = document.getElementById("account-count");
+const staleCount = document.getElementById("stale-count");
 const netWorth = document.getElementById("net-worth");
 const netAsOf = document.getElementById("net-asof");
 const netChange = document.getElementById("net-change");
@@ -85,6 +87,7 @@ let accountList = [];
 let accountLayout;
 let savingLayout = false;
 let accountDrag = null;
+let staleAfterDays = 30;
 let loanAccount = null;
 let previewSeq = 0;
 let previewTimer = 0;
@@ -177,7 +180,11 @@ function renderOverview(overview) {
   setPendingCount(overview.pending_count);
   overviewEmpty.hidden = !overview.empty;
   overviewBody.hidden = overview.empty;
-  if (overview.empty) return;
+  if (overview.empty) {
+    staleCount.hidden = true;
+    return;
+  }
+  staleAfterDays = overview.stale_after_days || 30;
 
   includeRealEstate.checked = overview.include_real_estate;
   includeRealEstate.disabled = false;
@@ -367,6 +374,7 @@ function renderAccounts(accounts) {
   accountList = accounts;
   syncAccountSort();
   accountsBody.replaceChildren();
+  staleCount.hidden = true;
   if (accounts.length === 0) {
     const row = document.createElement("tr");
     const td = cell(row, "还没有账户", "l muted");
@@ -376,20 +384,23 @@ function renderAccounts(accounts) {
     return;
   }
   const rows = accountRows(accounts, expandedAccounts);
+  const stale = staleAccounts(accounts, rows, localToday(), staleAfterDays);
+  staleCount.hidden = stale.count === 0;
+  staleCount.textContent = stale.count === 0 ? "" : `${stale.count} 个账户超过 ${staleAfterDays} 天未更新`;
   for (const group of accountGroups(accounts, rows, accountLayout)) {
     const collapsed = Boolean(accountLayout.collapsed?.[group.id]);
     appendGroupHeader(group, collapsed);
     if (collapsed) continue;
     for (const [index, account] of group.accounts.entries()) {
       const info = rows.get(account.account_id);
-      appendOverviewAccount(account, info, group, index);
-      for (const child of info.children) appendOverviewAccount(child, rows.get(child.account_id));
+      appendOverviewAccount(account, info, group, index, stale.statuses);
+      for (const child of info.children) appendOverviewAccount(child, rows.get(child.account_id), undefined, undefined, stale.statuses);
     }
   }
   refreshAccountRows(rows);
 }
 
-function appendOverviewAccount(account, info, group, index) {
+function appendOverviewAccount(account, info, group, index, statuses = new Map()) {
   const row = document.createElement("tr");
   row.dataset.accountRow = account.account_id;
   if (!info.root) {
@@ -438,7 +449,21 @@ function appendOverviewAccount(account, info, group, index) {
     share.textContent = "—";
   }
   row.append(cell(row, share, "num"));
-  row.append(cell(row, (info.root ? info.totalAsOf : account.as_of) || "—", "num faint"));
+  const asOf = (info.root ? info.totalAsOf : account.as_of) || "";
+  const dateCell = document.createElement("td");
+  dateCell.className = "num faint";
+  dateCell.textContent = asOf || "—";
+  if (statuses.get(account.account_id) === "stale") {
+    const days = daysBetween(asOf, localToday());
+    if (days != null) {
+      const badge = document.createElement("span");
+      badge.className = "stale-badge";
+      badge.textContent = `· ${days} 天未更新`;
+      badge.title = `超过 ${staleAfterDays} 天未更新`;
+      dateCell.append(badge);
+    }
+  }
+  row.append(dateCell);
   const action = document.createElement("td");
   action.className = "account-action";
   if (showLoanAction(account)) action.append(loanActionButton(account));

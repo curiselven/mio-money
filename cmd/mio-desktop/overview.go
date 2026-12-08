@@ -46,6 +46,7 @@ type Overview struct {
 	Accounts          []OverviewAccount     `json:"accounts"`
 	History           []domain.HistoryPoint `json:"history"`
 	PendingCount      int                   `json:"pending_count"`
+	StaleAfterDays    int                   `json:"stale_after_days"`
 	Empty             bool                  `json:"empty"`
 }
 
@@ -103,6 +104,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 		Accounts:          make([]OverviewAccount, 0, len(active)),
 		History:           history.Points,
 		PendingCount:      len(pending) + len(purposeChanges),
+		StaleAfterDays:    domain.DefaultStaleAfterDays,
 		Empty:             len(active) == 0 && len(history.Points) == 0,
 	}
 	if len(history.Points) > 0 {
