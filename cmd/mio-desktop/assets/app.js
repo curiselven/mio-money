@@ -4,7 +4,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
-import { accountPnl, itemPnl } from "./holdings_pnl.mjs";
+import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
@@ -125,13 +125,6 @@ function signedMoney(cents) {
 
 function signedPercent(percent) {
   return `${percent > 0 ? "+" : ""}${percent.toFixed(2)}%`;
-}
-
-function quantityLabel(quantity) {
-  if (!quantity) return "";
-  const [whole, fraction] = String(quantity).split(".");
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return `${fraction == null ? grouped : `${grouped}.${fraction}`} 份`;
 }
 
 function errorText(error) {

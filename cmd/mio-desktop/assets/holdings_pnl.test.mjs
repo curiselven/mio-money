@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { itemPnl, accountPnl } from "./holdings_pnl.mjs";
+import { itemPnl, accountPnl, quantityLabel } from "./holdings_pnl.mjs";
 
 // 防止把有成本的盈利持仓算成未填成本。
 test("盈利持仓返回正浮动盈亏和收益率", () => {
@@ -79,6 +79,14 @@ test("成本合计为零时账户不显示收益率", () => {
 test("空账户汇总为零且没有收益率", () => {
   assert.deepEqual(accountPnl(), { marketCents: 0, costCents: 0, pnlCents: 0, percent: null, counted: 0, missing: 0 });
   assert.deepEqual(accountPnl([]), { marketCents: 0, costCents: 0, pnlCents: 0, percent: null, counted: 0, missing: 0 });
+});
+
+// 防止份额经过浮点转换丢精度，或长整数看起来难读。
+test("份额按千位分组且保留存储的小数位", () => {
+  assert.equal(quantityLabel("4200"), "4,200 份");
+  assert.equal(quantityLabel("32000.50"), "32,000.50 份");
+  assert.equal(quantityLabel("1000000"), "1,000,000 份");
+  assert.equal(quantityLabel(""), "");
 });
 
 console.log("holdings_pnl: ok");

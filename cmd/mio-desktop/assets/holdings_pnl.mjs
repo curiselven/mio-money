@@ -1,3 +1,10 @@
+export function quantityLabel(quantity) {
+  if (!quantity) return "";
+  const [whole, fraction] = String(quantity).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${fraction == null ? grouped : `${grouped}.${fraction}`} 份`;
+}
+
 // 浮动盈亏 = 市值 - 成本。成本可选：null 或缺失都表示没有成本。
 export function itemPnl(item = {}) {
   const hasCost = item.cost_cents != null;
