@@ -208,7 +208,22 @@ func changeLines(from, to *Snapshot) []ChangeLine {
 		}
 		fromQty, okFrom := new(big.Rat).SetString(o.Quantity)
 		toQty, okTo := new(big.Rat).SetString(n.Quantity)
-		if okFrom && okTo && fromQty.Sign() > 0 && toQty.Sign() > 0 {
+		fromPositive := okFrom && fromQty.Sign() > 0
+		toPositive := okTo && toQty.Sign() > 0
+		switch {
+		case fromPositive && quantityIsZero(n.Quantity):
+			// Matched by code or name, then explicitly closed at the end date.
+			flow, effect := change, int64(0)
+			line.EstimatedFlowCents = &flow
+			line.EstimatedPriceEffectCents = &effect
+			line.Status = ChangeCleared
+		case toPositive && quantityIsZero(o.Quantity):
+			// Matched by code or name from an explicit zero at the start date.
+			flow, effect := change, int64(0)
+			line.EstimatedFlowCents = &flow
+			line.EstimatedPriceEffectCents = &effect
+			line.Status = ChangeNew
+		case fromPositive && toPositive:
 			priceTo := new(big.Rat).Quo(new(big.Rat).SetInt64(n.MarketValueCents), toQty)
 			flow := roundRatCents(new(big.Rat).Mul(new(big.Rat).Sub(toQty, fromQty), priceTo))
 			effect := change - flow

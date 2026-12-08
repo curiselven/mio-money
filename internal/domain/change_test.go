@@ -133,6 +133,64 @@ func TestExplainChangeNewAndCleared(t *testing.T) {
 	}
 }
 
+// 防止把显式清零的持仓当成缺少份额；流向应等于市值差额。
+func TestExplainChangeExplicitZeroCleared(t *testing.T) {
+	svc := newChangeTestService(t)
+	account := newChangeAccount(t, svc, "示例基金账户", domain.AccountFund, "")
+	submitChangeSnapshot(t, svc, account.ID, "2026-01-01", nil, []domain.Item{
+		{Name: "虚构标的", Code: "ZERO01", Quantity: "10", MarketValueCents: 10_000},
+	})
+	submitChangeSnapshot(t, svc, account.ID, "2026-02-01", nil, []domain.Item{
+		{Name: "虚构标的", Code: "ZERO01", Quantity: "0", MarketValueCents: 0},
+	})
+
+	explanation, err := svc.ExplainChange(context.Background(), "2026-01-01", "2026-02-01", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(explanation.Accounts) != 1 || len(explanation.Accounts[0].Items) != 1 {
+		t.Fatalf("explanation = %+v", explanation)
+	}
+	item := explanation.Accounts[0].Items[0]
+	if item.Status != domain.ChangeCleared || item.ChangeCents != -10_000 ||
+		item.EstimatedFlowCents == nil || *item.EstimatedFlowCents != -10_000 ||
+		item.EstimatedPriceEffectCents == nil || *item.EstimatedPriceEffectCents != 0 {
+		t.Fatalf("cleared item = %+v", item)
+	}
+	if item.FromQuantity != "10" || item.ToQuantity != "0" {
+		t.Fatalf("quantities = %+v", item)
+	}
+}
+
+// 防止把从零开始建仓的持仓当成缺少份额；流向应等于市值差额。
+func TestExplainChangeExplicitZeroNew(t *testing.T) {
+	svc := newChangeTestService(t)
+	account := newChangeAccount(t, svc, "示例基金账户", domain.AccountFund, "")
+	submitChangeSnapshot(t, svc, account.ID, "2026-01-01", nil, []domain.Item{
+		{Name: "虚构标的", Code: "ZERO02", Quantity: "0", MarketValueCents: 0},
+	})
+	submitChangeSnapshot(t, svc, account.ID, "2026-02-01", nil, []domain.Item{
+		{Name: "虚构标的", Code: "ZERO02", Quantity: "5", MarketValueCents: 5_000},
+	})
+
+	explanation, err := svc.ExplainChange(context.Background(), "2026-01-01", "2026-02-01", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(explanation.Accounts) != 1 || len(explanation.Accounts[0].Items) != 1 {
+		t.Fatalf("explanation = %+v", explanation)
+	}
+	item := explanation.Accounts[0].Items[0]
+	if item.Status != domain.ChangeNew || item.ChangeCents != 5_000 ||
+		item.EstimatedFlowCents == nil || *item.EstimatedFlowCents != 5_000 ||
+		item.EstimatedPriceEffectCents == nil || *item.EstimatedPriceEffectCents != 0 {
+		t.Fatalf("new item = %+v", item)
+	}
+	if item.FromQuantity != "0" || item.ToQuantity != "5" {
+		t.Fatalf("quantities = %+v", item)
+	}
+}
+
 // 防止缺份额时用期末市值除以零或编造一个流向。
 func TestExplainChangeMissingQuantityIsUnpriced(t *testing.T) {
 	svc := newChangeTestService(t)
