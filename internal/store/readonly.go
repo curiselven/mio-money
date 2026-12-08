@@ -88,6 +88,10 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	return nil
 }
 
+// LatestSchemaVersion returns the highest migration version embedded in this
+// binary. Backup validation uses it to refuse databases from newer builds.
+func LatestSchemaVersion() (int, error) { return latestSchemaVersion() }
+
 func latestSchemaVersion() (int, error) {
 	entries, err := migrations.ReadDir("migrations")
 	if err != nil {

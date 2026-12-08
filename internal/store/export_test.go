@@ -1,0 +1,201 @@
+package store
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/curiselven/mio-money/internal/domain"
+)
+
+// 防止导出漏掉归档账户、待确认快照或持仓明细，或把内容、审计和凭据带出去。
+func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "export.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	now := time.Now().UTC().Truncate(time.Second)
+	mustExec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := st.db.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	if err := st.UpsertAccount(ctx, &domain.Account{
+		ID: "acc_active", Name: "虚构主账户", Platform: "broker", Type: domain.AccountFund,
+		Currency: "CNY", Owner: "示例成员A", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertAccount(ctx, &domain.Account{
+		ID: "acc_archived", Name: "虚构旧账户", Type: domain.AccountCash,
+		Currency: "CNY", Archived: true, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(`INSERT INTO purposes(id, name, target_cents) VALUES ('vacation', '旅行', 500000)`)
+	mustExec(`UPDATE accounts SET purpose_id = 'vacation' WHERE id = 'acc_active'`)
+
+	cost := int64(123_400)
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_confirmed", AccountID: "acc_active", AsOf: "2026-11-01",
+		Status: domain.StatusConfirmed, Source: domain.SourceMCP, SourceNote: "虚构来源",
+		Currency: "CNY", CashCents: ptrInt64(50_000),
+		Items: []domain.Item{
+			{Name: "虚构基金", Code: "000001", Quantity: "12.345", MarketValueCents: 200_000, CostCents: &cost, Note: "底仓"},
+			{Name: "虚构股票", Code: "600000", Quantity: "3", MarketValueCents: 90_000},
+		},
+		CreatedAt: now, ConfirmedAt: &now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_pending", AccountID: "acc_active", AsOf: "2026-11-02",
+		Status: domain.StatusPending, Source: domain.SourceScreenshot, Currency: "CNY",
+		CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_rejected", AccountID: "acc_archived", AsOf: "2026-11-03",
+		Status: domain.StatusRejected, Source: domain.SourceManual, Currency: "CNY",
+		CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := st.UpsertLoan(ctx, &domain.LoanTerms{
+		AccountID: "acc_archived", AnchorDate: "2026-10-01", AnchorPrincipalCents: 9_000_000,
+		AnnualRate: "3.10", Method: domain.LoanEqualInstallment, DayCount: domain.Act365,
+		PaymentDay: 10, RemainingPeriods: 24, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertLoanHistory(ctx, &domain.LoanHistory{
+		AccountID: "acc_archived", OriginalPrincipalCents: 10_000_000,
+		FirstPaymentDate: "2026-01-10", TotalPeriods: 36, Method: domain.LoanEqualInstallment,
+		InitialAnnualRate: "3.50", RateChanges: []domain.LoanRateChange{
+			{Date: "2026-11-01", AnnualRate: "3.10", PrincipalRule: domain.PrincipalFixedPayment},
+		},
+		Prepayments: []domain.LoanPrepayment{{Date: "2026-12-01", AmountCents: 100_000, Mode: domain.PrepayShortenPeriods}},
+		CreatedAt:   now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	mustExec(`INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at)
+		VALUES ('confirm', 'acc_active', 'snp_confirmed', '审计哨兵', '2026-11-01T00:00:00Z')`)
+	mustExec(`INSERT INTO content_changes(id, kind, path, target_status, vault, original_hash, reason, status, created_at)
+		VALUES ('cc1', 'create', '内容哨兵.md', 'drafts', 'vault', 'hash', '内容哨兵', 'pending', '2026-11-01T00:00:00Z')`)
+	mustExec(`INSERT INTO module_settings(id, settings) VALUES (1, '{"content":{"enabled":true},"marker":"模块哨兵"}')`)
+	mustExec(`INSERT INTO purpose_changes(id, preview, status, created_at) VALUES ('pc1', '{}', 'pending', '2026-11-01T00:00:00Z')`)
+	mustExec(`UPDATE preferences SET account_layout = '{"marker":"偏好哨兵"}' WHERE id = 1`)
+
+	doc, err := st.ExportData(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if doc.Format != ExportFormat || doc.FormatVersion != 1 {
+		t.Fatalf("format = %s/%d", doc.Format, doc.FormatVersion)
+	}
+	if _, err := time.Parse(time.RFC3339, doc.ExportedAt); err != nil {
+		t.Fatalf("exported_at = %q: %v", doc.ExportedAt, err)
+	}
+	latest, err := LatestSchemaVersion()
+	if err != nil || doc.SchemaVersion != latest {
+		t.Fatalf("schema_version = %d, latest = %d, err = %v", doc.SchemaVersion, latest, err)
+	}
+
+	if len(doc.Accounts) != 2 {
+		t.Fatalf("accounts = %+v", doc.Accounts)
+	}
+	var active, archived *domain.Account
+	for i := range doc.Accounts {
+		switch doc.Accounts[i].ID {
+		case "acc_active":
+			active = &doc.Accounts[i]
+		case "acc_archived":
+			archived = &doc.Accounts[i]
+		}
+	}
+	if active == nil || active.PurposeID != "vacation" || active.Owner != "示例成员A" {
+		t.Fatalf("active account = %+v", active)
+	}
+	if archived == nil || !archived.Archived {
+		t.Fatalf("archived account = %+v", archived)
+	}
+
+	if len(doc.Purposes) != 7 {
+		t.Fatalf("purposes = %+v", doc.Purposes)
+	}
+	names := make([]string, len(doc.Purposes))
+	for i, purpose := range doc.Purposes {
+		names[i] = purpose.Name
+	}
+	sort.Strings(names)
+	if strings.Join(names, ",") != "养老,子女教育,应急金,旅行,日常开销,未分类,长期投资" {
+		t.Fatalf("purpose names = %v", names)
+	}
+
+	if len(doc.Snapshots) != 3 {
+		t.Fatalf("snapshots = %+v", doc.Snapshots)
+	}
+	byID := map[string]domain.Snapshot{}
+	for _, snapshot := range doc.Snapshots {
+		byID[snapshot.ID] = snapshot
+	}
+	confirmed, ok := byID["snp_confirmed"]
+	if !ok || confirmed.Status != domain.StatusConfirmed || len(confirmed.Items) != 2 {
+		t.Fatalf("confirmed snapshot = %+v", confirmed)
+	}
+	if confirmed.Items[0].Quantity != "12.345" || confirmed.Items[0].CostCents == nil ||
+		*confirmed.Items[0].CostCents != cost || confirmed.Items[0].MarketValueCents != 200_000 {
+		t.Fatalf("item = %+v", confirmed.Items[0])
+	}
+	if byID["snp_pending"].Status != domain.StatusPending || byID["snp_pending"].Items == nil {
+		t.Fatalf("pending snapshot = %+v", byID["snp_pending"])
+	}
+	if byID["snp_rejected"].Status != domain.StatusRejected {
+		t.Fatalf("rejected snapshot = %+v", byID["snp_rejected"])
+	}
+
+	if len(doc.Loans) != 1 || doc.Loans[0].DayCount != domain.Act365 || doc.Loans[0].RemainingPeriods != 24 {
+		t.Fatalf("loans = %+v", doc.Loans)
+	}
+	if len(doc.LoanHistories) != 1 || len(doc.LoanHistories[0].RateChanges) != 1 ||
+		len(doc.LoanHistories[0].Prepayments) != 1 {
+		t.Fatalf("loan histories = %+v", doc.LoanHistories)
+	}
+
+	data, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document map[string]json.RawMessage
+	if err := json.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans", "purposes", "schema_version", "snapshots"}
+	gotKeys := make([]string, 0, len(document))
+	for key := range document {
+		gotKeys = append(gotKeys, key)
+	}
+	sort.Strings(gotKeys)
+	if strings.Join(gotKeys, ",") != strings.Join(wantKeys, ",") {
+		t.Fatalf("top-level keys = %v", gotKeys)
+	}
+	for _, sentinel := range []string{"审计哨兵", "内容哨兵", "模块哨兵", "偏好哨兵", "cc1", "pc1", "audit_log", "content_changes", "module_settings", "preferences"} {
+		if strings.Contains(string(data), sentinel) {
+			t.Fatalf("export leaked %q", sentinel)
+		}
+	}
+}
+
+func ptrInt64(v int64) *int64 { return &v }
