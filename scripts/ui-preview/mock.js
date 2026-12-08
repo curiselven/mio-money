@@ -60,8 +60,8 @@
         value_cents: w(386520.4),
         share_percent: 15.18,
         items: [
-          { name: "虚构科技A", code: "600001", quantity: "4200", market_value_cents: w(226400.4) },
-          { name: "虚构宽基ETF", code: "510001", quantity: "125000", market_value_cents: w(160120) },
+          { name: "虚构科技A", code: "600001", quantity: "4200", market_value_cents: w(226400.4), cost_cents: w(180000) },
+          { name: "虚构宽基ETF", code: "510001", quantity: "125000", market_value_cents: w(160120), cost_cents: w(175000) },
         ],
         parent_id: "acc_broker",
         has_children: false,
@@ -98,8 +98,8 @@
         value_cents: w(1505139),
         share_percent: 59.1,
         items: [
-          { name: "虚构成长混合", code: "000001", quantity: "32000.50", market_value_cents: w(684205.5) },
-          { name: "虚构稳健债券", code: "000003", quantity: "68000", market_value_cents: w(820933.5) },
+          { name: "虚构成长混合", code: "000001", quantity: "32000.50", market_value_cents: w(684205.5), cost_cents: w(600000) },
+          { name: "虚构稳健债券", code: "000003", quantity: "68000", market_value_cents: w(820933.5), cost_cents: w(860000) },
         ],
         parent_id: "acc_fund",
         has_children: false,
@@ -949,6 +949,15 @@
   async function boot() {
     try {
       await waitFor(() => document.querySelector("#overview-view:not([hidden]) #accounts tr"));
+      if (params.get("expand")) {
+        const withItems = new Set(overview.accounts.filter((a) => (a.items || []).length).map((a) => a.account_id));
+        for (const account of overview.accounts) {
+          if (account.parent_id && withItems.has(account.account_id)) withItems.add(account.parent_id);
+        }
+        for (const toggle of document.querySelectorAll("#accounts [data-account-toggle]")) {
+          if (withItems.has(toggle.dataset.accountToggle)) toggle.click();
+        }
+      }
       if (page === "account-edit") {
         await openPage("accounts");
         const group = '#accounts-tree [data-group="investment"]';
