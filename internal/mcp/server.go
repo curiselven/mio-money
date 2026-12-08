@@ -238,6 +238,17 @@ func queryServer(svc *domain.Service) *sdk.Server {
 	})
 
 	sdk.AddTool(server, &sdk.Tool{
+		Name:        "explain_change",
+		Description: "Explain why net worth changed between two dates per account and holding. from is required (YYYY-MM-DD); to defaults to today and must not be earlier than from. Uses confirmed snapshots and scheduled loan balances. For a holding with usable positive quantities in both snapshots, the quantity change is valued at the end price as estimated flow and the rest of the value change is the estimated price effect; otherwise estimates are omitted and the line is unpriced. Holdings only in the end snapshot are new; holdings only in the start snapshot are cleared.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in ExplainChangeInput) (*sdk.CallToolResult, domain.ChangeExplanation, error) {
+		explanation, err := svc.ExplainChange(ctx, in.From, in.To, in.ExcludeRealEstate)
+		if err != nil {
+			return nil, domain.ChangeExplanation{}, err
+		}
+		return nil, *explanation, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        "list_pending",
 		Description: "List snapshots and purpose changes waiting for confirmation.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, _ EmptyInput) (*sdk.CallToolResult, PendingOutput, error) {

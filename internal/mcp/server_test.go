@@ -42,7 +42,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	}
 	want := []string{
 		"submit_snapshot", "confirm_snapshot", "reject_snapshot", "undo_snapshot", "upsert_account",
-		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "list_pending",
+		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "explain_change", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
 	}
@@ -95,6 +95,17 @@ func TestToolsRoundTrip(t *testing.T) {
 	call(t, session, "get_net_worth", map[string]any{"as_of": "2026-11-01"}, &nw)
 	if nw.NetCents != 300_000 {
 		t.Fatalf("net worth = %+v", nw)
+	}
+
+	var change domain.ChangeExplanation
+	call(t, session, "explain_change", map[string]any{"from": "2026-10-01", "to": "2026-11-01"}, &change)
+	if change.ChangeCents != 300_000 || len(change.Accounts) != 1 {
+		t.Fatalf("change = %+v", change)
+	}
+	accountChange := change.Accounts[0]
+	if accountChange.CashChangeCents != 100_000 || len(accountChange.Items) != 1 ||
+		accountChange.Items[0].Status != domain.ChangeNew || accountChange.Items[0].ChangeCents != 200_000 {
+		t.Fatalf("change detail = %+v", accountChange)
 	}
 
 	var create domain.PurposeChange
