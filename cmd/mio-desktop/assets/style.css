@@ -393,6 +393,8 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .accounts-table .sub td { background: var(--hover-sub); color: var(--ink-warm); font-size: var(--text-sm); }
 .accounts-table .sub td.l { padding-left: 32px; }
 .accounts-table .loan-sub td { padding: var(--space-2-5) var(--space-3); }
+.accounts-table .pnl-summary .up { color: var(--green); }
+.accounts-table .pnl-summary .down { color: var(--red); }
 
 .tag {
   display: inline-block;

@@ -4,6 +4,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
+import { accountPnl, itemPnl } from "./holdings_pnl.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
@@ -124,6 +125,13 @@ function signedMoney(cents) {
 
 function signedPercent(percent) {
   return `${percent > 0 ? "+" : ""}${percent.toFixed(2)}%`;
+}
+
+function quantityLabel(quantity) {
+  if (!quantity) return "";
+  const [whole, fraction] = String(quantity).split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${fraction == null ? grouped : `${grouped}.${fraction}`} 份`;
 }
 
 function errorText(error) {
@@ -453,7 +461,31 @@ function appendOverviewAccount(account, info, group, index) {
     });
   }
 
-  for (const item of account.items || []) {
+  const items = account.items || [];
+  const total = accountPnl(items);
+  if (total.counted > 0 || total.missing > 0) {
+    const sub = document.createElement("tr");
+    sub.className = "sub pnl-summary";
+    sub.dataset.detailFor = account.account_id;
+    if (!info.root) sub.dataset.parent = account.parent_id;
+    const td = document.createElement("td");
+    td.className = "l";
+    td.colSpan = 5;
+    if (total.counted > 0) {
+      td.append(`持仓市值 ${money(total.marketCents)} · 持仓成本 ${money(total.costCents)} · 浮动盈亏 `);
+      const change = document.createElement("span");
+      change.className = `num${total.pnlCents > 0 ? " up" : total.pnlCents < 0 ? " down" : ""}`;
+      change.textContent = signedMoney(total.pnlCents)
+        + (total.percent == null ? "" : `（${signedPercent(total.percent)}）`);
+      td.append(change);
+      if (total.missing > 0) td.append(` · ${total.missing} 条未填成本`);
+    } else {
+      td.textContent = `${total.missing} 条持仓未填成本`;
+    }
+    sub.append(td);
+    accountsBody.append(sub);
+  }
+  for (const item of items) {
     const sub = document.createElement("tr");
     sub.className = "sub";
     sub.dataset.detailFor = account.account_id;
@@ -466,10 +498,26 @@ function appendOverviewAccount(account, info, group, index) {
       code.textContent = ` ${item.code}`;
       itemName.append(code);
     }
+    if (item.quantity) {
+      const quantity = document.createElement("span");
+      quantity.className = "num faint";
+      quantity.textContent = ` ${quantityLabel(item.quantity)}`;
+      itemName.append(quantity);
+    }
     sub.append(cell(sub, itemName, "l"));
     sub.append(cell(sub, money(item.market_value_cents), "num"));
-    sub.append(cell(sub, item.quantity ? `${item.quantity} 份` : "", "num"));
-    sub.append(cell(sub, ""), cell(sub, ""));
+    const pnl = itemPnl(item);
+    if (!pnl.hasCost) {
+      sub.append(cell(sub, "未填成本", "num muted"));
+    } else {
+      const change = document.createElement("span");
+      change.className = `num delta${pnl.pnlCents > 0 ? " up" : pnl.pnlCents < 0 ? " down" : ""}`;
+      change.textContent = signedMoney(pnl.pnlCents)
+        + (pnl.percent == null ? "" : `（${signedPercent(pnl.percent)}）`);
+      sub.append(cell(sub, change));
+    }
+    sub.append(cell(sub, item.cost_cents == null ? "—" : money(item.cost_cents), "num faint"));
+    sub.append(cell(sub, ""));
     accountsBody.append(sub);
   }
   if (account.cash_cents != null) {
