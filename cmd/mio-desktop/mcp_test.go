@@ -116,7 +116,7 @@ func TestDesktopMCPStartsWritableAndStopsOnQuit(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	want := []string{"confirm_purpose_change", "confirm_snapshot", "get_history", "get_holdings", "get_loan", "get_loan_history", "get_net_worth", "get_purpose_progress", "list_accounts", "list_pending", "reconcile_loan_history", "reject_purpose_change", "reject_snapshot", "set_loan_history", "set_loan_terms", "submit_purpose_change", "submit_snapshot", "undo_snapshot", "upsert_account"}
+	want := []string{"confirm_purpose_change", "confirm_snapshot", "get_data_health", "get_history", "get_holdings", "get_loan", "get_loan_history", "get_net_worth", "get_purpose_progress", "list_accounts", "list_pending", "reconcile_loan_history", "reject_purpose_change", "reject_snapshot", "set_loan_history", "set_loan_terms", "submit_purpose_change", "submit_snapshot", "undo_snapshot", "upsert_account"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("desktop tools: %v", names)
 	}

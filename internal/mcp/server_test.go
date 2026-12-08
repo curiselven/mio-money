@@ -42,7 +42,7 @@ func TestToolsRoundTrip(t *testing.T) {
 	}
 	want := []string{
 		"submit_snapshot", "confirm_snapshot", "reject_snapshot", "undo_snapshot", "upsert_account",
-		"list_accounts", "get_holdings", "get_net_worth", "get_history", "list_pending",
+		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
 	}

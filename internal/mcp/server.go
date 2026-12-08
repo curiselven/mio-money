@@ -194,6 +194,17 @@ func queryServer(svc *domain.Service) *sdk.Server {
 	})
 
 	sdk.AddTool(server, &sdk.Tool{
+		Name:        "get_data_health",
+		Description: "Active accounts with their latest confirmed snapshot date, days since, and fresh/stale/missing status, plus pending snapshot and purpose-change counts. The default threshold is 30 days. Use it to decide what to collect next.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in DataHealthInput) (*sdk.CallToolResult, domain.DataHealth, error) {
+		health, err := svc.DataHealth(ctx, in.StaleAfterDays, "")
+		if err != nil {
+			return nil, domain.DataHealth{}, err
+		}
+		return nil, *health, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_holdings",
 		Description: "Current holdings from confirmed observations and scheduled loan balances, for one account or all accounts when account_id is omitted.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in OptionalAccountIDInput) (*sdk.CallToolResult, HoldingsOutput, error) {
