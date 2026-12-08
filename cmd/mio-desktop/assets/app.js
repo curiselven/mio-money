@@ -465,7 +465,7 @@ function appendOverviewAccount(account, info, group, index) {
     td.className = "l";
     td.colSpan = 5;
     if (total.counted > 0) {
-      td.append(`持仓市值 ${money(total.marketCents)} · 持仓成本 ${money(total.costCents)} · 浮动盈亏 `);
+      td.append(`持仓成本 ${money(total.costCents)} · 浮动盈亏 `);
       const change = document.createElement("span");
       change.className = `num${total.pnlCents > 0 ? " up" : total.pnlCents < 0 ? " down" : ""}`;
       change.textContent = signedMoney(total.pnlCents)
@@ -500,16 +500,21 @@ function appendOverviewAccount(account, info, group, index) {
     sub.append(cell(sub, itemName, "l"));
     sub.append(cell(sub, money(item.market_value_cents), "num"));
     const pnl = itemPnl(item);
+    let pnlCell;
     if (!pnl.hasCost) {
-      sub.append(cell(sub, "未填成本", "num muted"));
+      pnlCell = cell(sub, "未填成本", "num muted");
     } else {
       const change = document.createElement("span");
       change.className = `num delta${pnl.pnlCents > 0 ? " up" : pnl.pnlCents < 0 ? " down" : ""}`;
       change.textContent = signedMoney(pnl.pnlCents)
         + (pnl.percent == null ? "" : `（${signedPercent(pnl.percent)}）`);
-      sub.append(cell(sub, change));
+      pnlCell = cell(sub, change, "num");
     }
-    sub.append(cell(sub, item.cost_cents == null ? "—" : money(item.cost_cents), "num faint"));
+    pnlCell.title = "浮动盈亏 = 市值 − 成本";
+    sub.append(pnlCell);
+    const costCell = cell(sub, item.cost_cents == null ? "—" : money(item.cost_cents), "num faint");
+    costCell.title = "持仓成本";
+    sub.append(costCell);
     sub.append(cell(sub, ""));
     accountsBody.append(sub);
   }
