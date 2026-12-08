@@ -40,6 +40,7 @@ func main() {
 	}
 	pending := NewPendingService(svc)
 	overview := NewOverviewService(svc)
+	changes := NewChangeService(svc)
 	loans := NewLoanService(svc)
 	efundImport := NewEfundService(svc, st, *dbPath)
 	accounts := NewAccountService(svc, st)
@@ -51,6 +52,7 @@ func main() {
 			application.NewService(&ContentService{st}),
 			application.NewService(&PurposeService{svc}),
 			application.NewService(overview),
+			application.NewService(changes),
 			application.NewService(loans),
 			application.NewService(efundImport),
 			application.NewService(accounts),
