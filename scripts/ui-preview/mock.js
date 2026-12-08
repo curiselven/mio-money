@@ -4,6 +4,18 @@
   const params = new URLSearchParams(window.location.search);
   const page = params.get("page") || "home";
   const w = (yuan) => Math.round(yuan * 100);
+
+  // Fixtures are dated 2026-10-18. Freeze the browser clock there so relative
+  // dates (staleness, loan next payments) stay consistent across previews.
+  const RealDate = Date;
+  const MOCK_NOW = new RealDate(2026, 9, 18, 12, 0, 0).getTime();
+  class MockDate extends RealDate {
+    constructor(...args) {
+      super(...(args.length ? args : [MOCK_NOW]));
+    }
+    static now() { return MOCK_NOW; }
+  }
+  window.Date = MockDate;
   async function waitFor(check, timeout = 8000) {
     if (check()) return;
     await new Promise((resolve, reject) => {
@@ -31,6 +43,7 @@
     change_cents: w(24000),
     change_percent: 1.94,
     pending_count: 3,
+    stale_after_days: 30,
     empty: false,
     history: [
       { as_of: "2026-05-18", value_cents: w(1102000) },
@@ -94,7 +107,7 @@
         account_id: "acc_fund_core",
         name: "示例组合C",
         type: "fund",
-        as_of: "2026-10-18",
+        as_of: "2026-09-01",
         value_cents: w(1505139),
         share_percent: 59.1,
         items: [
@@ -110,7 +123,7 @@
         account_id: "acc_cash",
         name: "示例现金",
         type: "cash",
-        as_of: "2026-10-18",
+        as_of: "2026-09-01",
         value_cents: w(42800),
         share_percent: 1.68,
         cash_cents: w(42800),
@@ -119,7 +132,7 @@
         has_children: false,
       },
       { account_id: "acc_home", name: "示例房产", type: "other", classification: "real_estate",
-        as_of: "2026-10-18", value_cents: w(800000), items: [] },
+        as_of: "2026-09-01", value_cents: w(800000), items: [] },
       { account_id: "acc_card", as_of: "2026-10-18", value_cents: w(-1200), items: [] },
       { account_id: "acc_new", name: "示例备用账户", type: "other", value_cents: 0, items: [] },
       {
@@ -163,8 +176,8 @@
     accounts: [
       { id: "acc_broker", platform: "示例证券平台 A", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_fund", platform: "示例基金平台 B", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
-      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-18", can_update_amount: true },
-      { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-10-18", can_update_amount: true },
+      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-09-01", can_update_amount: true },
+      { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-09-01", can_update_amount: true },
       { id: "acc_loan", platform: "示例贷款平台 D", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
       { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18", can_update_amount: true },
       { id: "acc_archive", name: "示例旧账户", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
@@ -174,7 +187,7 @@
       { id: "acc_growth", name: "示例组合A", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "acc_broker", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(386520.4), latest_as_of: "2026-10-18" },
       { id: "acc_dividend", name: "示例组合B", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "acc_broker", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(612340.6), latest_as_of: "2026-10-18" },
       { id: "acc_watch", name: "示例旧组合", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "acc_broker", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
-      { id: "acc_fund_core", name: "示例组合C", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "acc_fund", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(1505139), latest_as_of: "2026-10-18" },
+      { id: "acc_fund_core", name: "示例组合C", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "acc_fund", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(1505139), latest_as_of: "2026-09-01" },
       { id: "acc_unknown", name: "示例待核对组合", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "acc_fund", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: 0, latest_as_of: "2026-10-18" },
       { id: "acc_big", name: "示例大额组合", type: "mixed", currency: "CNY", owner: "示例成员A", parent_id: "acc_fund", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(12345678.9), latest_as_of: "2026-10-17" },
     ],

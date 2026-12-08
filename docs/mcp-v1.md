@@ -96,6 +96,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | 工具 | 作用 |
 |---|---|
 | `list_accounts()` | 账户列表及各自最近快照日期 |
+| `get_data_health(stale_after_days?)` | 各活跃账户最新已确认快照日期、距今天数与 fresh/stale/missing 状态，以及待确认快照和用途变更数量。阈值默认 30 天 |
 | `get_holdings(account_id?)` | 当前持仓，可按账户过滤。有计划的贷款按下方余额规则估值 |
 | `get_net_worth(as_of?, exclude_real_estate?)` | 默认包含房产和房贷。传 true 后，总额及分组排除标记的不动产账户树。MCP 默认口径独立于桌面勾选框 |
 | `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列 |
@@ -104,6 +105,10 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
+
+### 数据新鲜度
+
+`get_data_health` 只列出活跃账户，归档账户和归档账户下的组合除外。账户的有效日期取它自己与其下级组合中最近的一次已确认快照，因为余额按账户树汇总。日期正好等于阈值算 `fresh`；超过阈值算 `stale`；整棵树都没有快照算 `missing`，此时不返回 `days_since`。`stale_after_days` 默认 30，可设为 1-3650。返回中的 `pending_snapshots` 和 `pending_purpose_changes` 是尚未确认的数量。
 
 ### 本地文库与内容待确认
 

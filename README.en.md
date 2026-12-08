@@ -52,6 +52,7 @@
 - **Bank reconciliation**: copy a few monthly payment, principal and interest figures from the bank app; `reconcile_loan_history` infers the rate-change date and principal rule. Reconciliation is read-only; write only after you confirm.
 - **Fund E-account import**: read xlsx or encrypted zip files in the desktop app, map trade accounts to accounts/portfolios, review diffs, and write through the existing snapshot confirmation flow. Targets can be imported one by one; confirmed imports can be undone by snapshot. See [`docs/efund-import.md`](docs/efund-import.md).
 - **Holding P&L**: the overview shows unrealized profit and loss (market value minus cost) and its return per account and per holding. Cost is optional; a holding without cost shows “未填成本” and is excluded from the account totals.
+- **Data freshness**: the overview marks accounts whose latest snapshot is more than 30 days old and counts them next to the account total. The MCP `get_data_health` tool reports each account’s snapshot date, days since, and fresh/stale/missing status so an agent can decide what to collect next.
 - **One clear overview**: net worth, assets and liabilities, history chart, asset allocation, and per-loan remaining periods, next payment and paid totals in the desktop app. Mark properties, mortgages and credit cards in the account editor. The overview remembers whether to include real estate. Credit cards only show a plan action if they already have a plan.
 
 ## Quick start
