@@ -100,6 +100,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `get_holdings(account_id?)` | 当前持仓，可按账户过滤。有计划的贷款按下方余额规则估值 |
 | `get_net_worth(as_of?, exclude_real_estate?)` | 默认包含房产和房贷。传 true 后，总额及分组排除标记的不动产账户树。MCP 默认口径独立于桌面勾选框 |
 | `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列 |
+| `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填 |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
@@ -109,6 +110,14 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 ### 数据新鲜度
 
 `get_data_health` 只列出活跃账户，归档账户和归档账户下的组合除外。账户的有效日期取它自己与其下级组合中最近的一次已确认快照，因为余额按账户树汇总。日期正好等于阈值算 `fresh`；超过阈值算 `stale`；整棵树都没有快照算 `missing`，此时不返回 `days_since`。`stale_after_days` 默认 30，可设为 1-3650。返回中的 `pending_snapshots` 和 `pending_purpose_changes` 是尚未确认的数量。
+
+### 变化解释
+
+`explain_change` 读取与 `get_net_worth` 相同的有效余额：每个账户在指定日期的已确认快照，设有计划的贷款按计划计算。`from` 必填，`to` 省略时取今天，两者都必须是 `YYYY-MM-DD`；`from` 晚于 `to` 返回错误，同一天返回零变化。`exclude_real_estate` 与 `get_net_worth` 同口径，返回的 `from_net_cents`、`to_net_cents` 等于同一日期、同一口径下的净资产。
+
+每个有变动的账户返回期初、期末、变动、现金变动和持仓变动。有变动的持仓按 code 优先、其次 name 对齐：两侧份额都能解析为正数时，`estimated_flow_cents` =（期末份额 − 期初份额）× 期末价格，其中期末价格 = 期末市值 ÷ 期末份额，整笔精确计算后四舍五入到分；`estimated_price_effect_cents` = 变动 − 估算流向。只有一侧存在的持仓分别为 `new`（流向为期末市值）和 `cleared`（流向为期初市值的相反数）；份额缺失或不为正数时状态为 `unpriced`，两项估算省略，只返回市值差额。账户和持仓都按变动绝对值降序；没有变动且没有现金或持仓明细的账户不返回。
+
+估算把份额变化按期末价格折算成净买入/卖出，不区分分红、拆分或盘中交易时点，因此只用于解释方向。
 
 ### 本地文库与内容待确认
 
