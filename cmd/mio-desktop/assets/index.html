@@ -208,6 +208,20 @@
         <p>开启后，快照和用途变更进入待确认。超过阈值或有其他异常的快照需在桌面确认。</p>
       </section>
       <section class="panel guide">
+        <h2>数据与备份</h2>
+        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细和贷款，不含内容模块、变更记录、偏好和 MCP 凭据。恢复前必须先退出 Mio，再在终端运行下面的命令。</p>
+        <div class="form-actions data-actions">
+          <button id="data-backup" class="btn pri" type="button">立即备份</button>
+          <button id="data-choose" class="btn" type="button">选择备份文件…</button>
+          <button id="data-export" class="btn" type="button">导出数据</button>
+        </div>
+        <div id="data-restore-hint" class="data-restore" hidden>
+          <p>恢复前请先退出 Mio，然后在终端运行：</p>
+          <code id="data-restore-command"></code>
+        </div>
+        <p class="data-warning">备份和导出文件都包含财务数据，请妥善保管，不要分享或上传。</p>
+      </section>
+      <section class="panel guide">
         <h2>MCP 服务</h2>
         <label><input type="checkbox" id="mcp-autostart" aria-describedby="mcp-help" disabled> 启动时自动开启 MCP</label>
         <p id="mcp-help">下次启动 Mio 时生效。</p>

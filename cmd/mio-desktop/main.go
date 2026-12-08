@@ -54,6 +54,7 @@ func main() {
 			application.NewService(loans),
 			application.NewService(efundImport),
 			application.NewService(accounts),
+			application.NewService(NewDataService(st, *dbPath)),
 			application.NewService(newMCPService(*dbPath, *mcpAddr, svc, st)),
 		},
 		Assets: application.AssetOptions{

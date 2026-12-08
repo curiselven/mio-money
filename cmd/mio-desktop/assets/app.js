@@ -9,6 +9,7 @@ import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefin
 import { availableView, contentViews } from "./content.mjs";
 import { renderContentPending } from "./content_pending.mjs";
 import { bindContent } from "./content_view.mjs";
+import { bindDataBackup } from "./data_backup.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
@@ -3282,6 +3283,14 @@ refresh.addEventListener("click", () => {
   else if (currentView === "settings") showView("settings");
   else previewLoanForm();
 });
+
+bindDataBackup({
+  backup: document.getElementById("data-backup"),
+  choose: document.getElementById("data-choose"),
+  exportButton: document.getElementById("data-export"),
+  hint: document.getElementById("data-restore-hint"),
+  command: document.getElementById("data-restore-command"),
+}, call, showStatus, errorText);
 
 const loadMCPSettings = bindMCPSettings({
   toggle: document.getElementById("mcp-autostart"),

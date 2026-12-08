@@ -74,3 +74,37 @@ func TestEfundAssetsPresent(t *testing.T) {
 		t.Fatal("account_form.mjs is missing")
 	}
 }
+
+// 防止设置页的数据与备份入口或服务调用从桌面资源中漏掉。
+func TestBackupAssetsPresent(t *testing.T) {
+	index, err := assets.ReadFile("assets/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := assets.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{`id="data-backup"`, `id="data-choose"`, `id="data-export"`, `id="data-restore-command"`} {
+		if !strings.Contains(string(index), id) {
+			t.Fatalf("settings panel is missing %s", id)
+		}
+	}
+	if !strings.Contains(string(index), "数据与备份") {
+		t.Fatal("data and backup panel is missing")
+	}
+	if !strings.Contains(string(app), "bindDataBackup") {
+		t.Fatal("app.js does not bind the data panel")
+	}
+	module, err := assets.ReadFile("assets/data_backup.mjs")
+	if err != nil {
+		t.Fatal("data_backup.mjs is missing")
+	}
+	for _, method := range []string{"DataService.ChooseBackupDestination", "DataService.BackupTo",
+		"DataService.ChooseBackupSource", "DataService.InspectBackup", "DataService.ChooseExportDestination",
+		"DataService.ExportTo"} {
+		if !strings.Contains(string(module), method) {
+			t.Fatalf("data_backup.mjs is missing %s", method)
+		}
+	}
+}

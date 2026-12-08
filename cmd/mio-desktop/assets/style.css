@@ -1745,6 +1745,25 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 
 .form-actions .btn { min-width: 88px; }
 
+/* data & backup */
+.data-actions { justify-content: flex-start; flex-wrap: wrap; }
+.data-restore {
+  margin-top: var(--space-3);
+  padding: var(--space-2-5) var(--space-3);
+  background: var(--surface-note);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+}
+.data-restore p { margin: 0 0 var(--space-1-5); }
+.data-restore code {
+  display: block;
+  overflow-wrap: anywhere;
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+.guide p.data-warning { margin-top: var(--space-2); color: var(--amber-ink); }
+
 .account-forms { margin-bottom: 0; }
 
 /* pending */
