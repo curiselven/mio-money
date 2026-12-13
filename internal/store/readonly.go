@@ -69,8 +69,10 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Versions 12 through 14 add optional settings and content proposals. Asset queries still support v11.
-	if current >= 12 && current <= 14 {
+	// Versions 12 through 15 add optional settings, content proposals and
+	// grants. Asset queries still support v11; a pre-grant read-only CLI keeps
+	// its legacy token check until the desktop migrates the database.
+	if current >= 12 && current <= 15 {
 		current = 11
 	}
 	if version < current {
