@@ -10,8 +10,14 @@ import (
 	"github.com/curiselven/mio-money/internal/store"
 )
 
+// GrantClientRecorder attaches MCP clientInfo to the grant that authenticated
+// the request. A read-only server passes its grant store; stdio passes nil.
+type GrantClientRecorder interface {
+	RecordGrantClient(ctx context.Context, grantID, name, version string) error
+}
+
 func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
-	server := queryServer(svc)
+	server := queryServer(svc, st)
 	bindContentTools(server, st, true)
 
 	sdk.AddTool(server, &sdk.Tool{
@@ -162,17 +168,29 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 	return server
 }
 
-func NewReadOnlyServer(svc *domain.Service, st *store.Store) *sdk.Server {
-	server := queryServer(svc)
+func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder) *sdk.Server {
+	server := queryServer(svc, recorder)
 	bindContentTools(server, st, false)
 	return server
 }
 
-func queryServer(svc *domain.Service) *sdk.Server {
+func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server {
 	server := sdk.NewServer(&sdk.Implementation{
 		Name:    "mio-money",
 		Version: "0.1.0",
-	}, nil)
+	}, &sdk.ServerOptions{
+		InitializedHandler: func(ctx context.Context, req *sdk.InitializedRequest) {
+			grantID := GrantID(ctx)
+			if recorder == nil || grantID == "" {
+				return
+			}
+			var name, version string
+			if info := req.ClientInfo(); info != nil {
+				name, version = info.Name, info.Version
+			}
+			_ = recorder.RecordGrantClient(ctx, grantID, name, version)
+		},
+	})
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_purpose_progress",

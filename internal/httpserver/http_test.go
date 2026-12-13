@@ -22,8 +22,10 @@ import (
 const testToken = "0123456789abcdef01234567"
 
 func TestAuthenticationAndSourceChecks(t *testing.T) {
+	st := newGrantStore(t)
 	handler, err := httpserver.NewHandler(nil, httpserver.Config{
 		Token:        testToken,
+		Auth:         st,
 		AllowedCIDRs: []string{"127.0.0.1/32", "::1/128"},
 		SessionIdle:  time.Minute,
 	})
@@ -82,6 +84,87 @@ func TestStreamableHTTPClient(t *testing.T) {
 	}
 	if _, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_accounts", Arguments: map[string]any{}}); err != nil {
 		t.Fatalf("list_accounts: %v", err)
+	}
+}
+
+// 防止撤销授权后，已建立的会话还能继续拿到数据。
+func TestRevokedGrantIsRejectedOnNextRequest(t *testing.T) {
+	ctx := context.Background()
+	httpServer, client, st := newGrantTestServer(t, time.Minute)
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx,
+		&sdk.StreamableClientTransport{
+			Endpoint:             httpServer.URL,
+			HTTPClient:           client,
+			DisableStandaloneSSE: true,
+		}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if _, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_accounts", Arguments: map[string]any{}}); err != nil {
+		t.Fatal(err)
+	}
+
+	grants, err := st.ListGrants(ctx)
+	if err != nil || len(grants) != 1 {
+		t.Fatalf("grants = %+v, err=%v", grants, err)
+	}
+	if err := st.RevokeGrant(ctx, grants[0].ID, time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_accounts", Arguments: map[string]any{}}); err == nil && !result.IsError {
+		t.Fatal("a revoked grant still served a tool call")
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, httpServer.URL, strings.NewReader("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json, text/event-stream")
+	req.Header.Set("Mcp-Session-Id", session.ID())
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("status after revoke = %d, want 401", resp.StatusCode)
+	}
+}
+
+// 防止「最近连接」不更新，或 initialize 的 clientInfo 没有归到对应授权。
+func TestGrantRecordsLastSeenAndClientInfo(t *testing.T) {
+	ctx := context.Background()
+	httpServer, client, st := newGrantTestServer(t, time.Minute)
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "fictional-agent", Version: "3.2"}, nil).Connect(ctx,
+		&sdk.StreamableClientTransport{
+			Endpoint:             httpServer.URL,
+			HTTPClient:           client,
+			DisableStandaloneSSE: true,
+		}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	if _, err := session.ListTools(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		grants, err := st.ListGrants(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		grant := grants[0]
+		if grant.LastSeenAt != nil && grant.ClientName == "fictional-agent" && grant.ClientVersion == "3.2" {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("grant after connection = %+v", grant)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
@@ -150,16 +233,32 @@ func TestConfigValidation(t *testing.T) {
 
 func newTestServer(t *testing.T, sessionIdle time.Duration) (*httptest.Server, *http.Client) {
 	t.Helper()
+	httpServer, client, _ := newGrantTestServer(t, sessionIdle)
+	return httpServer, client
+}
+
+func newGrantStore(t *testing.T) *store.Store {
+	t.Helper()
 	st, err := store.Open(filepath.Join(t.TempDir(), "mio.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	if _, err := st.EnsureGrantForToken(t.Context(), testToken, "测试", store.GrantKindOther, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func newGrantTestServer(t *testing.T, sessionIdle time.Duration) (*httptest.Server, *http.Client, *store.Store) {
+	t.Helper()
+	st := newGrantStore(t)
 
 	handler, err := httpserver.NewHandler(
 		mioserver.NewServer(domain.NewService(st, 0.2), st),
 		httpserver.Config{
 			Token:        testToken,
+			Auth:         st,
 			AllowedCIDRs: []string{"127.0.0.1/32", "::1/128"},
 			SessionIdle:  sessionIdle,
 		},
@@ -179,7 +278,7 @@ func newTestServer(t *testing.T, sessionIdle time.Duration) (*httptest.Server, *
 		token: testToken,
 		base:  &http.Transport{DialContext: listener.dial},
 	}}
-	return httpServer, client
+	return httpServer, client, st
 }
 
 type bearerTransport struct {

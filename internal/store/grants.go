@@ -34,6 +34,9 @@ const (
 	GrantKindOther      = "other"
 )
 
+// GrantsSchemaVersion is the migration that adds the grants table.
+const GrantsSchemaVersion = 15
+
 // ErrGrantInvalid means the presented token has no active grant.
 var ErrGrantInvalid = errors.New("grant token is invalid or revoked")
 

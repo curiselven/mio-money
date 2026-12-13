@@ -1,7 +1,7 @@
 package httpserver
 
 import (
-	"crypto/subtle"
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -11,12 +11,22 @@ import (
 	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/curiselven/mio-money/internal/mcp"
+	"github.com/curiselven/mio-money/internal/store"
 )
 
 const MinTokenLength = 24
 
+// GrantAuthenticator resolves a bearer token to an active grant. store.Store
+// implements it; a pre-grant read-only database uses the legacy token check.
+type GrantAuthenticator interface {
+	AuthenticateGrant(ctx context.Context, token string) (string, error)
+}
+
 type Config struct {
 	Token        string
+	Auth         GrantAuthenticator
 	AllowedCIDRs []string
 	SessionIdle  time.Duration
 	peer         *peerIdentity
@@ -47,6 +57,9 @@ func NewHandler(server *sdk.Server, cfg Config) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Auth == nil {
+		return nil, errors.New("grant authenticator is required")
+	}
 
 	handler := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server {
 		return server
@@ -61,11 +74,20 @@ func NewHandler(server *sdk.Server, cfg Config) (http.Handler, error) {
 			return
 		}
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if !ok || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.Token)) != 1 {
+		if !ok {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
-		handler.ServeHTTP(w, r)
+		grantID, err := cfg.Auth.AuthenticateGrant(r.Context(), token)
+		if errors.Is(err, store.ErrGrantInvalid) {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		if err != nil {
+			http.Error(w, "authorization unavailable", http.StatusInternalServerError)
+			return
+		}
+		handler.ServeHTTP(w, r.WithContext(mcp.WithGrantID(r.Context(), grantID)))
 	}), nil
 }
 

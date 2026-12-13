@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net"
@@ -47,6 +48,9 @@ func ListenLoopback(addr string) (net.Listener, error) {
 }
 
 // ServeReadOnly owns the listener and a separate read-only database connection.
+// On a migrated database it authenticates grants and records last_seen_at
+// through a small read-write grant connection; pre-grant databases keep the
+// legacy token check until the desktop migrates them.
 func ServeReadOnly(ctx context.Context, ln net.Listener, dbPath, token string, ready func()) error {
 	defer ln.Close()
 	st, err := store.OpenLiveReadOnly(dbPath)
@@ -57,15 +61,51 @@ func ServeReadOnly(ctx context.Context, ln net.Listener, dbPath, token string, r
 	if err := st.CheckReadOnlySchema(ctx); err != nil {
 		return err
 	}
-	return serveMCP(ctx, ln, dbPath, mcp.NewReadOnlyServer(domain.NewService(st, 0), st), LocalConfig(token), readOnlyProof, ready)
+	version, err := st.SchemaVersion(ctx)
+	if err != nil {
+		return err
+	}
+	cfg := LocalConfig(token)
+	var recorder mcp.GrantClientRecorder
+	if version >= store.GrantsSchemaVersion {
+		grants, err := store.OpenGrantStore(dbPath)
+		if err != nil {
+			return err
+		}
+		defer grants.Close()
+		if _, err := grants.EnsureGrantForToken(ctx, token, "默认", store.GrantKindOther, time.Now()); err != nil {
+			return err
+		}
+		cfg.Auth = grants
+		recorder = grants
+	} else {
+		cfg.Auth = legacyToken(token)
+	}
+	return serveMCP(ctx, ln, dbPath, mcp.NewReadOnlyServer(domain.NewService(st, 0), st, recorder), cfg, readOnlyProof, ready)
+}
+
+// legacyToken matches the single file credential used before grants existed.
+type legacyToken string
+
+func (t legacyToken) AuthenticateGrant(_ context.Context, token string) (string, error) {
+	if subtle.ConstantTimeCompare([]byte(token), []byte(t)) != 1 {
+		return "", store.ErrGrantInvalid
+	}
+	return "", nil
 }
 
 func LocalConfig(token string) Config {
 	return Config{Token: token, AllowedCIDRs: strings.Split(DefaultAllow, ","), SessionIdle: DefaultSessionIdle}
 }
 
-// ServeWritable uses the caller's database, anomaly threshold and startup loan sync.
+// ServeWritable uses the caller's database, anomaly threshold and startup loan
+// sync. The token read at startup becomes the default grant once, so existing
+// clients keep working after the upgrade.
 func ServeWritable(ctx context.Context, ln net.Listener, dbPath string, svc *domain.Service, st *store.Store, cfg Config, ready func()) error {
+	if _, err := st.EnsureGrantForToken(ctx, cfg.Token, "默认", store.GrantKindOther, time.Now()); err != nil {
+		return err
+	}
+	cfg.Auth = st
 	return serveMCP(ctx, ln, dbPath, mcp.NewServer(svc, st), cfg, writableProof, ready)
 }
 
