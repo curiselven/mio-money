@@ -139,7 +139,7 @@ Point your agent at the built binary. Add `--db` to `args` to use another databa
 
 The desktop app starts a writable MCP service in the background on `127.0.0.1:7420` by default. It provides the same tools as `mio --http`. The desktop and MCP share the database’s snapshot confirmation setting. Loans sync once at startup and balances reflect scheduled repayments when queried.
 
-The service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS). When the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Each MCP request requires bearer authentication. Idle sessions expire after 30 minutes.
+HTTP credentials are managed as grants. Under Settings → Access, create one token per agent; the database stores only its hash and each grant can be revoked independently, with the next request refused immediately. On upgrade the service reads an existing `mcp-http-token` beside the database (by default, `~/Library/Application Support/MioMoney/mcp-http-token` on macOS) and registers it as the default grant, so existing connections keep working; when the file is absent it uses `MIO_HTTP_TOKEN` from the process environment. Supply at least 24 visible ASCII characters. Idle sessions expire after 30 minutes. stdio mode is outside grants.
 
 A first `scripts/install-mac.sh` run already creates this file (mode 0600, a newly created data directory at 0700). For a manual install, or to recreate it, run `./bin/mio mcp-token`; it only writes when the file is missing and leaves an existing token untouched.
 
@@ -162,7 +162,7 @@ export MIO_HTTP_TOKEN="$(openssl rand -hex 32)"
 ```
 
 - It listens on `127.0.0.1:7420` by default. For remote access, listen on a non-loopback address and add the client network to `--allow`.
-- Every request needs `Authorization: Bearer <token>`. Startup fails when `MIO_HTTP_TOKEN` is empty or shorter than 24 characters.
+- Every request needs `Authorization: Bearer <token>`. Startup fails when `MIO_HTTP_TOKEN` is empty or shorter than 24 characters. The token is registered as the default grant at startup; manage or revoke grants under Settings → Access.
 - The source IP is taken from the TCP peer, never from `X-Forwarded-For`. Logs go to stderr and never include the token.
 - When `--session-idle` expires, the client handshakes again on its next request.
 

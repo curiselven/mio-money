@@ -97,4 +97,4 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
 
 - 桌面端不会自动恢复或替换数据库。
 - 恢复不在桌面端执行，避免应用进程和 MCP 监听同时持有数据库。
-- 备份不包含 `mcp-http-token`、`window-state.json`、基金E账户映射文件或文库内容。
+- 备份不包含 `mcp-http-token`、`window-state.json`、基金E账户映射文件或文库内容。备份的数据库文件包含 `grants` 表（只有 token 哈希和连接元数据），不含任何 token 明文。

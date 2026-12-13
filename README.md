@@ -145,7 +145,7 @@ go run ./examples/stdio-demo
 
 桌面版默认在后台启动可写 MCP，监听 `127.0.0.1:7420`。它与 `mio --http` 提供相同的完整工具集。它读取同一数据库的快照确认开关。贷款在桌面启动时同步一次。
 
-服务从数据库同目录的 `mcp-http-token` 读取已有凭据（macOS 默认为 `~/Library/Application Support/MioMoney/mcp-http-token`），文件缺失时使用环境变量 `MIO_HTTP_TOKEN`。凭据至少需要 24 个可见 ASCII 字符，每个 MCP 请求都要通过 Bearer 鉴权，空闲会话 30 分钟后过期。
+HTTP 凭据按「授权」（grant）管理：在「设置 → 接入」里为每个 Agent 新建独立 token，数据库只存哈希，可以单独撤销，撤销后下一次请求立即被拒绝。升级时，服务会从数据库同目录的 `mcp-http-token`（macOS 默认为 `~/Library/Application Support/MioMoney/mcp-http-token`）读取已有凭据并登记为「默认」授权，已有连接继续可用；文件缺失时使用环境变量 `MIO_HTTP_TOKEN`。凭据至少需要 24 个可见 ASCII 字符，空闲会话 30 分钟后过期。stdio 模式不经过授权。
 
 `scripts/install-mac.sh` 首次安装时已生成该文件（权限 0600，新建的数据目录 0700）。手动安装或需要重建时运行 `./bin/mio mcp-token`，它只在文件缺失时写入，已有 token 保持不变。
 
@@ -168,7 +168,7 @@ export MIO_HTTP_TOKEN="$(openssl rand -hex 32)"
 ```
 
 - 默认只监听 `127.0.0.1:7420`；要从其他机器访问，需要显式监听非回环地址并把对方网段加入 `--allow`。
-- 每个请求都要带 `Authorization: Bearer <token>`；`MIO_HTTP_TOKEN` 为空或短于 24 个字符时拒绝启动。
+- 每个请求都要带 `Authorization: Bearer <token>`；`MIO_HTTP_TOKEN` 为空或短于 24 个字符时拒绝启动。该 token 在启动时登记为「默认」授权，之后可在桌面「设置 → 接入」里撤销或另建授权。
 - 来源 IP 只取 TCP 对端地址，不信任 `X-Forwarded-For`。日志写到 stderr，不记录 token。
 - `--session-idle` 到期后会话失效，客户端下次请求会重新握手。
 

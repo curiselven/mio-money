@@ -31,6 +31,7 @@ test("each client prompt carries the transport, URL, header and its own setup", 
   const codex = connectionPrompt({ kind: "codex", url, token });
   assert.ok(codex.includes(`codex mcp add mio --url ${url} --bearer-token-env-var MIO_MCP_TOKEN`));
   assert.ok(codex.includes(`export MIO_MCP_TOKEN='${token}'`));
+  assert.ok(codex.includes(`[mcp_servers.mio]\nurl = "${url}"\nbearer_token_env_var = "MIO_MCP_TOKEN"`));
 
   const orca = connectionPrompt({ kind: "orca", url, token });
   assert.ok(orca.includes("MCP 服务器"));

@@ -70,11 +70,34 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | `mio`（stdio）或 `mio --http` | 完整读写工具集 | CLI 启动入口执行一次 |
 | `mio --http --read-only` | SQLite 只读连接，开放资产查询和已启用的文库查询 | 跳过 |
 
-桌面默认在后台监听 `127.0.0.1:7420`，设置开关在下次启动时生效。桌面实例和只读 CLI 从数据库同目录的 `mcp-http-token` 读取凭据，文件缺失时使用 `MIO_HTTP_TOKEN`。可写 CLI 使用 `MIO_HTTP_TOKEN`。MCP 请求须携带 Bearer token，桌面自启服务的空闲会话在 30 分钟后过期。
+桌面默认在后台监听 `127.0.0.1:7420`。设置里的「启动时自动开启 MCP」只影响下次启动：关闭时写入数据库同目录的 `mcp-autostart.disabled`，本次启动的服务继续运行，已建立的授权也不会被撤销；重新开启会在下次启动时删除该标记。桌面自启服务的空闲会话在 30 分钟后过期。
 
-`mcp-http-token` 由安装流程生成：`scripts/install-mac.sh` 首次安装时调用 `mio mcp-token`，在数据库同目录写入 0600 的文件（目录 0700）。重复安装不覆盖已有 token，`mio mcp-token` 也只在文件缺失时生成。
+HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token。每个授权有独立 token，数据库只存 SHA-256 哈希，明文只在创建时返回一次。请求逐次按哈希查找未撤销的授权，成功后更新 `last_seen_at`；撤销是同一张表的写入，因此撤销后已建立的会话在下一次请求时就被拒绝，不需要重启 MCP。MCP `initialize` 的 `clientInfo.name` / `version` 在 `notifications/initialized` 时记录到对应授权，用于识别实际连接的 Agent。
+
+`mcp-http-token` 仍由安装流程生成：`scripts/install-mac.sh` 首次安装时调用 `mio mcp-token`，在数据库同目录写入 0600 的文件（目录 0700）。它现在有两个用途：升级时自动登记为「默认」授权，以及进程间探测时作为本地证明。新建的授权不写入任何文件。只读 CLI 在已迁移的库上通过数据库里的授权鉴权，并用一个只读写授权表的小连接更新 `last_seen_at`；数据库尚未迁移时保留旧的单一 token 比较，直到桌面完成迁移。可写 CLI 的 `MIO_HTTP_TOKEN` 没有对应授权时，启动时会登记为「默认」。
 
 同一数据库已有可写或只读 Mio 服务时，桌面复用它并保留原权限。新版通过数据库路径、凭据和一次性挑战验证身份。macOS 上旧版 CLI 缺少挑战接口，桌面通过监听进程的可执行文件和已打开的数据库识别它。探测仅用于识别服务，MCP 请求仍由该实例鉴权。端口冲突会在设置里提示。退出只关闭桌面自己启动的监听器。
+
+## MCP 授权（grant）
+
+设置里的「接入」页管理本机 HTTP MCP 的授权，表 `grants` 的字段如下：
+
+| 字段 | 说明 |
+|---|---|
+| id | 系统生成，如 `grt_...` |
+| label | 用户起的名称，最多 60 字 |
+| client_kind | `claude_code` / `codex` / `orca` / `other`，只影响接入提示词和列表展示 |
+| token_hash | token 的 SHA-256，十六进制；不存明文 |
+| client_name / client_version | `initialize` 时报上的客户端信息，连接后写入 |
+| created_at | 创建时间 |
+| last_seen_at | 最近一次通过鉴权的 HTTP 请求时间 |
+| revoked_at | 撤销时间；非空即失效 |
+
+列表显示名称、客户端类型、创建时间、最近连接和状态：有 `last_seen_at` 为「活跃」，否则「从未连接」，`revoked_at` 非空为「已撤销」。新建授权时选择客户端类型，生成的 token 和接入提示词只在创建后完整显示，可分别复制；离开或点「我已保存」后不再显示明文。提示词包含 Streamable HTTP、URL、`Authorization: Bearer <token>` 头，以及该客户端的具体做法：Claude Code 的 `claude mcp add` 命令、Codex 的 `codex mcp add ... --bearer-token-env-var` 命令与 `config.toml` 片段、Orca 的 MCP 服务器字段。列表里的「复制提示词」无法再取得旧 token，会用占位符提示填入创建时保存的值。撤销需要二次确认。
+
+新建授权立即生效，不需要重启 Mio；鉴权每次请求查库。升级时，现有的 `mcp-http-token` 在首次启动服务时登记为 label「默认」、`client_kind: other` 的授权，已有连接继续可用。该授权一旦撤销，重启也不会重新登记，因为登记按 token 哈希去重并保留撤销状态。删除 `grants` 表即可回到升级前的单一 token 行为，迁移 0015 只新增表，不修改已有数据。
+
+**范围**：不做 OAuth、远程访问和多用户。授权只覆盖桌面自启的 HTTP MCP 与 CLI 的 HTTP 模式；stdio 模式（直接运行 `mio`，不带 `--http`）由进程直接打开数据库，不经过授权，属于用户自己的本机信任边界。「接入」页会写明这一点。
 
 ## MCP 工具（V1）
 

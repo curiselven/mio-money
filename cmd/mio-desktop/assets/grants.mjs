@@ -51,6 +51,11 @@ claude mcp add --transport http mio ${url} --header "Authorization: Bearer ${tok
 在终端运行：
 export MIO_MCP_TOKEN='${token}'
 codex mcp add mio --url ${url} --bearer-token-env-var MIO_MCP_TOKEN
+
+或写入 ~/.codex/config.toml：
+[mcp_servers.mio]
+url = "${url}"
+bearer_token_env_var = "MIO_MCP_TOKEN"
 `,
     orca: `Orca：
 在 Orca 设置 → MCP 服务器 中新增一个 Streamable HTTP 服务器。

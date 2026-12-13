@@ -2,7 +2,7 @@ import { connectionPrompt, formatGrantTime, grantKindLabel, grantStatus, grantSt
 
 const byID = id => document.getElementById(id);
 
-export function bindGrants({ open, form, label, kind, cancel, created, token, tokenCopy, prompt, promptCopy, done, rows, empty }, call, showStatus, errorText) {
+export function bindGrants({ open, refresh, form, label, kind, cancel, created, token, tokenCopy, prompt, promptCopy, done, rows, empty }, call, showStatus, errorText) {
   let grants = [];
   let endpoint = "";
   let createdGrant = null;
@@ -82,8 +82,12 @@ export function bindGrants({ open, form, label, kind, cancel, created, token, to
   }
 
   function copyPrompt(grant) {
-    const value = createdGrant?.grant.id === grant.id ? createdGrant.token : grantTokenPlaceholder;
-    void copy(connectionPrompt({ kind: grant.client_kind, url: endpoint, token: value }), "接入提示词已复制");
+    const fresh = createdGrant?.grant.id === grant.id;
+    const value = fresh ? createdGrant.token : grantTokenPlaceholder;
+    void copy(
+      connectionPrompt({ kind: grant.client_kind, url: endpoint, token: value }),
+      fresh ? "接入提示词已复制" : "接入提示词已复制，请把占位符换成创建时保存的 token",
+    );
   }
 
   function showCreated(result) {
@@ -110,6 +114,10 @@ export function bindGrants({ open, form, label, kind, cancel, created, token, to
   open.addEventListener("click", () => {
     form.hidden = false;
     label.focus();
+  });
+
+  refresh.addEventListener("click", () => {
+    load().catch(error => showStatus(errorText(error), "error"));
   });
 
   cancel.addEventListener("click", () => {
@@ -166,15 +174,18 @@ export function bindGrants({ open, form, label, kind, cancel, created, token, to
     }
   }
 
-  return async function load() {
+  async function load() {
     if (!endpoint) endpoint = await call("GrantService.Endpoint");
     await reload();
-  };
+  }
+
+  return load;
 }
 
 export function grantNodeIDs() {
   return {
     open: byID("grant-create-open"),
+    refresh: byID("grant-refresh"),
     form: byID("grant-create"),
     label: byID("grant-label"),
     kind: byID("grant-kind"),
