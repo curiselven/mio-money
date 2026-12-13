@@ -56,6 +56,17 @@ const (
 	StatusUndone    SnapshotStatus = "undone"
 )
 
+// SnapshotOutcome reports whether Confirm or Reject changed the snapshot or
+// found it already in the requested terminal state.
+type SnapshotOutcome string
+
+const (
+	OutcomeConfirmed        SnapshotOutcome = "confirmed"
+	OutcomeAlreadyConfirmed SnapshotOutcome = "already_confirmed"
+	OutcomeRejected         SnapshotOutcome = "rejected"
+	OutcomeAlreadyRejected  SnapshotOutcome = "already_rejected"
+)
+
 type Source string
 
 const (
@@ -96,6 +107,14 @@ type Snapshot struct {
 	Items       []Item         `json:"items"`
 	CreatedAt   time.Time      `json:"created_at"`
 	ConfirmedAt *time.Time     `json:"confirmed_at,omitempty"`
+}
+
+// SnapshotActionResult is returned by Confirm and Reject. The embedded
+// Snapshot keeps every existing snapshot field at the top level of the JSON
+// response, so older callers keep working.
+type SnapshotActionResult struct {
+	Snapshot
+	Outcome SnapshotOutcome `json:"outcome"`
 }
 
 // TotalCents is cash plus the market value of every item.

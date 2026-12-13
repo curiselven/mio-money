@@ -174,24 +174,28 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, er
 	}, nil
 }
 
-// Confirm makes a pending snapshot live. Any anomaly blocks it.
-func (s *Service) Confirm(ctx context.Context, snapshotID string) (*Snapshot, error) {
+// Confirm makes a pending snapshot live. Any anomaly blocks it. Confirming an
+// already confirmed snapshot succeeds with OutcomeAlreadyConfirmed.
+func (s *Service) Confirm(ctx context.Context, snapshotID string) (*SnapshotActionResult, error) {
 	return s.confirm(ctx, snapshotID, false)
 }
 
 // ApproveAnomalous makes a pending snapshot live from the desktop UI, bypassing
 // anomaly rules but keeping every other Confirm check.
-func (s *Service) ApproveAnomalous(ctx context.Context, snapshotID string) (*Snapshot, error) {
+func (s *Service) ApproveAnomalous(ctx context.Context, snapshotID string) (*SnapshotActionResult, error) {
 	return s.confirm(ctx, snapshotID, true)
 }
 
-func (s *Service) confirm(ctx context.Context, snapshotID string, allowAnomalies bool) (*Snapshot, error) {
+func (s *Service) confirm(ctx context.Context, snapshotID string, allowAnomalies bool) (*SnapshotActionResult, error) {
 	snapshot, err := s.repo.GetSnapshot(ctx, snapshotID)
 	if err != nil {
 		return nil, err
 	}
+	if snapshot.Status == StatusConfirmed {
+		return &SnapshotActionResult{Snapshot: *snapshot, Outcome: OutcomeAlreadyConfirmed}, nil
+	}
 	if snapshot.Status != StatusPending {
-		return nil, fmt.Errorf("snapshot %s is %s, only pending snapshots can be confirmed", snapshotID, snapshot.Status)
+		return nil, snapshotStateError(snapshot, "confirm")
 	}
 	account, err := s.writableAccount(ctx, snapshot.AccountID, "确认")
 	if err != nil {
@@ -211,7 +215,7 @@ func (s *Service) confirm(ctx context.Context, snapshotID string, allowAnomalies
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("snapshot %s is no longer pending", snapshotID)
+		return s.confirmAfterLostRace(ctx, snapshotID)
 	}
 	snapshot.Status = StatusConfirmed
 	snapshot.ConfirmedAt = &now
@@ -224,29 +228,81 @@ func (s *Service) confirm(ctx context.Context, snapshotID string, allowAnomalies
 	if err := s.audit(ctx, action, snapshot, detail); err != nil {
 		return nil, err
 	}
-	return snapshot, nil
+	return &SnapshotActionResult{Snapshot: *snapshot, Outcome: OutcomeConfirmed}, nil
 }
 
-func (s *Service) Reject(ctx context.Context, snapshotID, reason string) (*Snapshot, error) {
+// confirmAfterLostRace resolves a snapshot another caller confirmed between
+// our read and our write. The other caller owns the audit entry.
+func (s *Service) confirmAfterLostRace(ctx context.Context, snapshotID string) (*SnapshotActionResult, error) {
+	latest, err := s.repo.GetSnapshot(ctx, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	if latest.Status == StatusConfirmed {
+		return &SnapshotActionResult{Snapshot: *latest, Outcome: OutcomeAlreadyConfirmed}, nil
+	}
+	return nil, snapshotStateError(latest, "confirm")
+}
+
+// Reject discards a pending snapshot. Rejecting an already rejected snapshot
+// succeeds with OutcomeAlreadyRejected.
+func (s *Service) Reject(ctx context.Context, snapshotID, reason string) (*SnapshotActionResult, error) {
 	snapshot, err := s.repo.GetSnapshot(ctx, snapshotID)
 	if err != nil {
 		return nil, err
 	}
+	if snapshot.Status == StatusRejected {
+		return &SnapshotActionResult{Snapshot: *snapshot, Outcome: OutcomeAlreadyRejected}, nil
+	}
 	if snapshot.Status != StatusPending {
-		return nil, fmt.Errorf("snapshot %s is %s, only pending snapshots can be rejected", snapshotID, snapshot.Status)
+		return nil, snapshotStateError(snapshot, "reject")
 	}
 	ok, err := s.repo.TransitionSnapshot(ctx, snapshot.ID, StatusPending, StatusRejected, nil)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return nil, fmt.Errorf("snapshot %s is no longer pending", snapshotID)
+		latest, err := s.repo.GetSnapshot(ctx, snapshot.ID)
+		if err != nil {
+			return nil, err
+		}
+		if latest.Status == StatusRejected {
+			return &SnapshotActionResult{Snapshot: *latest, Outcome: OutcomeAlreadyRejected}, nil
+		}
+		return nil, snapshotStateError(latest, "reject")
 	}
 	snapshot.Status = StatusRejected
 	if err := s.audit(ctx, "reject", snapshot, reason); err != nil {
 		return nil, err
 	}
-	return snapshot, nil
+	return &SnapshotActionResult{Snapshot: *snapshot, Outcome: OutcomeRejected}, nil
+}
+
+// snapshotStateError names the snapshot's current state and the action the
+// caller can take instead of the requested one.
+func snapshotStateError(snapshot *Snapshot, action string) error {
+	status := string(snapshot.Status)
+	switch action {
+	case "confirm":
+		switch snapshot.Status {
+		case StatusPending:
+			return fmt.Errorf("snapshot %s is still pending. The confirm did not apply. Retry the confirm.", snapshot.ID)
+		case StatusRejected:
+			return fmt.Errorf("snapshot %s is %s. A rejected snapshot cannot be confirmed. Submit a new snapshot instead.", snapshot.ID, status)
+		case StatusUndone:
+			return fmt.Errorf("snapshot %s is %s. An undone snapshot cannot be confirmed. Submit a new snapshot instead.", snapshot.ID, status)
+		}
+	case "reject":
+		switch snapshot.Status {
+		case StatusPending:
+			return fmt.Errorf("snapshot %s is still pending. The reject did not apply. Retry the reject.", snapshot.ID)
+		case StatusConfirmed:
+			return fmt.Errorf("snapshot %s is %s. A confirmed snapshot cannot be rejected. Use undo_snapshot to revert it.", snapshot.ID, status)
+		case StatusUndone:
+			return fmt.Errorf("snapshot %s is %s. An undone snapshot cannot be rejected. Submit a new snapshot if you need to record it again.", snapshot.ID, status)
+		}
+	}
+	return fmt.Errorf("snapshot %s is %s and cannot be %s in its current state.", snapshot.ID, status, action)
 }
 
 // Undo reverts the account's most recently confirmed snapshot.

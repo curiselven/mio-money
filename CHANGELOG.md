@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `confirm_snapshot` 和 `reject_snapshot` 改为幂等：快照已确认或已拒绝时重复调用返回成功，并新增 `outcome` 字段（`already_confirmed` / `already_rejected`），让调用方区分本次生效和早已生效。幂等调用不重复写审计，`confirmed_at` 保持不变；`undone` 仍不能再确认或拒绝，错误信息会说明当前状态和可做的操作。详见 [MCP 接口](docs/mcp-v1.md#确认与拒绝的幂等语义)。
 - MCP 接入从单一共享 token 改为独立授权（grant）：每个 Agent 一枚 token，只存哈希，可单独撤销，撤销后下一次请求立即被拒绝；桌面设置新增「接入」页，可新建授权、一次性复制 token 和接入提示词（Claude Code / Codex / Orca / 其他），并查看客户端、创建时间、最近连接和状态。升级时现有 `mcp-http-token` 自动登记为「默认」授权，旧连接不中断；stdio 模式不纳入授权。迁移 0015 只新增 `grants` 表，可回退。详见 [MCP 接口](docs/mcp-v1.md#mcp-授权grant)。
 - 总览在账户余额日期旁标注「N 天未更新」，并在账户标题处汇总超过阈值（默认 30 天）的账户数；MCP 新增 `get_data_health`，返回各活跃账户的最新快照日期、距今天数和 fresh/stale/missing 状态，以及待确认快照与用途变更数量。
 - 总览净资产变动旁新增「为什么变了」：按账户和持仓解释两次已确认快照之间的变化，把持仓差额拆成按期末价格估算的份额流向和价格影响；显式填 0 的份额按清仓或新增结算；不足两个历史点时隐藏。MCP 新增只读工具 `explain_change`，口径与 `get_net_worth` 一致。详见 [MCP 接口](docs/mcp-v1.md#变化解释)。

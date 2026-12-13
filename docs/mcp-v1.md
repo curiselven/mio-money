@@ -9,7 +9,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 ## 已定的原则
 
 1. **持仓只存快照**：每次记录「某账户在某天持有什么」，不存交易流水；交易由前后两次快照对比得出。
-2. **快照确认开关**。新库及升级后的旧库默认关闭「大额变动需要确认」。`submit_snapshot` 直接生效，返回 `status: "confirmed"`、结果说明和差异。开启后，提交返回 `pending`，用户核对差异后再调用 `confirm_snapshot`。设置按数据库保存，对桌面和可写 MCP 即时生效。关闭后可以继续确认或丢弃原有待确认快照。
+2. **快照确认开关**。新库及升级后的旧库默认关闭「大额变动需要确认」。`submit_snapshot` 直接生效，返回 `status: "confirmed"`、结果说明和差异。开启后，提交返回 `pending`，用户核对差异后再调用 `confirm_snapshot`。设置按数据库保存，对桌面和可写 MCP 即时生效。关闭后可以继续确认或丢弃原有待确认快照。确认和拒绝是幂等的：对已确认或已拒绝的快照重复调用返回成功，并标注 `already_confirmed` 或 `already_rejected`。
 3. **开启确认后的异常拦截**。命中下列任一规则时，`confirm_snapshot` 拒绝执行，必须由用户在 Mio 桌面端确认：
    - 账户总市值相对上一次变化超过 20%（阈值可配置，先用两周再调）；
    - 上一次有的持仓这次整条消失（显式填写 `quantity: "0"` 视为清仓，不算异常）；
@@ -105,8 +105,8 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | 工具 | 作用 |
 |---|---|
 | `submit_snapshot(account_id, as_of, source, items, cash_cents?)` | 返回 snapshot_id、status、message、差异和异常提示。默认直接生效，仅返回 pending 时需要再确认 |
-| `confirm_snapshot(snapshot_id)` | 确认生效；命中异常规则时拒绝并提示去桌面端 |
-| `reject_snapshot(snapshot_id, reason?)` | 丢弃 |
+| `confirm_snapshot(snapshot_id)` | 确认生效；已确认时返回 `outcome: "already_confirmed"`；命中异常规则时拒绝并提示去桌面端 |
+| `reject_snapshot(snapshot_id, reason?)` | 丢弃；已拒绝时返回 `outcome: "already_rejected"` |
 | `undo_snapshot(account_id)` | 撤回该账户最近一次确认 |
 | `submit_purpose_change(action, purpose_id?, account_id?, name?, target_cents?)` | 返回变更 id、status、message 和前后预览；仅 pending 需确认 |
 | `confirm_purpose_change(change_id)` | 用户确认预览后生效。预览依据已变化时，丢弃后重新提交 |
@@ -114,6 +114,24 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `upsert_account(...)` | 新建或修改账户 |
 | `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods, day_count?)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
 | `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?, day_count?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
+
+#### 确认与拒绝的幂等语义
+
+`confirm_snapshot` 和 `reject_snapshot` 只在快照尚未到达目标终态时改变数据。重复调用返回成功，并在原有快照字段之外多带一个 `outcome`。
+
+| 调用 | 当前状态 | 结果 |
+|---|---|---|
+| `confirm_snapshot` | pending | `outcome: "confirmed"`；写入确认时间并记一条 `confirm` 审计 |
+| `confirm_snapshot` | confirmed | `outcome: "already_confirmed"`；不写审计，`confirmed_at` 不变，也不再重新计算异常规则 |
+| `confirm_snapshot` | rejected 或 undone | 报错并说明当前状态；提示提交新快照 |
+| `reject_snapshot` | pending | `outcome: "rejected"`；记一条 `reject` 审计 |
+| `reject_snapshot` | rejected | `outcome: "already_rejected"`；不写审计 |
+| `reject_snapshot` | confirmed | 报错并说明已确认；提示用 `undo_snapshot` 撤销 |
+| `reject_snapshot` | undone | 报错并说明已撤销；需要记录时提交新快照 |
+
+`pending` 是唯一还能改变的起点。`undone` 是撤销后的终态，不能再确认或拒绝。快照不存在仍然报 `not found`。对 pending 快照，账户已归档仍然拒绝写入，命中异常规则仍然拒绝确认。幂等只覆盖「已经处于目标终态」的重复调用，不改变 `undo_snapshot` 的语义。
+
+返回结构保持兼容：原有 `id`、`account_id`、`as_of`、`status`、`source`、`source_note`、`currency`、`cash_cents`、`items`、`created_at`、`confirmed_at` 仍在顶层，新增 `outcome`。
 
 ### 读取
 | 工具 | 作用 |

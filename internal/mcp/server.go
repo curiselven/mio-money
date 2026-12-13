@@ -69,22 +69,22 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "confirm_snapshot",
-		Description: "Only call for a pending snapshot. Make it live. Refuses when an anomaly rule is hit (large total change, disappearing position, negative quantity/value, currency mismatch); the user must confirm on the desktop app.",
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SnapshotIDInput) (*sdk.CallToolResult, domain.Snapshot, error) {
+		Description: "Make a pending snapshot live. Repeating the call on an already confirmed snapshot succeeds with outcome already_confirmed. Refuses when an anomaly rule is hit (large total change, disappearing position, negative quantity/value, currency mismatch); the user must confirm on the desktop app.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SnapshotIDInput) (*sdk.CallToolResult, domain.SnapshotActionResult, error) {
 		snapshot, err := svc.Confirm(ctx, in.SnapshotID)
 		if err != nil {
-			return nil, domain.Snapshot{}, err
+			return nil, domain.SnapshotActionResult{}, err
 		}
 		return nil, *snapshot, nil
 	})
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "reject_snapshot",
-		Description: "Discard a pending snapshot. The reason is stored in the audit log.",
-	}, func(ctx context.Context, _ *sdk.CallToolRequest, in RejectSnapshotInput) (*sdk.CallToolResult, domain.Snapshot, error) {
+		Description: "Discard a pending snapshot. Repeating the call on an already rejected snapshot succeeds with outcome already_rejected. The reason is stored in the audit log.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in RejectSnapshotInput) (*sdk.CallToolResult, domain.SnapshotActionResult, error) {
 		snapshot, err := svc.Reject(ctx, in.SnapshotID, in.Reason)
 		if err != nil {
-			return nil, domain.Snapshot{}, err
+			return nil, domain.SnapshotActionResult{}, err
 		}
 		return nil, *snapshot, nil
 	})

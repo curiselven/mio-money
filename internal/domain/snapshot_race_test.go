@@ -94,24 +94,33 @@ func TestConcurrentConfirmAppliesOnce(t *testing.T) {
 
 	svc := domain.NewService(newReadBarrier(st, 2), 0.2)
 	errs := make([]error, 2)
+	results := make([]*domain.SnapshotActionResult, 2)
 	var wg sync.WaitGroup
 	for i := range errs {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			_, errs[i] = svc.Confirm(ctx, sn.ID)
+			results[i], errs[i] = svc.Confirm(ctx, sn.ID)
 		}(i)
 	}
 	wg.Wait()
 
-	ok := 0
-	for _, err := range errs {
-		if err == nil {
-			ok++
+	applied, already := 0, 0
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("confirm %d: %v", i, err)
+		}
+		switch results[i].Outcome {
+		case domain.OutcomeConfirmed:
+			applied++
+		case domain.OutcomeAlreadyConfirmed:
+			already++
+		default:
+			t.Fatalf("confirm %d outcome = %q", i, results[i].Outcome)
 		}
 	}
-	if ok != 1 {
-		t.Fatalf("successful confirms = %d, want 1 (errors: %v)", ok, errs)
+	if applied != 1 || already != 1 {
+		t.Fatalf("outcomes = %d applied, %d already", applied, already)
 	}
 	audit, err := st.ListAudit(ctx, sn.ID)
 	if err != nil {
