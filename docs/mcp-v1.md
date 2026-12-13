@@ -95,7 +95,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 列表显示名称、客户端类型、创建时间、最近连接和状态：有 `last_seen_at` 为「活跃」，否则「从未连接」，`revoked_at` 非空为「已撤销」。新建授权时选择客户端类型，生成的 token 和接入提示词只在创建后完整显示，可分别复制；离开或点「我已保存」后不再显示明文。提示词包含 Streamable HTTP、URL、`Authorization: Bearer <token>` 头，以及该客户端的具体做法：Claude Code 的 `claude mcp add` 命令、Codex 的 `codex mcp add ... --bearer-token-env-var` 命令与 `config.toml` 片段、Orca 的 MCP 服务器字段。列表里的「复制提示词」无法再取得旧 token，会用占位符提示填入创建时保存的值。撤销需要二次确认。
 
-新建授权立即生效，不需要重启 Mio；鉴权每次请求查库。升级时，现有的 `mcp-http-token` 在首次启动服务时登记为 label「默认」、`client_kind: other` 的授权，已有连接继续可用。该授权一旦撤销，重启也不会重新登记，因为登记按 token 哈希去重并保留撤销状态。迁移 0015 只新增表，不修改已有数据；回退时使用旧版程序并删除 `grants` 表，即可恢复升级前的单一 token 行为。
+新建授权立即生效，不需要重启 Mio；鉴权每次请求查库。升级时，现有的 `mcp-http-token` 在首次启动服务时登记为 label「默认」、`client_kind: other` 的授权，已有连接继续可用。该授权一旦撤销，重启也不会重新登记，因为登记按 token 哈希去重并保留撤销状态。迁移 0015 只新增表，不修改已有数据；回退时使用旧版程序，删除 `grants` 表并删除 `schema_version` 中版本 15 的记录，即可恢复升级前的单一 token 行为。
 
 **范围**：不做 OAuth、远程访问和多用户。授权只覆盖桌面自启的 HTTP MCP 与 CLI 的 HTTP 模式；stdio 模式（直接运行 `mio`，不带 `--http`）由进程直接打开数据库，不经过授权，属于用户自己的本机信任边界。「接入」页会写明这一点。
 
