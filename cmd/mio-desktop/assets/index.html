@@ -244,8 +244,43 @@
       <section class="panel guide">
         <h2>MCP 服务</h2>
         <label><input type="checkbox" id="mcp-autostart" aria-describedby="mcp-help" disabled> 启动时自动开启 MCP</label>
-        <p id="mcp-help">下次启动 Mio 时生效。</p>
+        <p id="mcp-help">下次启动 Mio 时生效。关闭只影响下次启动，不会撤销已经建立的授权。</p>
         <p id="mcp-state" role="status"></p>
+      </section>
+      <section class="panel guide">
+        <div class="ph"><h2>接入</h2><button id="grant-create-open" class="btn small" type="button">新建授权</button></div>
+        <p>每个 Agent 使用一枚独立 token。Mio 只保存哈希，可以单独撤销；撤销后该 token 的下一次请求立即被拒绝。</p>
+        <div class="table-wrap">
+          <table class="accounts-table grant-table">
+            <thead><tr><th class="l">名称</th><th class="l">客户端</th><th>创建时间</th><th>最近连接</th><th>状态</th><th></th></tr></thead>
+            <tbody id="grant-rows"></tbody>
+          </table>
+        </div>
+        <div id="grant-empty" class="empty" hidden><strong>还没有授权</strong><span>新建授权后，把生成的接入提示词发给 Agent。</span></div>
+        <form id="grant-create" class="account-form" hidden>
+          <label>名称<input id="grant-label" name="label" maxlength="60" required placeholder="如 我的 Claude Code"></label>
+          <label>客户端类型<select id="grant-kind" name="client_kind">
+            <option value="claude_code">Claude Code</option>
+            <option value="codex">Codex</option>
+            <option value="orca">Orca</option>
+            <option value="other">其他</option>
+          </select></label>
+          <div class="form-actions">
+            <button id="grant-create-cancel" class="btn" type="button">取消</button>
+            <button class="btn pri" type="submit">创建授权</button>
+          </div>
+        </form>
+        <div id="grant-created" class="grant-created" hidden>
+          <h3>token 只显示这一次</h3>
+          <p>复制给 Agent 后，请像保管密码一样保存。</p>
+          <div class="grant-token"><code id="grant-token"></code><button id="grant-token-copy" class="btn small" type="button">复制 token</button></div>
+          <label class="reason-field">接入提示词<textarea id="grant-prompt" class="reason mono" rows="12" readonly></textarea></label>
+          <div class="form-actions">
+            <button id="grant-prompt-copy" class="btn pri" type="button">复制接入提示词</button>
+            <button id="grant-created-done" class="btn" type="button">我已保存</button>
+          </div>
+        </div>
+        <p class="hint">stdio 模式（直接运行 <code>mio</code>，不带 <code>--http</code>）直接打开数据库，不经过授权；它属于你自己的本机信任边界。</p>
       </section>
     </section>
 

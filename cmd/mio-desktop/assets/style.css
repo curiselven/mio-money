@@ -1992,6 +1992,34 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .purpose-progress::-moz-progress-bar { background: var(--gold); }
 
 #settings-view > .panel + .panel { margin-top: var(--space-3); }
+
+/* access grants */
+.grant-table td .hint { display: block; margin-top: var(--space-0-5); }
+.grant-actions { display: flex; gap: var(--space-1-5); justify-content: flex-end; }
+.grant-created {
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-note);
+}
+.grant-created h3 { margin: 0 0 var(--space-1); font-size: var(--text-md); color: var(--ink-strong); }
+.grant-created p { margin: 0 0 var(--space-2); color: var(--ink-warm); font-size: var(--text-sm); }
+.grant-token { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
+.grant-token code {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+#grant-prompt { width: 100%; font-family: var(--font-mono); }
+
 .module-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
 .module-option, .article-link, .board-card {
   display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);

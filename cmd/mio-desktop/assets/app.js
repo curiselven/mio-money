@@ -14,6 +14,7 @@ import { renderContentPending } from "./content_pending.mjs";
 import { bindContent } from "./content_view.mjs";
 import { bindDataBackup } from "./data_backup.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
+import { bindGrants, grantNodeIDs } from "./grants_view.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
 const settingsView = document.getElementById("settings-view");
@@ -3438,7 +3439,7 @@ async function showView(view, successMessage = "") {
       const prefs = await call("PreferencesService.Get");
       confirmLargeChanges.checked = prefs.confirm_large_changes;
       confirmLargeChanges.disabled = false;
-      await loadMCPSettings();
+      await Promise.all([loadMCPSettings(), loadGrants()]);
     } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
     else if (view === "efund" && efundPreview) renderEfund(efundPreview);
@@ -3475,6 +3476,8 @@ const loadMCPSettings = bindMCPSettings({
   warning: document.getElementById("mcp-warning"),
   connection: document.getElementById("mcp-connection"),
 }, call, showStatus);
+
+const loadGrants = bindGrants(grantNodeIDs(), call, showStatus, errorText);
 
 function refreshOverviewAtMidnight() {
   const midnight = new Date();
