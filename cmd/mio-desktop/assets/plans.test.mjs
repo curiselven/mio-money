@@ -3,8 +3,9 @@ import { test } from "node:test";
 
 import {
   completion, eligiblePlanAccounts, formatHundredths, formatUnits,
-  gapState, planAccountInput, planChangeSummary, planChangeValue, planSetupState,
-  sameCodeCandidates, sortPlanItems, suggestedUnits, unitsHundredths, unitsInput,
+  gapState, linkedPlanLabel, planAccountInput, planChangeSummary, planChangeValue,
+  planLinkFor, planSetupState, remainingUnits, sameCodeCandidates, sortPlanItems,
+  suggestedUnits, unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -64,6 +65,20 @@ test("summarizes and validates staged plan edits", () => {
   assert.equal(planChangeValue("link", "1.20"), "1.2");
   assert.throws(() => planChangeValue("target", ""), /份数/);
   assert.throws(() => planChangeValue("link", ""), /份数/);
+});
+
+test("finds an existing link and prefills only the unlinked remainder", () => {
+  const links = [
+    { plan_account_id: "plan_150", plan_name: "长赢-150", plan_code: "000001", item_name: "虚构医疗", units: "1.2" },
+    { plan_account_id: "plan_s", plan_name: "长赢-S", plan_code: "510002", item_name: "虚构红利", units: "0.8" },
+  ];
+  assert.equal(planLinkFor(links, "plan_150", "000001")?.units, "1.2");
+  assert.equal(planLinkFor(links, "plan_150", "510002"), null);
+  assert.equal(remainingUnits("1.5", "1.2"), "0.3");
+  assert.equal(remainingUnits("1.5", "2"), "0");
+  assert.equal(remainingUnits("1.5", ""), "1.5");
+  assert.equal(remainingUnits("", "1"), "0");
+  assert.equal(linkedPlanLabel(links[0]), "长赢-150 虚构医疗 1.2 份");
 });
 
 test("plan account settings normalize base 份 and 每份金额", () => {

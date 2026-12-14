@@ -45,9 +45,10 @@ type PlanUnit struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// PlanHoldingLink maps one external account holding, matched by account and
-// fund code, to a fund in a plan account. Units is the owner-declared
-// principal 份 invested there.
+// PlanHoldingLink maps part of one external account holding, matched by account
+// and fund code, to a fund in a plan account. A holding can have several links
+// to different plan funds; Units is the owner-declared principal 份 invested in
+// this one.
 type PlanHoldingLink struct {
 	ExternalAccountID string    `json:"external_account_id"`
 	Code              string    `json:"code"`
@@ -63,11 +64,15 @@ type PlanExternalHolding struct {
 	AccountName      string `json:"account_name"`
 	AccountArchived  bool   `json:"account_archived,omitempty"`
 	Code             string `json:"code"`
+	PlanCode         string `json:"plan_code"`
 	Name             string `json:"name,omitempty"`
 	AsOf             string `json:"as_of,omitempty"`
 	MarketValueCents int64  `json:"market_value_cents"`
 	CostCents        *int64 `json:"cost_cents,omitempty"`
 	Units            string `json:"units"`
+	// LinkedTotalUnits sums this external holding's 份 across every plan fund
+	// it is linked to, so the owner can see the whole contribution at a glance.
+	LinkedTotalUnits string `json:"linked_total_units"`
 	SuggestedUnits   string `json:"suggested_units"`
 	SuggestedBasis   string `json:"suggested_basis,omitempty"`
 	Missing          bool   `json:"missing,omitempty"`
@@ -114,17 +119,28 @@ type PlanAccountBrief struct {
 	Units     map[string]string `json:"units"`
 }
 
-// PlanHoldingCandidate is an external holding the desktop can link.
+// PlanHoldingLinkSummary is one existing plan-fund link of a candidate holding.
+type PlanHoldingLinkSummary struct {
+	PlanAccountID string `json:"plan_account_id"`
+	PlanName      string `json:"plan_name"`
+	PlanCode      string `json:"plan_code"`
+	ItemName      string `json:"item_name,omitempty"`
+	Units         string `json:"units"`
+}
+
+// PlanHoldingCandidate is an external holding the desktop can link. It carries
+// every existing link and their total so another split can be added without
+// double counting.
 type PlanHoldingCandidate struct {
-	AccountID           string `json:"account_id"`
-	AccountName         string `json:"account_name"`
-	Code                string `json:"code"`
-	Name                string `json:"name"`
-	AsOf                string `json:"as_of"`
-	MarketValueCents    int64  `json:"market_value_cents"`
-	CostCents           *int64 `json:"cost_cents,omitempty"`
-	LinkedPlanAccountID string `json:"linked_plan_account_id,omitempty"`
-	LinkedCode          string `json:"linked_code,omitempty"`
+	AccountID        string                   `json:"account_id"`
+	AccountName      string                   `json:"account_name"`
+	Code             string                   `json:"code"`
+	Name             string                   `json:"name"`
+	AsOf             string                   `json:"as_of"`
+	MarketValueCents int64                    `json:"market_value_cents"`
+	CostCents        *int64                   `json:"cost_cents,omitempty"`
+	LinkedUnits      string                   `json:"linked_units"`
+	Links            []PlanHoldingLinkSummary `json:"links,omitempty"`
 }
 
 type SetPlanTargetsInput struct {
@@ -154,6 +170,15 @@ func validateFundCode(value string) (string, error) {
 		return "", errors.New("基金代码须为 1-32 位字母、数字、点、下划线或连字符")
 	}
 	return code, nil
+}
+
+// resolvePlanCode defaults the plan fund code to the external holding's code.
+func resolvePlanCode(planCode, fundCode string) (string, error) {
+	target := strings.TrimSpace(planCode)
+	if target == "" {
+		target = fundCode
+	}
+	return validateFundCode(target)
 }
 
 // validateOptionalName allows an empty fund name; display falls back to the
@@ -310,7 +335,8 @@ type planContext struct {
 	targets        map[string]map[string]PlanTarget
 	units          map[string]map[string]PlanUnit
 	links          map[string][]PlanHoldingLink
-	linksByHolding map[string]PlanHoldingLink
+	linksByHolding map[string][]PlanHoldingLink
+	linkTotals     map[string]*big.Rat
 }
 
 func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
@@ -346,7 +372,8 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 		targets:        make(map[string]map[string]PlanTarget),
 		units:          make(map[string]map[string]PlanUnit),
 		links:          make(map[string][]PlanHoldingLink),
-		linksByHolding: make(map[string]PlanHoldingLink, len(links)),
+		linksByHolding: make(map[string][]PlanHoldingLink, len(links)),
+		linkTotals:     make(map[string]*big.Rat, len(links)),
 	}
 	for _, account := range accounts {
 		pc.accounts[account.ID] = account
@@ -373,17 +400,24 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 	}
 	for _, link := range links {
 		pc.links[link.PlanAccountID] = append(pc.links[link.PlanAccountID], link)
-		pc.linksByHolding[holdingKey(link.ExternalAccountID, link.Code)] = link
+		key := holdingKey(link.ExternalAccountID, link.Code)
+		pc.linksByHolding[key] = append(pc.linksByHolding[key], link)
+		if pc.linkTotals[key] == nil {
+			pc.linkTotals[key] = new(big.Rat)
+		}
+		pc.linkTotals[key].Add(pc.linkTotals[key], storedUnits(link.Units))
 	}
 	return pc, nil
 }
 
 func (pc *planContext) externalHolding(link PlanHoldingLink, unitCents int64) PlanExternalHolding {
 	holding := PlanExternalHolding{
-		AccountID: link.ExternalAccountID,
-		Code:      link.Code,
-		Units:     formatUnits(storedUnits(link.Units)),
-		Missing:   true,
+		AccountID:        link.ExternalAccountID,
+		Code:             link.Code,
+		PlanCode:         link.PlanCode,
+		Units:            formatUnits(storedUnits(link.Units)),
+		LinkedTotalUnits: formatUnits(pc.linkTotals[holdingKey(link.ExternalAccountID, link.Code)]),
+		Missing:          true,
 	}
 	account, known := pc.accounts[link.ExternalAccountID]
 	if known {
@@ -653,9 +687,29 @@ func (s *Service) PlanHoldingCandidates(ctx context.Context) ([]PlanHoldingCandi
 				MarketValueCents: item.MarketValueCents,
 				CostCents:        item.CostCents,
 			}
-			if link, ok := pc.linksByHolding[holdingKey(account.ID, code)]; ok {
-				candidate.LinkedPlanAccountID = link.PlanAccountID
-				candidate.LinkedCode = link.PlanCode
+			key := holdingKey(account.ID, code)
+			if links := pc.linksByHolding[key]; len(links) > 0 {
+				candidate.LinkedUnits = formatUnits(pc.linkTotals[key])
+				for _, link := range links {
+					summary := PlanHoldingLinkSummary{
+						PlanAccountID: link.PlanAccountID,
+						PlanCode:      link.PlanCode,
+						Units:         formatUnits(storedUnits(link.Units)),
+					}
+					if planAccount, ok := pc.accounts[link.PlanAccountID]; ok {
+						summary.PlanName = planAccount.Name
+					}
+					if target, ok := pc.targets[link.PlanAccountID][link.PlanCode]; ok {
+						summary.ItemName = target.Name
+					}
+					candidate.Links = append(candidate.Links, summary)
+				}
+				sort.SliceStable(candidate.Links, func(i, j int) bool {
+					if candidate.Links[i].PlanName != candidate.Links[j].PlanName {
+						return candidate.Links[i].PlanName < candidate.Links[j].PlanName
+					}
+					return candidate.Links[i].PlanCode < candidate.Links[j].PlanCode
+				})
 			}
 			out = append(out, candidate)
 		}
@@ -971,11 +1025,8 @@ func (s *Service) LinkPlanHolding(ctx context.Context, externalAccountID, code, 
 	if err != nil {
 		return nil, err
 	}
-	targetCode := strings.TrimSpace(planCode)
-	if targetCode == "" {
-		targetCode = fundCode
-	}
-	if targetCode, err = validateFundCode(targetCode); err != nil {
+	targetCode, err := resolvePlanCode(planCode, fundCode)
+	if err != nil {
 		return nil, err
 	}
 	if known, err := s.planCodeKnown(ctx, plan.AccountID, targetCode); err != nil {
@@ -1000,20 +1051,30 @@ func (s *Service) LinkPlanHolding(ctx context.Context, externalAccountID, code, 
 	if holding == nil {
 		return nil, fmt.Errorf("该账户最新快照里没有代码 %s 的持仓", fundCode)
 	}
-	existing, err := s.repo.GetPlanLink(ctx, external.ID, fundCode)
+	existing, err := s.repo.GetPlanLink(ctx, external.ID, fundCode, plan.AccountID, targetCode)
 	if err != nil {
 		return nil, err
 	}
-	if existing != nil && (existing.PlanAccountID != plan.AccountID || existing.PlanCode != targetCode) {
-		return nil, errors.New("该外部持仓已关联到其他品种，请先解除原关联")
+	if existing != nil {
+		return nil, errors.New("该外部持仓已关联到这个品种，请直接修改那条关联的份数，不要重复关联")
+	}
+	links, err := s.repo.ListPlanLinks(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	linkedElsewhere := false
+	for _, link := range links {
+		if link.ExternalAccountID == external.ID && link.Code == fundCode {
+			linkedElsewhere = true
+			break
+		}
 	}
 	value := strings.TrimSpace(units)
 	if value == "" {
-		if existing != nil {
-			value = existing.Units
-		} else {
-			value, _ = suggestUnits(holding.MarketValueCents, holding.CostCents, plan.UnitCents)
+		if linkedElsewhere {
+			return nil, errors.New("该外部持仓已关联其他品种，请填写本次要关联的份数")
 		}
+		value, _ = suggestUnits(holding.MarketValueCents, holding.CostCents, plan.UnitCents)
 	}
 	if value, err = validateUnits(value, true); err != nil {
 		return nil, err
@@ -1024,21 +1085,22 @@ func (s *Service) LinkPlanHolding(ctx context.Context, externalAccountID, code, 
 		PlanAccountID: plan.AccountID, PlanCode: targetCode,
 		Units: value, CreatedAt: now, UpdatedAt: now,
 	}
-	if existing != nil {
-		link.CreatedAt = existing.CreatedAt
-	}
 	if err := s.repo.UpsertPlanLink(ctx, link); err != nil {
 		return nil, err
 	}
 	return s.PlanProgress(ctx, plan.AccountID)
 }
 
-func (s *Service) SetPlanHoldingUnits(ctx context.Context, externalAccountID, code, units string) (*PlanProgress, error) {
+func (s *Service) SetPlanHoldingUnits(ctx context.Context, externalAccountID, code, planAccountID, planCode, units string) (*PlanProgress, error) {
 	fundCode, err := validateFundCode(code)
 	if err != nil {
 		return nil, err
 	}
-	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode)
+	targetCode, err := resolvePlanCode(planCode, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode, planAccountID, targetCode)
 	if err != nil {
 		return nil, err
 	}
@@ -1057,19 +1119,23 @@ func (s *Service) SetPlanHoldingUnits(ctx context.Context, externalAccountID, co
 	return s.PlanProgress(ctx, link.PlanAccountID)
 }
 
-func (s *Service) UnlinkPlanHolding(ctx context.Context, externalAccountID, code string) (*PlanProgress, error) {
+func (s *Service) UnlinkPlanHolding(ctx context.Context, externalAccountID, code, planAccountID, planCode string) (*PlanProgress, error) {
 	fundCode, err := validateFundCode(code)
 	if err != nil {
 		return nil, err
 	}
-	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode)
+	targetCode, err := resolvePlanCode(planCode, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode, planAccountID, targetCode)
 	if err != nil {
 		return nil, err
 	}
 	if link == nil {
 		return nil, errors.New("未找到这个外部持仓关联")
 	}
-	removed, err := s.repo.DeletePlanLink(ctx, externalAccountID, fundCode)
+	removed, err := s.repo.DeletePlanLink(ctx, externalAccountID, fundCode, planAccountID, targetCode)
 	if err != nil {
 		return nil, err
 	}

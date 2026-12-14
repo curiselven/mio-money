@@ -782,12 +782,12 @@
           external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
           quantity: "32000.50", market_value_cents: w(684205.5),
           external: [
-            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
-              as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), units: "3.25",
-              suggested_units: "3.9", suggested_basis: "cost" },
-            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构成长混合",
-              as_of: "2026-10-18", market_value_cents: w(1500), units: "0.8",
-              suggested_units: "1.5", suggested_basis: "market_value" },
+            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", plan_code: "000001",
+              name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
+              units: "3.25", linked_total_units: "3.5", suggested_units: "3.9", suggested_basis: "cost" },
+            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", plan_code: "000001",
+              name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(1500), units: "0.8",
+              linked_total_units: "0.8", suggested_units: "1.5", suggested_basis: "market_value" },
           ],
         },
         {
@@ -801,26 +801,41 @@
     {
       account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: null, unit_cents: w(1000),
       created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
-      target_units: "2", my_units: "1.5", external_units: "0", total_units: "1.5",
-      gap_units: "0.5",
+      target_units: "2", my_units: "1.5", external_units: "0.55", total_units: "2.05",
+      gap_units: "-0.05",
       items: [{
         code: "510002", name: "虚构红利ETF", target_units: "2", in_snapshot: true,
-        my_units: "1.5", external_units: "0", total_units: "1.5", gap_units: "0.5",
-        quantity: "188000", market_value_cents: w(612340.6), external: [],
+        my_units: "1.5", external_units: "0.55", total_units: "2.05", gap_units: "-0.05",
+        quantity: "188000", market_value_cents: w(612340.6),
+        external: [{
+          account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000002", plan_code: "510002",
+          name: "虚构消费", as_of: "2026-10-18", market_value_cents: w(2200), units: "0.3",
+          linked_total_units: "0.3", suggested_units: "2.2", suggested_basis: "market_value",
+        }, {
+          account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", plan_code: "510002",
+          name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
+          units: "0.25", linked_total_units: "3.5", suggested_units: "3.9", suggested_basis: "cost",
+        }],
       }],
     },
   ];
   const planCandidates = [
     { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
-      as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
-      linked_plan_account_id: "acc_fund_core", linked_code: "000001" },
+      as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), linked_units: "3.5",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "000001",
+        item_name: "虚构成长混合", units: "3.25" },
+      { plan_account_id: "acc_dividend", plan_name: "示例组合B · 长赢-S", plan_code: "510002",
+        item_name: "虚构红利ETF", units: "0.25" }] },
     { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构成长混合",
-      as_of: "2026-10-18", market_value_cents: w(1500),
-      linked_plan_account_id: "acc_fund_core", linked_code: "000001" },
+      as_of: "2026-10-18", market_value_cents: w(1500), linked_units: "0.8",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "000001",
+        item_name: "虚构成长混合", units: "0.8" }] },
     { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000002", name: "虚构消费",
-      as_of: "2026-10-18", market_value_cents: w(2200) },
+      as_of: "2026-10-18", market_value_cents: w(2200), linked_units: "0.3",
+      links: [{ plan_account_id: "acc_dividend", plan_name: "示例组合B · 长赢-S", plan_code: "510002",
+        item_name: "虚构红利ETF", units: "0.3" }] },
     { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "510002", name: "虚构红利ETF",
-      as_of: "2026-10-18", market_value_cents: w(1000) },
+      as_of: "2026-10-18", market_value_cents: w(1000), linked_units: "0" },
   ];
 
   let mcpAutoStart = true;
@@ -1185,9 +1200,9 @@
       } else if (page === "plans-link") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
-        const medical = [...document.querySelectorAll("#plan-item-rows tr")]
-          .find(row => row.textContent.includes("虚构成长混合"));
-        medical.querySelector('[data-action="link"]').click();
+        const consumer = [...document.querySelectorAll("#plan-item-rows tr")]
+          .find(row => row.textContent.includes("虚构消费"));
+        consumer.querySelector('[data-action="link"]').click();
         await waitFor(() => document.getElementById("plan-link-dialog").open);
       } else if (["accounts", "pending", "settings", "purposes", "plans"].includes(page)) {
         await openPage(page);

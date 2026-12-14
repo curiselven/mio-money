@@ -168,9 +168,9 @@ type SetPlanUnitsInput struct {
 type LinkPlanHoldingInput struct {
 	PlanID    string `json:"plan_id,omitempty" jsonschema:"plan account id; marking it as a 长赢 plan account if it is not one yet"`
 	PlanName  string `json:"plan_name,omitempty" jsonschema:"exact plan account name; ignored when plan_id is given"`
-	PlanCode  string `json:"plan_code,omitempty" jsonschema:"fund code inside the plan account; defaults to code when the external holding uses the same code"`
+	PlanCode  string `json:"plan_code,omitempty" jsonschema:"fund code inside the plan account; defaults to code; with plan_id it selects the exact link to add or remove"`
 	AccountID string `json:"account_id" jsonschema:"external account whose latest confirmed snapshot holds this fund code"`
 	Code      string `json:"code" jsonschema:"fund code in the external account"`
-	Units     string `json:"units,omitempty" jsonschema:"owner-declared 份 invested in this external holding; omit on the first link to use a cost or market-value suggestion"`
-	Unlink    bool   `json:"unlink,omitempty" jsonschema:"remove the link instead of adding it"`
+	Units     string `json:"units,omitempty" jsonschema:"owner-declared 份 for this plan fund; omit on the first link to use a cost or market-value suggestion, required once the holding is linked elsewhere"`
+	Unlink    bool   `json:"unlink,omitempty" jsonschema:"remove only this plan fund's link instead of adding one"`
 }

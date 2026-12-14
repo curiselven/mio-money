@@ -1,6 +1,7 @@
 import {
-  completion, formatUnits, gapState, planAccountInput, planChangeSummary, planChangeValue,
-  planSetupState, sameCodeCandidates, sortPlanItems, suggestedUnits, unitsInput,
+  completion, formatUnits, gapState, linkedPlanLabel, planAccountInput, planChangeSummary,
+  planChangeValue, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
+  sortPlanItems, suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -77,12 +78,12 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     return plans.find(plan => plan.account_id === selected) ?? null;
   }
 
-  function changeKey(planID, kind, code, account = "") {
-    return [planID, kind, code, account].join("\u0000");
+  function changeKey(planID, kind, code, planCode = "", account = "") {
+    return [planID, kind, code, planCode, account].join("\u0000");
   }
 
-  function stagedValue(planID, kind, code, account, fallback) {
-    return dirty.get(changeKey(planID, kind, code, account))?.raw ?? fallback;
+  function stagedValue(planID, kind, code, planCode, account, fallback) {
+    return dirty.get(changeKey(planID, kind, code, planCode, account))?.raw ?? fallback;
   }
 
   function renderSaveBar() {
@@ -99,13 +100,14 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (!input || !kind) return;
     const planID = form.dataset.plan || "";
     const code = form.dataset.code || "";
+    const planCode = form.dataset.planCode || "";
     const account = form.dataset.account || "";
-    const key = changeKey(planID, kind, code, account);
+    const key = changeKey(planID, kind, code, planCode, account);
     if (input.value.trim() === (form.dataset.original ?? "").trim()) {
       dirty.delete(key);
     } else {
       dirty.set(key, {
-        key, plan_id: planID, kind, code, account,
+        key, plan_id: planID, kind, code, plan_code: planCode, account,
         name: form.dataset.name || "", raw: input.value,
       });
     }
@@ -132,7 +134,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
           if (change.kind === "target") {
             await call("PlanService.SetTarget", change.plan_id, change.code, change.name, change.value);
           } else if (change.kind === "link") {
-            await call("PlanService.SetLinkUnits", change.account, change.code, change.value);
+            await call("PlanService.SetLinkUnits", change.plan_id, change.plan_code,
+              change.account, change.code, change.value);
           } else {
             await call("PlanService.SetUnits", change.plan_id, change.code, change.value, "");
           }
@@ -249,8 +252,10 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     for (const holding of item.external) {
       const block = node("div", "plan-external-item");
       const info = node("div", "plan-external-info");
+      const planCode = holding.plan_code || item.code;
       info.append(node("span", "", holding.account_name || holding.account_id));
       info.append(node("span", "num", money(holding.market_value_cents)));
+      if (planCode !== holding.code) info.append(node("small", "hint", `计划代码 ${planCode}`));
       info.append(node("small", "hint", holding.as_of ? `快照 ${holding.as_of}` : "无已确认快照"));
       if (holding.missing) info.append(node("span", "efund-tag warn-tag", "快照中已无"));
       block.append(info);
@@ -258,22 +263,29 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       const form = node("form", "plan-link-units");
       form.dataset.kind = "link";
       form.dataset.plan = planID;
+      form.dataset.planCode = planCode;
       form.dataset.account = holding.account_id;
-      form.dataset.code = item.code;
+      form.dataset.code = holding.code;
       form.dataset.original = holding.units;
       const input = node("input", "in");
       input.inputMode = "decimal";
-      input.value = stagedValue(planID, "link", item.code, holding.account_id, holding.units);
+      input.value = stagedValue(planID, "link", holding.code, planCode, holding.account_id,
+        holding.units);
       input.setAttribute("aria-label", `${holding.account_name || holding.account_id} 外部份数`);
       const unlink = node("button", "btn text small", "解除");
       unlink.type = "button";
       unlink.dataset.unlink = "1";
       unlink.dataset.plan = planID;
+      unlink.dataset.planCode = planCode;
       unlink.dataset.account = holding.account_id;
-      unlink.dataset.code = item.code;
+      unlink.dataset.code = holding.code;
       form.append(input, unlink);
       block.append(form);
 
+      if (holding.linked_total_units && holding.linked_total_units !== holding.units) {
+        block.append(node("small", "hint",
+          `这只持仓总关联 ${formatUnits(holding.linked_total_units)} 份`));
+      }
       const hint = node("small", "hint");
       hint.textContent = holding.suggested_units
         ? `按${holding.suggested_basis === "cost" ? "成本" : "市值"}建议 ${holding.suggested_units} 份`
@@ -313,7 +325,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const cell = node("td", "num");
     const original = item.my_units ?? "";
     cell.append(inlineForm("units",
-      stagedValue(planID, "units", item.code, "", original), original, item.code, item.name,
+      stagedValue(planID, "units", item.code, "", "", original), original, item.code, item.name,
       `${item.name}且慢份数`, planID));
     if (item.my_units_note) cell.append(node("small", "hint", item.my_units_note));
     const at = formatDateTime(item.my_units_updated_at);
@@ -369,7 +381,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       const targetCell = node("td", "num");
       const targetOriginal = item.target_units ?? "";
       targetCell.append(inlineForm("target",
-        stagedValue(plan.account_id, "target", item.code, "", targetOriginal), targetOriginal,
+        stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
         item.code, item.name, `${item.name}目标份数`, plan.account_id));
       row.append(targetCell);
       row.append(myCell(item, plan.account_id));
@@ -432,6 +444,31 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     accountForm.elements.base_units.focus();
   }
 
+  function candidateLinkedText(candidate) {
+    if (!candidate.links?.length) return "";
+    return `已关联 ${formatUnits(candidate.linked_units)} 份：${candidate.links.map(linkedPlanLabel).join("，")}`;
+  }
+
+  function candidateLinkUnits(candidate, plan, item) {
+    const current = planLinkFor(candidate.links, plan.account_id, item.code);
+    if (current) return current.units;
+    const suggested = suggestedUnits(candidate.market_value_cents, plan.unit_cents, candidate.cost_cents);
+    return remainingUnits(suggested, candidate.linked_units);
+  }
+
+  function updateLinkState(plan, item) {
+    const candidate = linkPool.find(entry => entry.account_id === linkSelect.value);
+    const current = candidate ? planLinkFor(candidate.links, plan.account_id, item.code) : null;
+    linkUnits.value = candidate ? candidateLinkUnits(candidate, plan, item) : "";
+    let hint = `份数按投入本金填写；成本或市值 ÷ 每份金额（${money(plan.unit_cents)}）只作建议。` +
+      "同一外部持仓可以拆份关联到多个计划品种。";
+    if (candidate?.links?.length) hint += ` ${candidateLinkedText(candidate)}。`;
+    if (current) hint += " 本品种已有关联，重复关联会被拒绝；修改份数请用下方外部明细。";
+    nodes.linkHint.textContent = hint;
+    const submit = linkForm.querySelector('[type="submit"]');
+    submit.disabled = Boolean(current);
+  }
+
   function openLink(plan, item) {
     clearError(nodes.linkError);
     linkForm.reset();
@@ -444,26 +481,22 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       option.value = "";
       linkSelect.append(option);
       linkUnits.value = "";
+      nodes.linkHint.textContent = `外部账户暂无代码 ${item.code} 的持仓。`;
+      linkForm.querySelector('[type="submit"]').disabled = false;
     } else {
       for (const candidate of linkPool) {
         const option = node("option", "",
           `${candidate.account_name} · ${candidate.name} · ${money(candidate.market_value_cents)}`);
         option.value = candidate.account_id;
-        const linkedHere = candidate.linked_plan_account_id === plan.account_id && candidate.linked_code === item.code;
-        if (linkedHere) option.textContent += "（已关联本品种）";
-        else if (candidate.linked_plan_account_id) option.textContent += "（已关联其他品种）";
-        option.disabled = Boolean(candidate.linked_plan_account_id) && !linkedHere;
+        const linked = candidateLinkedText(candidate);
+        if (linked) option.textContent += `（${linked}）`;
         linkSelect.append(option);
       }
-      const first = linkPool.find(candidate => !candidate.linked_plan_account_id ||
-        (candidate.linked_plan_account_id === plan.account_id && candidate.linked_code === item.code));
-      linkSelect.value = first ? first.account_id : "";
-      linkUnits.value = first
-        ? suggestedUnits(first.market_value_cents, plan.unit_cents, first.cost_cents)
-        : "";
+      const first = linkPool.find(candidate => planLinkFor(candidate.links, plan.account_id, item.code)) ||
+        linkPool.find(candidate => !candidate.links?.length) || linkPool[0];
+      linkSelect.value = first.account_id;
+      updateLinkState(plan, item);
     }
-    nodes.linkHint.textContent =
-      `份数按投入本金填写；成本或市值 ÷ 每份金额（${money(plan.unit_cents)}）只作建议。每个外部持仓只能关联一个品种。`;
     showDialog(nodes.linkDialog);
   }
 
@@ -531,8 +564,10 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const unlink = event.target.closest("[data-unlink]");
     if (unlink) {
       void run(async () => {
-        await call("PlanService.Unlink", unlink.dataset.account, unlink.dataset.code);
-        dirty.delete(changeKey(unlink.dataset.plan, "link", unlink.dataset.code, unlink.dataset.account));
+        await call("PlanService.Unlink", unlink.dataset.plan, unlink.dataset.planCode,
+          unlink.dataset.account, unlink.dataset.code);
+        dirty.delete(changeKey(unlink.dataset.plan, "link", unlink.dataset.code,
+          unlink.dataset.planCode, unlink.dataset.account));
         await reload();
         showStatus("已解除外部持仓关联");
       });
@@ -563,10 +598,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   linkSelect.addEventListener("change", () => {
     const plan = currentPlan();
-    const candidate = linkPool.find(entry => entry.account_id === linkSelect.value);
-    linkUnits.value = plan && candidate
-      ? suggestedUnits(candidate.market_value_cents, plan.unit_cents, candidate.cost_cents)
-      : "";
+    const item = plan?.items.find(entry => entry.code === linkForm.dataset.code);
+    if (plan && item) updateLinkState(plan, item);
   });
 
   linkForm.addEventListener("submit", event => {

@@ -91,6 +91,26 @@ export function planChangeValue(kind, raw) {
   return unitsInput(text);
 }
 
+// 找到一笔外部持仓在指定计划品种上的那条关联。
+export function planLinkFor(links, planAccountID, planCode) {
+  return (links || []).find(link =>
+    link.plan_account_id === planAccountID && link.plan_code === planCode) ?? null;
+}
+
+// 新增拆分时预填建议值减去这只持仓已关联的份数，避免直接把整个市值再算一遍。
+export function remainingUnits(suggestedText, linkedText) {
+  const suggested = unitsHundredths(suggestedText);
+  if (suggested == null) return "0";
+  const linked = unitsHundredths(linkedText) ?? 0;
+  return formatHundredths(Math.max(0, suggested - linked));
+}
+
+export function linkedPlanLabel(link) {
+  const plan = link?.plan_name || link?.plan_account_id || "";
+  const item = link?.item_name || link?.plan_code || "";
+  return `${plan} ${item} ${formatUnits(link?.units)} 份`;
+}
+
 // 基准份数可留空，表示这个长赢账户没有总份数上限。
 export function planAccountInput(baseUnits, unitYuan) {
   const text = String(baseUnits ?? "").trim();

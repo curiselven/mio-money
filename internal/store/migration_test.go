@@ -173,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != 18 {
+	if version != 19 {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -569,7 +569,7 @@ func TestPlanBaseUnitsMigrationKeepsRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 18 {
+	if len(files) < 19 {
 		t.Fatalf("migrations = %d", len(files))
 	}
 	for _, file := range files {
@@ -634,5 +634,95 @@ func TestPlanBaseUnitsMigrationKeepsRows(t *testing.T) {
 	}
 	if plan.BaseUnits != nil {
 		t.Fatalf("cleared base = %+v", plan.BaseUnits)
+	}
+}
+
+// TestPlanHoldingLinkMigrationKeepsRows builds a database at migration 18 and
+// opens it so 0019 rebuilds plan_holding_links with the four-column key. 防止
+// 升级后丢掉旧关联，或仍然只允许一笔外部持仓挂一个品种。
+func TestPlanHoldingLinkMigrationKeepsRows(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v18.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 18 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (18, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, created_at, updated_at)
+			VALUES ('acc_plan_150', '虚构长赢-150', 'fund', '` + now + `', '` + now + `'),
+			       ('acc_plan_s', '虚构长赢-S', 'fund', '` + now + `', '` + now + `'),
+			       ('acc_snowball', '虚构雪球', 'fund', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_accounts(account_id, base_units, unit_cents, created_at, updated_at)
+			VALUES ('acc_plan_150', '150', 100000, '` + now + `', '` + now + `'),
+			       ('acc_plan_s', NULL, 100000, '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_targets(account_id, code, name, target_units, created_at, updated_at)
+			VALUES ('acc_plan_150', '000001', '虚构医疗', '10', '` + now + `', '` + now + `'),
+			       ('acc_plan_s', '000001', '虚构医疗', '5', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_holding_links(external_account_id, code, plan_account_id, plan_code, units, created_at, updated_at)
+			VALUES ('acc_snowball', '000001', 'acc_plan_150', '000001', '1.2', '` + now + `', '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := st.GetPlanLink(ctx, "acc_snowball", "000001", "acc_plan_150", "000001")
+	if err != nil || link == nil || link.Units != "1.2" {
+		t.Fatalf("old link after migration = %+v, err = %v", link, err)
+	}
+	second := &domain.PlanHoldingLink{
+		ExternalAccountID: "acc_snowball", Code: "000001",
+		PlanAccountID: "acc_plan_s", PlanCode: "000001", Units: "0.8",
+		CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := st.UpsertPlanLink(ctx, second); err != nil {
+		t.Fatalf("second plan link rejected: %v", err)
+	}
+	links, err := st.ListPlanLinks(ctx, "")
+	if err != nil || len(links) != 2 {
+		t.Fatalf("links after split = %+v, err = %v", links, err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer raw.Close()
+	if _, err := raw.Exec(`INSERT INTO plan_holding_links
+		(external_account_id, code, plan_account_id, plan_code, units, created_at, updated_at)
+		VALUES ('acc_snowball', '000001', 'acc_plan_150', '000001', '0.5', ?, ?)`, now, now); err == nil {
+		t.Fatal("duplicate four-column link was accepted")
 	}
 }

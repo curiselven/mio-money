@@ -153,9 +153,34 @@ func TestToolsRoundTrip(t *testing.T) {
 	if plan.Items[0].ExternalUnits != "2" || plan.Items[0].TotalUnits != "6.5" || plan.Items[0].GapUnits != "3.5" {
 		t.Fatalf("plan linked units = %+v", plan.Items[0])
 	}
+	if len(plan.Items[0].External) != 1 || plan.Items[0].External[0].LinkedTotalUnits != "2" {
+		t.Fatalf("linked total = %+v", plan.Items[0].External)
+	}
+	// 同一笔外部持仓再拆一部分到第二个计划，不是报错；返回里带着总关联份数。
+	secondPlan, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构长赢-S", Type: domain.AccountFund})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanAccount(ctx, secondPlan.ID, true, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: secondPlan.ID, Items: []domain.PlanTarget{{
+		Code: "000001", Name: "示例基金", TargetUnits: "10",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	call(t, session, "link_plan_holding", map[string]any{
+		"plan_name": secondPlan.Name, "code": "000001", "account_id": external.ID, "units": "0.5",
+	}, &plan)
+	if plan.Items[0].ExternalUnits != "0.5" || len(plan.Items[0].External) != 1 ||
+		plan.Items[0].External[0].LinkedTotalUnits != "2.5" {
+		t.Fatalf("second plan link = %+v", plan.Items[0])
+	}
 	var planOutput mioserver.PlanProgressOutput
 	call(t, session, "get_plan_progress", map[string]any{"plan_name": account.Name}, &planOutput)
-	if len(planOutput.Plans) != 1 || len(planOutput.Plans[0].Items) != 1 {
+	if len(planOutput.Plans) != 1 || len(planOutput.Plans[0].Items) != 1 ||
+		planOutput.Plans[0].Items[0].ExternalUnits != "2" ||
+		planOutput.Plans[0].Items[0].External[0].LinkedTotalUnits != "2.5" {
 		t.Fatalf("plan progress = %+v", planOutput)
 	}
 	call(t, session, "link_plan_holding", map[string]any{
@@ -163,6 +188,10 @@ func TestToolsRoundTrip(t *testing.T) {
 	}, &plan)
 	if plan.Items[0].ExternalUnits != "0" {
 		t.Fatalf("plan unlink = %+v", plan.Items[0])
+	}
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
+	if len(planOutput.Plans) != 1 || planOutput.Plans[0].Items[0].ExternalUnits != "0.5" {
+		t.Fatalf("second plan after other unlink = %+v", planOutput)
 	}
 	// 空 base_units 清掉总份数上限；没有基准时不再返回完成度。
 	var cleared domain.PlanProgress

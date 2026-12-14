@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 4
+const ExportFormatVersion = 5
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -237,7 +237,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, selectPlanHoldingLink+` ORDER BY plan_account_id, external_account_id, code`)
+	rows, err = tx.QueryContext(ctx, selectPlanHoldingLink+` ORDER BY plan_account_id, external_account_id, code, plan_code`)
 	if err != nil {
 		return nil, err
 	}

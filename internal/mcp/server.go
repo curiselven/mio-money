@@ -352,7 +352,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_plan_progress",
-		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by current market value, largest first, with funds that lack a positive value in the latest confirmed snapshot last. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored by account + fund code, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
+		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by current market value, largest first, with funds that lack a positive value in the latest confirmed snapshot last. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored outside snapshots; each link is keyed by external account + fund code + plan fund, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PlanProgressInput) (*sdk.CallToolResult, PlanProgressOutput, error) {
 		if in.PlanID != "" || in.PlanName != "" {
 			plan, err := svc.ResolvePlanAccount(ctx, in.PlanID, in.PlanName)
@@ -411,14 +411,14 @@ func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "link_plan_holding",
-		Description: "Link or unlink one external account holding, matched by account + fund code, to a fund in a 长赢 plan account. units is the owner-declared 份 invested in that holding; omit it on the first link to use a cost or market-value suggestion. Each external holding can belong to only one fund. A link whose holding disappeared from the latest confirmed snapshot is flagged and excluded from totals.",
+		Description: "Link or unlink part of one external account holding, matched by account + fund code, to a fund in a 长赢 plan account. A holding can be split across several plan funds, each with its own units; call again with another plan to add a row, but repeating the exact same plan fund is rejected. units is the owner-declared 份 for that plan fund; it is required when the holding is already linked elsewhere, and omitted on the first link to use a cost or market-value suggestion. Every external entry in the returned plan carries linked_total_units, the sum across all of that holding's links. A link whose holding disappeared from the latest confirmed snapshot is flagged and excluded from totals.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in LinkPlanHoldingInput) (*sdk.CallToolResult, domain.PlanProgress, error) {
 		plan, err := svc.EnsurePlanAccount(ctx, in.PlanID, in.PlanName)
 		if err != nil {
 			return nil, domain.PlanProgress{}, err
 		}
 		if in.Unlink {
-			progress, err := svc.UnlinkPlanHolding(ctx, in.AccountID, in.Code)
+			progress, err := svc.UnlinkPlanHolding(ctx, in.AccountID, in.Code, plan.AccountID, in.PlanCode)
 			if err != nil {
 				return nil, domain.PlanProgress{}, err
 			}

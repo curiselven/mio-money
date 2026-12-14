@@ -52,10 +52,10 @@ func (s *PlanService) Link(planAccountID, planCode, accountID, code, units strin
 	return s.svc.LinkPlanHolding(context.Background(), accountID, code, planAccountID, planCode, units)
 }
 
-func (s *PlanService) SetLinkUnits(accountID, code, units string) (*domain.PlanProgress, error) {
-	return s.svc.SetPlanHoldingUnits(context.Background(), accountID, code, units)
+func (s *PlanService) SetLinkUnits(planAccountID, planCode, accountID, code, units string) (*domain.PlanProgress, error) {
+	return s.svc.SetPlanHoldingUnits(context.Background(), accountID, code, planAccountID, planCode, units)
 }
 
-func (s *PlanService) Unlink(accountID, code string) (*domain.PlanProgress, error) {
-	return s.svc.UnlinkPlanHolding(context.Background(), accountID, code)
+func (s *PlanService) Unlink(planAccountID, planCode, accountID, code string) (*domain.PlanProgress, error) {
+	return s.svc.UnlinkPlanHolding(context.Background(), accountID, code, planAccountID, planCode)
 }

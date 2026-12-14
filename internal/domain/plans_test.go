@@ -240,7 +240,7 @@ func TestPlanExternalUnitsAreOwnerDeclared(t *testing.T) {
 	if len(got.External) != 1 || got.External[0].SuggestedUnits != "1.5" || got.External[0].SuggestedBasis != "market_value" {
 		t.Fatalf("external = %+v", got.External)
 	}
-	if _, err := svc.SetPlanHoldingUnits(ctx, external.ID, "000003", "1.75"); err != nil {
+	if _, err := svc.SetPlanHoldingUnits(ctx, external.ID, "000003", plan.ID, "000003", "1.75"); err != nil {
 		t.Fatal(err)
 	}
 	progress, err = svc.PlanProgress(ctx, plan.ID)
@@ -286,8 +286,8 @@ func TestPlanMissingExternalHoldingIsExcluded(t *testing.T) {
 	}
 }
 
-// 防止同一外部持仓被关联到多个品种，重复计入合计。
-func TestPlanLinkBelongsToOnlyOneFund(t *testing.T) {
+// 同一外部持仓可以拆份挂到多个计划的品种；重复挂同一品种被拒，解除一条不影响另一条。
+func TestPlanHoldingSplitsAcrossPlans(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	first := newFundAccount(t, svc, "虚构长赢-150")
@@ -306,24 +306,89 @@ func TestPlanLinkBelongsToOnlyOneFund(t *testing.T) {
 	submitHolding(t, svc, external.ID, "2026-11-01", []domain.Item{
 		{Name: "虚构医疗", Code: "000001", MarketValueCents: 150_000},
 	})
-	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", first.ID, "", "1"); err != nil {
+	progress, err := svc.LinkPlanHolding(ctx, external.ID, "000001", first.ID, "", "1.2")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", second.ID, "", "1"); err == nil {
-		t.Fatal("same holding was linked to a second plan account")
+	firstItem := progressItem(t, progress, "000001")
+	if firstItem.ExternalUnits != "1.2" || len(firstItem.External) != 1 ||
+		firstItem.External[0].PlanCode != "000001" || firstItem.External[0].LinkedTotalUnits != "1.2" {
+		t.Fatalf("first link = %+v", firstItem)
 	}
+	// 已经挂过别处时，不能再悄悄按整个市值给建议值。
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", second.ID, "", ""); err == nil {
+		t.Fatal("second link without units was accepted")
+	}
+	progress, err = svc.LinkPlanHolding(ctx, external.ID, "000001", second.ID, "", "0.8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondItem := progressItem(t, progress, "000001"); secondItem.ExternalUnits != "0.8" ||
+		len(secondItem.External) != 1 || secondItem.External[0].LinkedTotalUnits != "2" {
+		t.Fatalf("second link = %+v", secondItem)
+	}
+	progress, err = svc.PlanProgress(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstItem = progressItem(t, progress, "000001")
+	if firstItem.ExternalUnits != "1.2" || firstItem.External[0].LinkedTotalUnits != "2" {
+		t.Fatalf("first plan after split = %+v", firstItem)
+	}
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", first.ID, "", "0.5"); err == nil {
+		t.Fatal("duplicate link to the same plan fund was accepted")
+	}
+
 	candidates, err := svc.PlanHoldingCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var linkedAccount, linkedCode string
-	for _, candidate := range candidates {
-		if candidate.AccountID == external.ID && candidate.Code == "000001" {
-			linkedAccount, linkedCode = candidate.LinkedPlanAccountID, candidate.LinkedCode
+	var candidate *domain.PlanHoldingCandidate
+	for i := range candidates {
+		if candidates[i].AccountID == external.ID && candidates[i].Code == "000001" {
+			candidate = &candidates[i]
 		}
 	}
-	if linkedAccount != first.ID || linkedCode != "000001" {
-		t.Fatalf("candidate link = %q / %q", linkedAccount, linkedCode)
+	if candidate == nil || candidate.LinkedUnits != "2" || len(candidate.Links) != 2 {
+		t.Fatalf("candidate = %+v", candidate)
+	}
+	links := map[string]string{}
+	for _, link := range candidate.Links {
+		links[link.PlanAccountID] = link.Units
+		if link.PlanName == "" || link.PlanCode != "000001" {
+			t.Fatalf("candidate link = %+v", link)
+		}
+	}
+	if links[first.ID] != "1.2" || links[second.ID] != "0.8" {
+		t.Fatalf("candidate links = %+v", candidate.Links)
+	}
+
+	if _, err := svc.SetPlanHoldingUnits(ctx, external.ID, "000001", first.ID, "000001", "1.5"); err != nil {
+		t.Fatal(err)
+	}
+	candidates, err = svc.PlanHoldingCandidates(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range candidates {
+		if entry.AccountID == external.ID && entry.Code == "000001" && entry.LinkedUnits != "2.3" {
+			t.Fatalf("linked total after editing units = %+v", entry)
+		}
+	}
+
+	if _, err := svc.UnlinkPlanHolding(ctx, external.ID, "000001", first.ID, "000001"); err != nil {
+		t.Fatal(err)
+	}
+	if progress, err = svc.PlanProgress(ctx, first.ID); err != nil {
+		t.Fatal(err)
+	} else if item := progressItem(t, progress, "000001"); item.ExternalUnits != "0" || len(item.External) != 0 {
+		t.Fatalf("first plan after unlink = %+v", item)
+	}
+	if progress, err = svc.PlanProgress(ctx, second.ID); err != nil {
+		t.Fatal(err)
+	} else if item := progressItem(t, progress, "000001"); item.ExternalUnits != "0.8" ||
+		item.External[0].LinkedTotalUnits != "0.8" {
+		t.Fatalf("second plan after other unlink = %+v", item)
 	}
 	// 外部账户不能同时被标记为长赢计划账户。
 	if _, err := svc.SetPlanAccount(ctx, external.ID, true, nil, nil); err == nil {

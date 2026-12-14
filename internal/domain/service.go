@@ -35,9 +35,9 @@ type Repo interface {
 	GetPlanUnit(context.Context, string, string) (*PlanUnit, error)
 	UpsertPlanUnit(context.Context, *PlanUnit) error
 	ListPlanLinks(context.Context, string) ([]PlanHoldingLink, error)
-	GetPlanLink(context.Context, string, string) (*PlanHoldingLink, error)
+	GetPlanLink(context.Context, string, string, string, string) (*PlanHoldingLink, error)
 	UpsertPlanLink(context.Context, *PlanHoldingLink) error
-	DeletePlanLink(context.Context, string, string) (bool, error)
+	DeletePlanLink(context.Context, string, string, string, string) (bool, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error

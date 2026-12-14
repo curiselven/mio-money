@@ -9,10 +9,10 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-// PlansSchemaVersion is the migration that lets a 长赢 plan account omit its
-// base 份 count. A read-only server only exposes plan tools when the database
-// is at least this version.
-const PlansSchemaVersion = 18
+// PlansSchemaVersion is the migration that lets one external holding split its
+// 份 across several plan funds. A read-only server only exposes plan tools when
+// the database is at least this version.
+const PlansSchemaVersion = 19
 
 const selectPlanAccount = `SELECT account_id, base_units, unit_cents, created_at, updated_at FROM plan_accounts`
 const selectPlanTarget = `SELECT account_id, code, name, target_units, created_at, updated_at FROM plan_targets`
@@ -152,7 +152,7 @@ func (s *Store) UpsertPlanUnit(ctx context.Context, unit *domain.PlanUnit) error
 // ListPlanLinks returns every link when planAccountID is empty.
 func (s *Store) ListPlanLinks(ctx context.Context, planAccountID string) ([]domain.PlanHoldingLink, error) {
 	rows, err := s.db.QueryContext(ctx, selectPlanHoldingLink+`
-		WHERE ? = '' OR plan_account_id = ? ORDER BY plan_account_id, external_account_id, code`,
+		WHERE ? = '' OR plan_account_id = ? ORDER BY plan_account_id, external_account_id, code, plan_code`,
 		planAccountID, planAccountID)
 	if err != nil {
 		return nil, err
@@ -169,10 +169,12 @@ func (s *Store) ListPlanLinks(ctx context.Context, planAccountID string) ([]doma
 	return out, rows.Err()
 }
 
-// GetPlanLink returns nil, nil when the external holding is not linked.
-func (s *Store) GetPlanLink(ctx context.Context, externalAccountID, code string) (*domain.PlanHoldingLink, error) {
+// GetPlanLink returns nil, nil when that exact holding-to-fund link is absent.
+// One external holding can have several links, one per plan fund.
+func (s *Store) GetPlanLink(ctx context.Context, externalAccountID, code, planAccountID, planCode string) (*domain.PlanHoldingLink, error) {
 	link, err := scanPlanHoldingLink(s.db.QueryRowContext(ctx,
-		selectPlanHoldingLink+` WHERE external_account_id = ? AND code = ?`, externalAccountID, code))
+		selectPlanHoldingLink+` WHERE external_account_id = ? AND code = ? AND plan_account_id = ? AND plan_code = ?`,
+		externalAccountID, code, planAccountID, planCode))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -183,9 +185,7 @@ func (s *Store) UpsertPlanLink(ctx context.Context, link *domain.PlanHoldingLink
 	_, err := s.db.ExecContext(ctx, `INSERT INTO plan_holding_links
 		(external_account_id, code, plan_account_id, plan_code, units, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(external_account_id, code) DO UPDATE SET
-			plan_account_id = excluded.plan_account_id,
-			plan_code = excluded.plan_code,
+		ON CONFLICT(external_account_id, code, plan_account_id, plan_code) DO UPDATE SET
 			units = excluded.units,
 			updated_at = excluded.updated_at`,
 		link.ExternalAccountID, link.Code, link.PlanAccountID, link.PlanCode, link.Units,
@@ -193,9 +193,11 @@ func (s *Store) UpsertPlanLink(ctx context.Context, link *domain.PlanHoldingLink
 	return err
 }
 
-func (s *Store) DeletePlanLink(ctx context.Context, externalAccountID, code string) (bool, error) {
+func (s *Store) DeletePlanLink(ctx context.Context, externalAccountID, code, planAccountID, planCode string) (bool, error) {
 	res, err := s.db.ExecContext(ctx,
-		`DELETE FROM plan_holding_links WHERE external_account_id = ? AND code = ?`, externalAccountID, code)
+		`DELETE FROM plan_holding_links
+		 WHERE external_account_id = ? AND code = ? AND plan_account_id = ? AND plan_code = ?`,
+		externalAccountID, code, planAccountID, planCode)
 	if err != nil {
 		return false, err
 	}
