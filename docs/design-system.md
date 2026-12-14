@@ -47,6 +47,7 @@
 | `--gold-line` | 调整行左侧标记 |
 | `--stock` | 待办计数徽标、股票占比条 |
 | `--chart-fund` | 基金占比条与图表填色 |
+| `--class-1`、`--class-2`、`--class-3`、`--class-4`、`--class-5`、`--class-6`、`--class-7`、`--class-8` | 资产类别饼图的 8 个长赢类别颜色 |
 | `--surface-muted` | 次按钮、标签底色 |
 | `--surface-soft` | 更亮的面板/分组底 |
 | `--surface-warn` | 警告块底色 |

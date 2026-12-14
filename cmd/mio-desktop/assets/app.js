@@ -3,6 +3,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 }
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
+import { ASSET_CLASS_COLORS, assetClassPercent, assetClassSlices, donutSlicePath, selectedAssetClass, selectedAssetClassData } from "./asset_classes.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
 import { daysBetween, staleAccounts } from "./stale.mjs";
@@ -38,6 +39,7 @@ const accountsBody = document.getElementById("accounts");
 const chartBox = document.getElementById("chart");
 const chartNote = document.getElementById("chart-note");
 const allocationBox = document.getElementById("allocation");
+const assetClassesBox = document.getElementById("asset-classes");
 const accountCount = document.getElementById("account-count");
 const staleCount = document.getElementById("stale-count");
 const netWorth = document.getElementById("net-worth");
@@ -99,6 +101,8 @@ let busy = false;
 const expandedAccounts = new Set();
 let accountList = [];
 let accountLayout;
+let lastAssetClasses = { total_cents: 0, classes: [] };
+let selectedAssetClassCategory = null;
 let savingLayout = false;
 let accountDrag = null;
 let staleAfterDays = 30;
@@ -240,6 +244,8 @@ function renderOverview(overview) {
 
   renderAccounts(overview.accounts);
   renderAllocation(overview);
+  lastAssetClasses = overview.asset_classes || { total_cents: 0, classes: [] };
+  renderAssetClasses();
   renderChart(overview.history);
 }
 
@@ -785,6 +791,175 @@ function renderAllocation(overview) {
     : "—";
   foot.append(strong);
   allocationBox.append(foot);
+}
+
+/* ---------- asset classes ---------- */
+
+function chooseAssetClass(category) {
+  selectedAssetClassCategory = selectedAssetClass(selectedAssetClassCategory, category);
+  renderAssetClasses();
+}
+
+function renderAssetClasses() {
+  assetClassesBox.replaceChildren();
+  const classes = lastAssetClasses.classes || [];
+  const total = lastAssetClasses.total_cents || 0;
+  if (selectedAssetClassCategory != null && !selectedAssetClassData(classes, selectedAssetClassCategory)) {
+    selectedAssetClassCategory = null;
+  }
+  if (total <= 0 || classes.length === 0) {
+    const note = document.createElement("p");
+    note.className = "muted asset-class-empty";
+    note.textContent = "暂无资产";
+    assetClassesBox.append(note);
+    return;
+  }
+
+  const slices = assetClassSlices(classes);
+  const selected = selectedAssetClassData(classes, selectedAssetClassCategory);
+  const chartWrap = document.createElement("div");
+  chartWrap.className = "asset-class-chart-wrap";
+  const size = 220;
+  const center = size / 2;
+  const svg = svgEl("svg", {
+    viewBox: `0 0 ${size} ${size}`,
+    class: "asset-class-svg",
+    role: "group",
+    "aria-label": "资产类别分布",
+  });
+  for (const slice of slices) {
+    const active = selected != null && selected.category === slice.category;
+    const dimmed = selected != null && !active;
+    const path = svgEl("path", {
+      d: donutSlicePath(center, center, 96, 62, slice.startAngle, slice.endAngle),
+      fill: ASSET_CLASS_COLORS[slice.category] || "var(--muted)",
+      class: `asset-class-slice${active ? " on" : ""}${dimmed ? " dim" : ""}`,
+      role: "button",
+      tabindex: "0",
+      "aria-label": `${slice.name} ${money(slice.amount_cents)} ${slice.percent.toFixed(1)}%`,
+    });
+    const title = svgEl("title", {});
+    title.textContent = `${slice.name} ${money(slice.amount_cents)}（${slice.percent.toFixed(1)}%）`;
+    path.append(title);
+    path.addEventListener("click", () => chooseAssetClass(slice.category));
+    path.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+      chooseAssetClass(slice.category);
+    });
+    svg.append(path);
+  }
+  const centerLabel = svgEl("text", {
+    x: center, y: center - 6, class: "asset-class-center-label", "text-anchor": "middle",
+  });
+  centerLabel.textContent = selected == null ? "合计" : `${assetClassPercent(total, selected.amount_cents).toFixed(1)}%`;
+  const centerValue = svgEl("text", {
+    x: center, y: center + 16, class: "asset-class-center-value", "text-anchor": "middle",
+  });
+  centerValue.textContent = money(selected == null ? total : selected.amount_cents);
+  svg.append(centerLabel, centerValue);
+  chartWrap.append(svg);
+
+  const legend = document.createElement("div");
+  legend.className = "asset-class-legend";
+  for (const slice of slices) {
+    const active = selected != null && selected.category === slice.category;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `asset-class-legend-item${active ? " on" : ""}`;
+    button.setAttribute("aria-pressed", String(active));
+    const dot = document.createElement("span");
+    dot.className = "asset-class-dot";
+    dot.style.background = ASSET_CLASS_COLORS[slice.category] || "var(--muted)";
+    const name = document.createElement("span");
+    name.className = "asset-class-legend-name";
+    name.textContent = slice.name;
+    const amount = document.createElement("span");
+    amount.className = "asset-class-legend-amount num";
+    amount.textContent = money(slice.amount_cents);
+    const percent = document.createElement("span");
+    percent.className = "asset-class-legend-pct num";
+    percent.textContent = `${slice.percent.toFixed(1)}%`;
+    button.append(dot, name, amount, percent);
+    button.addEventListener("click", () => chooseAssetClass(slice.category));
+    legend.append(button);
+  }
+
+  assetClassesBox.append(chartWrap, legend);
+  assetClassesBox.append(renderAssetClassDetail(total, selected));
+}
+
+function renderAssetClassDetail(total, selected) {
+  const detail = document.createElement("div");
+  detail.className = "asset-class-detail";
+  if (selected == null) {
+    const hint = document.createElement("p");
+    hint.className = "asset-class-hint muted";
+    hint.textContent = "点击扇区或图例查看明细";
+    detail.append(hint);
+    return detail;
+  }
+  const head = document.createElement("div");
+  head.className = "asset-class-detail-head";
+  const title = document.createElement("h3");
+  title.append(document.createTextNode(selected.name + " "));
+  const amount = document.createElement("span");
+  amount.className = "num";
+  amount.textContent = `${money(selected.amount_cents)} · ${assetClassPercent(total, selected.amount_cents).toFixed(1)}%`;
+  title.append(amount);
+  const close = document.createElement("button");
+  close.type = "button";
+  close.className = "btn text asset-class-close";
+  close.textContent = "关闭";
+  close.addEventListener("click", () => chooseAssetClass(selected.category));
+  head.append(title, close);
+
+  const table = document.createElement("table");
+  table.className = "asset-class-table";
+  const colgroup = document.createElement("colgroup");
+  for (const width of ["22%", "34%", "24%", "20%"]) {
+    const col = document.createElement("col");
+    col.style.width = width;
+    colgroup.append(col);
+  }
+  const thead = document.createElement("thead");
+  const headRow = document.createElement("tr");
+  for (const [label, className] of [["账户", "l"], ["名称或代码", "l"], ["金额", ""], ["占比", ""]]) {
+    const th = document.createElement("th");
+    if (className) th.className = className;
+    th.textContent = label;
+    headRow.append(th);
+  }
+  thead.append(headRow);
+  const tbody = document.createElement("tbody");
+  for (const item of selected.items || []) {
+    const row = document.createElement("tr");
+    const account = document.createElement("td");
+    account.className = "l";
+    account.textContent = item.account_name;
+    const label = document.createElement("td");
+    label.className = "l";
+    const name = document.createElement("span");
+    name.textContent = item.name || item.code || "—";
+    label.append(name);
+    if (item.code && item.name && item.code !== item.name) {
+      const code = document.createElement("span");
+      code.className = "asset-class-code num";
+      code.textContent = item.code;
+      label.append(code);
+    }
+    const value = document.createElement("td");
+    value.className = "num";
+    value.textContent = money(item.amount_cents);
+    const share = document.createElement("td");
+    share.className = "num";
+    share.textContent = `${assetClassPercent(total, item.amount_cents).toFixed(1)}%`;
+    row.append(account, label, value, share);
+    tbody.append(row);
+  }
+  table.append(colgroup, thead, tbody);
+  detail.append(head, table);
+  return detail;
 }
 
 /* ---------- charts ---------- */

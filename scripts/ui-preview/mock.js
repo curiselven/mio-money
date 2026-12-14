@@ -53,6 +53,38 @@
       { as_of: "2026-09-18", value_cents: w(1236000) },
       { as_of: "2026-10-18", value_cents: w(1260000) },
     ],
+    asset_classes: {
+      total_cents: w(2546800),
+      classes: [
+        {
+          category: 1,
+          name: "现金",
+          amount_cents: w(42800),
+          items: [
+            { account_id: "acc_cash", account_name: "示例现金", name: "示例现金", amount_cents: w(42800) },
+          ],
+        },
+        {
+          category: 2,
+          name: "A 股",
+          amount_cents: w(1683066.5),
+          items: [
+            { account_id: "acc_fund_core", account_name: "示例组合C", name: "虚构成长混合", code: "000001", amount_cents: w(684205.5) },
+            { account_id: "acc_dividend", account_name: "示例组合B", name: "虚构红利ETF", code: "510002", amount_cents: w(612340.6) },
+            { account_id: "acc_growth", account_name: "示例组合A", name: "虚构科技A", code: "600001", amount_cents: w(226400.4) },
+            { account_id: "acc_growth", account_name: "示例组合A", name: "虚构宽基ETF", code: "510001", amount_cents: w(160120) },
+          ],
+        },
+        {
+          category: 3,
+          name: "境内债券",
+          amount_cents: w(820933.5),
+          items: [
+            { account_id: "acc_fund_core", account_name: "示例组合C", name: "虚构稳健债券", code: "000003", amount_cents: w(820933.5) },
+          ],
+        },
+      ],
+    },
     accounts: [
       {
         account_id: "acc_broker",
