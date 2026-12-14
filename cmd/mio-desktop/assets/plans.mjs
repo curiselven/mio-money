@@ -63,12 +63,20 @@ export function sortPlanItems(items) {
   });
 }
 
+// 基准份数可留空，表示这个长赢账户没有总份数上限。
 export function planAccountInput(baseUnits, unitYuan) {
-  const base = unitsHundredths(baseUnits);
-  if (base == null || base <= 0) throw new Error("基准份数须为正数，最多两位小数");
+  const text = String(baseUnits ?? "").trim();
+  let base = "";
+  if (text !== "") {
+    const hundredths = unitsHundredths(text);
+    if (hundredths == null || hundredths <= 0) {
+      throw new Error("基准份数须为正数，最多两位小数；不需要总份数上限时留空");
+    }
+    base = formatHundredths(hundredths);
+  }
   const cents = yuanToCents(unitYuan);
   if (cents == null || cents <= 0) throw new Error("每份金额须为正数，最多两位小数");
-  return { base_units: formatHundredths(base), unit_cents: cents };
+  return { base_units: base, unit_cents: cents };
 }
 
 export function unitsInput(text) {

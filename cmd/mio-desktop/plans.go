@@ -28,7 +28,10 @@ func (s *PlanService) Candidates() ([]domain.PlanHoldingCandidate, error) {
 // SetAccount marks or unmarks an existing account as a 长赢 plan account.
 // Unmarking removes its targets, manual 份 and external links.
 func (s *PlanService) SetAccount(accountID string, enabled bool, baseUnits string, unitCents int64) (*domain.PlanProgress, error) {
-	return s.svc.SetPlanAccount(context.Background(), accountID, enabled, baseUnits, &unitCents)
+	if !enabled {
+		return s.svc.SetPlanAccount(context.Background(), accountID, false, nil, nil)
+	}
+	return s.svc.SetPlanAccount(context.Background(), accountID, true, &baseUnits, &unitCents)
 }
 
 // SetTarget upserts one fund's E-大 target inside a plan account.

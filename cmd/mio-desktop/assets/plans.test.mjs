@@ -55,6 +55,12 @@ test("plan account settings normalize base 份 and 每份金额", () => {
   assert.deepEqual(planAccountInput("150", "1000"), {
     base_units: "150", unit_cents: 100000,
   });
+  assert.deepEqual(planAccountInput("", "1000"), {
+    base_units: "", unit_cents: 100000,
+  });
+  assert.deepEqual(planAccountInput("  ", "1000"), {
+    base_units: "", unit_cents: 100000,
+  });
   assert.equal(unitsInput("3.50"), "3.5");
   assert.throws(() => unitsInput("-1"), /份数/);
   assert.throws(() => planAccountInput("0", "1000"), /基准份数/);

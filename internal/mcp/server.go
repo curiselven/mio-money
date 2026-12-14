@@ -352,7 +352,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_plan_progress",
-		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total, gap (target - total) and completion; funds are ordered by largest gap first. Manual 份 and links are stored by account + fund code, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
+		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by largest gap first. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored by account + fund code, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PlanProgressInput) (*sdk.CallToolResult, PlanProgressOutput, error) {
 		if in.PlanID != "" || in.PlanName != "" {
 			plan, err := svc.ResolvePlanAccount(ctx, in.PlanID, in.PlanName)
@@ -378,7 +378,7 @@ func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_plan_targets",
-		Description: "Upsert E-大 target 份 for an existing account marked as a 长赢 plan, matching funds by code. If the account is not marked yet, this call marks it. It never deletes funds: unlisted codes keep their current target. amounts use integer cents; 份 are decimal strings with at most two decimals. Link external holdings in the desktop app or with link_plan_holding.",
+		Description: "Upsert E-大 target 份 for an existing account marked as a 长赢 plan, matching funds by code. If the account is not marked yet, this call marks it. It never deletes funds: unlisted codes keep their current target. base_units is optional; pass an empty string to clear the account's total 份 limit. amounts use integer cents; 份 are decimal strings with at most two decimals. Link external holdings in the desktop app or with link_plan_holding.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetPlanTargetsInput) (*sdk.CallToolResult, domain.PlanProgress, error) {
 		targets := make([]domain.PlanTarget, len(in.Items))
 		for i, target := range in.Items {

@@ -130,7 +130,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const submit = setupForm.querySelector('[type="submit"]');
     submit.disabled = !state.canSubmit;
     nodes.setupHint.textContent = state.canSubmit
-      ? "选择且慢下的长赢账户；标记后就能在持仓行和这里填份数。"
+      ? "选择且慢下的长赢账户。基准份数可留空，留空表示没有总份数上限；标记后就能在持仓行和这里填份数。"
       : "没有可选账户：请先在账户管理里新建一个没有组合的投资账户，并写入快照。";
   }
 
@@ -144,10 +144,12 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     nodes.stats.append(stat("合计", `${formatUnits(plan.total_units)} 份`));
     const gap = gapState(plan.gap_units);
     nodes.stats.append(stat("差额", gap.label.replace(" 份", ""), `plan-gap plan-gap-${gap.kind}`));
-    const percent = Number.isFinite(plan.percent)
-      ? `${plan.percent.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
-      : "—";
-    nodes.stats.append(stat("完成度", percent));
+    if (plan.base_units != null) {
+      const percent = Number.isFinite(plan.percent)
+        ? `${plan.percent.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}%`
+        : "—";
+      nodes.stats.append(stat("完成度", percent));
+    }
   }
 
   function externalDetails(item) {
@@ -239,27 +241,49 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     return cell;
   }
 
-  function renderHead(columns) {
+  function quantityCell(item) {
+    const cell = node("td", "num");
+    const value = item.in_snapshot && item.quantity ? String(item.quantity) : "";
+    cell.textContent = value || "—";
+    if (!value) cell.classList.add("muted");
+    cell.title = "最新已确认快照里的持仓数量";
+    return cell;
+  }
+
+  function marketValueCell(item) {
+    const cell = node("td", "num");
+    cell.textContent = item.in_snapshot ? money(item.market_value_cents) : "—";
+    if (!item.in_snapshot) cell.classList.add("muted");
+    cell.title = "最新已确认快照里的持仓市值";
+    return cell;
+  }
+
+  function renderHead(columns, hasBase) {
     const row = node("tr");
     row.append(node("th", "l", "品种"));
+    row.append(node("th", "", "持仓份额"));
+    row.append(node("th", "", "持仓金额"));
     row.append(node("th", "", "目标份数"));
     row.append(node("th", "", "且慢份数"));
     for (const column of columns) row.append(node("th", "", column.account_name));
     row.append(node("th", "", "合计"));
     row.append(node("th", "", "差额"));
-    row.append(node("th", "", "完成度"));
+    if (hasBase) row.append(node("th", "", "完成度"));
     row.append(node("th", "", ""));
     nodes.itemHead.replaceChildren(row);
   }
 
   function renderItems(plan) {
     const columns = externalColumns(plan);
-    renderHead(columns);
+    const hasBase = plan.base_units != null;
+    renderHead(columns, hasBase);
     nodes.rows.replaceChildren();
     nodes.itemsEmpty.hidden = (plan.items || []).length > 0;
     for (const item of sortPlanItems(plan.items)) {
       const row = node("tr");
       row.append(nameCell(item));
+      row.append(quantityCell(item));
+      row.append(marketValueCell(item));
       const targetCell = node("td", "num");
       targetCell.append(inlineForm("target", item.target_units, item.code, item.name,
         `${item.name}目标份数`));
@@ -271,7 +295,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       const gapCell = node("td", "num");
       gapCell.append(node("span", `plan-gap plan-gap-${gap.kind}`, gap.label));
       row.append(gapCell);
-      row.append(completionCell(item));
+      if (hasBase) row.append(completionCell(item));
       const actions = node("td", "plan-actions");
       actions.append(actionButton("关联外部", "link", item.code));
       row.append(actions);
@@ -307,7 +331,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const plan = currentPlan();
     if (!plan) return;
     nodes.title.textContent = plan.name;
-    nodes.meta.textContent = `基准 ${formatUnits(plan.base_units)} 份 · 每份 ${money(plan.unit_cents)}`;
+    const base = plan.base_units == null ? "不设基准份数" : `基准 ${formatUnits(plan.base_units)} 份`;
+    nodes.meta.textContent = `${base} · 每份 ${money(plan.unit_cents)}`;
     renderStats(plan);
     renderItems(plan);
   }
@@ -320,8 +345,9 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     unmarkArmed = false;
     nodes.accountUnmark.textContent = "取消计划标记";
     nodes.accountUnmark.classList.remove("danger");
-    nodes.accountMeta.textContent = `${plan.name} · 基准 ${formatUnits(plan.base_units)} 份 · ${plan.items.length} 个品种`;
-    accountForm.elements.base_units.value = formatUnits(plan.base_units);
+    const base = plan.base_units == null ? "不设基准份数" : `基准 ${formatUnits(plan.base_units)} 份`;
+    nodes.accountMeta.textContent = `${plan.name} · ${base} · ${plan.items.length} 个品种`;
+    accountForm.elements.base_units.value = plan.base_units ?? "";
     accountForm.elements.unit_yuan.value = (plan.unit_cents / 100).toFixed(2);
     showDialog(nodes.accountDialog);
     accountForm.elements.base_units.focus();

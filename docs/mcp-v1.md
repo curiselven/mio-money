@@ -69,9 +69,11 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 |---|---|---|
 | account_id | string | 现有账户 id |
 | name | string | 账户名，计划展示名 |
-| base_units | decimal string | 基准份数，默认 `150` |
+| base_units | decimal string \| null | 基准份数；`null` 表示不设总份数上限（例如长赢-S），`set_plan_targets` 传空字符串可清空 |
 | unit_cents | int64 | 每份金额（分），默认 100000（¥1000） |
-| items | array | 每个品种的 `code`、`name`、`target_units`、`my_units`、`external`、`total_units`、`gap_units`、`percent`、`in_snapshot` |
+| items | array | 每个品种的 `code`、`name`、`target_units`、`my_units`、`external`、`total_units`、`gap_units`、`percent`、`in_snapshot`、`quantity`、`market_value_cents` |
+
+没有 `base_units` 时仍返回目标、合计和差额，但不返回计划级或品种级 `percent`。`quantity` 和 `market_value_cents` 来自该长赢账户最新已确认快照里的同一基金代码；快照里没有这只基金（`in_snapshot: false`）时 `quantity` 省略、`market_value_cents` 为 0，手填份数不受影响。
 
 `my_units` 是按 (长赢账户, 基金代码) 保存的手填「且慢份数」，有记录就是 decimal 字符串，没有则 `null`；再次写入覆盖原值并更新 `my_units_updated_at`。`external` 按外部账户分列，每个条目带 `account_id`、`account_name`、`code`、`units`、`market_value_cents`、`suggested_units` 和 `missing`；外部持仓只读取该账户最新已确认快照，快照中不存在时标记 `missing` 并排除它自己的份数。份数一律是 decimal 字符串，最多两位小数；金额是整数分。
 
@@ -127,7 +129,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `upsert_account(...)` | 新建或修改账户 |
 | `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods, day_count?)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
 | `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?, day_count?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
-| `set_plan_targets(plan_id?, plan_name?, base_units?, unit_cents?, items)` | 为长赢账户按基金代码 upsert 目标份数；账户尚未标记时自动标记；不删除未列出的品种 |
+| `set_plan_targets(plan_id?, plan_name?, base_units?, unit_cents?, items)` | 为长赢账户按基金代码 upsert 目标份数；账户尚未标记时自动标记；`base_units` 可省略或传空字符串清空上限；不删除未列出的品种 |
 | `set_plan_units(plan_id? 或 plan_name + code, units, note?)` | 记录且慢内部的「我的份数」，按账户 + 基金代码覆盖并保留修改时间 |
 | `link_plan_holding(plan_id? 或 plan_name + code, account_id, plan_code?, units?, unlink?)` | 关联或解除外部账户持仓；`plan_code` 默认等于 `code`；首次省略 `units` 时用成本或市值建议值 |
 
@@ -163,7 +165,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
-| `get_plan_progress(plan_id?, plan_name?)` | 每个长赢账户的品种对比：目标、且慢手填、外部关联（按账户分列）、合计、差额和完成度，按差额从大到小；省略参数返回全部计划账户 |
+| `get_plan_progress(plan_id?, plan_name?)` | 每个长赢账户的品种对比：目标、且慢手填、外部关联（按账户分列）、合计、差额、当前持仓份额和金额；有基准份数时还返回完成度，按差额从大到小；省略参数返回全部计划账户 |
 
 ### 数据新鲜度
 
@@ -221,9 +223,9 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 份数是投入本金的口径：1 份 = 账户的 `unit_cents`，默认 ¥1000，而不是当前市值。`set_plan_units` 按「长赢账户 + 基金代码」覆盖手填值并保留 `my_units_updated_at`，与快照完全解耦，所以每晚同步不会覆盖或丢失。外部账户的持仓用 `link_plan_holding` 按「外部账户 + 基金代码」关联，并单独保存该持仓投入的份数；首次省略 `units` 时，工具用最新已确认快照里的成本（没有成本时用市值）÷ 每份金额给出建议值。建议值只用于预填，合计始终采用已保存的份数，避免市值涨跌把缺口算小。
 
-`get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 时不返回百分比。品种按差额从大到小排列。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。每个外部持仓只能属于一个品种，重复关联会报错。
+`get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种按差额从大到小排列。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。每个外部持仓只能属于一个品种，重复关联会报错。
 
-只读 CLI 只在数据库完成迁移 0017（含 `plan_accounts`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
+只读 CLI 只在数据库完成迁移 0018（含可空的 `plan_accounts.base_units` 及 `plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
 
 ## V1 不做
 

@@ -9,10 +9,10 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-// PlansSchemaVersion is the migration that replaces the standalone plan tables
-// with 长赢 plan accounts. A read-only server only exposes plan tools when the
-// database is at least this version.
-const PlansSchemaVersion = 17
+// PlansSchemaVersion is the migration that lets a 长赢 plan account omit its
+// base 份 count. A read-only server only exposes plan tools when the database
+// is at least this version.
+const PlansSchemaVersion = 18
 
 const selectPlanAccount = `SELECT account_id, base_units, unit_cents, created_at, updated_at FROM plan_accounts`
 const selectPlanTarget = `SELECT account_id, code, name, target_units, created_at, updated_at FROM plan_targets`
@@ -53,7 +53,7 @@ func (s *Store) UpsertPlanAccount(ctx context.Context, plan *domain.PlanAccount)
 			base_units = excluded.base_units,
 			unit_cents = excluded.unit_cents,
 			updated_at = excluded.updated_at`,
-		plan.AccountID, plan.BaseUnits, plan.UnitCents,
+		plan.AccountID, nullableString(plan.BaseUnits), plan.UnitCents,
 		formatTime(plan.CreatedAt), formatTime(plan.UpdatedAt))
 	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
 		return errors.New("账户不存在，无法标记为长赢计划")
@@ -208,13 +208,26 @@ func (s *Store) DeletePlanLink(ctx context.Context, externalAccountID, code stri
 
 func scanPlanAccount(row rowScanner) (*domain.PlanAccount, error) {
 	var plan domain.PlanAccount
+	var base sql.NullString
 	var created, updated string
-	if err := row.Scan(&plan.AccountID, &plan.BaseUnits, &plan.UnitCents, &created, &updated); err != nil {
+	if err := row.Scan(&plan.AccountID, &base, &plan.UnitCents, &created, &updated); err != nil {
 		return nil, err
+	}
+	plan.BaseUnits = nil
+	if base.Valid {
+		value := base.String
+		plan.BaseUnits = &value
 	}
 	plan.CreatedAt = parseTime(created)
 	plan.UpdatedAt = parseTime(updated)
 	return &plan, nil
+}
+
+func nullableString(value *string) any {
+	if value == nil {
+		return nil
+	}
+	return *value
 }
 
 func scanPlanTarget(row rowScanner) (*domain.PlanTarget, error) {

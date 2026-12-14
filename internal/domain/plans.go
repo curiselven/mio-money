@@ -19,7 +19,7 @@ import (
 // nightly snapshot cannot erase them.
 type PlanAccount struct {
 	AccountID string    `json:"account_id"`
-	BaseUnits string    `json:"base_units"`
+	BaseUnits *string   `json:"base_units"`
 	UnitCents int64     `json:"unit_cents"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -85,6 +85,7 @@ type PlanItemProgress struct {
 	GapUnits         string                `json:"gap_units"`
 	Percent          *float64              `json:"percent,omitempty"`
 	InSnapshot       bool                  `json:"in_snapshot"`
+	Quantity         string                `json:"quantity,omitempty"`
 	MarketValueCents int64                 `json:"market_value_cents"`
 	CostCents        *int64                `json:"cost_cents,omitempty"`
 	External         []PlanExternalHolding `json:"external,omitempty"`
@@ -107,7 +108,7 @@ type PlanProgress struct {
 // PlanAccountBrief is the lightweight plan summary the overview uses for
 // inline 份 editing on holdings rows.
 type PlanAccountBrief struct {
-	BaseUnits string            `json:"base_units"`
+	BaseUnits *string           `json:"base_units"`
 	UnitCents int64             `json:"unit_cents"`
 	Targets   map[string]string `json:"targets"`
 	Units     map[string]string `json:"units"`
@@ -127,15 +128,16 @@ type PlanHoldingCandidate struct {
 }
 
 type SetPlanTargetsInput struct {
-	PlanID    string       `json:"plan_id,omitempty"`
-	PlanName  string       `json:"plan_name,omitempty"`
-	BaseUnits string       `json:"base_units,omitempty"`
+	PlanID   string `json:"plan_id,omitempty"`
+	PlanName string `json:"plan_name,omitempty"`
+	// BaseUnits is nil when the caller does not change the setting. A pointer
+	// to an empty string clears it.
+	BaseUnits *string      `json:"base_units,omitempty"`
 	UnitCents *int64       `json:"unit_cents,omitempty"`
 	Items     []PlanTarget `json:"items,omitempty"`
 }
 
 const (
-	defaultBaseUnits = "150"
 	defaultUnitCents = int64(100000)
 	maxPlanNameRunes = 60
 	maxUnitNoteRunes = 500
@@ -187,6 +189,27 @@ func validateNote(value string) (string, error) {
 		return "", fmt.Errorf("备注最多 %d 个字且不含无效字符", maxUnitNoteRunes)
 	}
 	return note, nil
+}
+
+// normalizeBaseUnits returns nil for an empty value, which means the plan
+// account has no total 份 limit.
+func normalizeBaseUnits(value string) (*string, error) {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return nil, nil
+	}
+	clean, err := validateUnits(text, false)
+	if err != nil {
+		return nil, err
+	}
+	return &clean, nil
+}
+
+func sameOptionalString(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 // ratOf parses a stored/computed decimal and allows negatives. Invalid input
@@ -388,6 +411,7 @@ func (pc *planContext) externalHolding(link PlanHoldingLink, unitCents int64) Pl
 }
 
 func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanProgress {
+	hasBaseline := plan.BaseUnits != nil
 	progress := PlanProgress{
 		PlanAccount:     plan,
 		Name:            account.Name,
@@ -474,6 +498,10 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		})
 		total := new(big.Rat).Add(myUnits, externalUnits)
 		gap := new(big.Rat).Sub(target, total)
+		var percent *float64
+		if hasBaseline {
+			percent = percentOf(total, target)
+		}
 		item := PlanItemProgress{
 			Code:             code,
 			Name:             name,
@@ -484,11 +512,12 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 			ExternalUnits:    formatUnits(externalUnits),
 			TotalUnits:       formatUnits(total),
 			GapUnits:         formatUnits(gap),
-			Percent:          percentOf(total, target),
+			Percent:          percent,
 			External:         externals,
 		}
 		if snapshotItem, ok := snapshotItems[code]; ok {
 			item.InSnapshot = true
+			item.Quantity = snapshotItem.Quantity
 			item.MarketValueCents = snapshotItem.MarketValueCents
 			item.CostCents = snapshotItem.CostCents
 		}
@@ -515,7 +544,9 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 	progress.ExternalUnits = formatUnits(externalTotal)
 	progress.TotalUnits = formatUnits(total)
 	progress.GapUnits = formatUnits(new(big.Rat).Sub(targetTotal, total))
-	progress.Percent = percentOf(total, targetTotal)
+	if hasBaseline {
+		progress.Percent = percentOf(total, targetTotal)
+	}
 	return progress
 }
 
@@ -697,12 +728,12 @@ func (s *Service) EnsurePlanAccount(ctx context.Context, planID, planName string
 	if err != nil {
 		return nil, err
 	}
-	return s.ensurePlanAccount(ctx, account.ID, "", nil)
+	return s.ensurePlanAccount(ctx, account.ID, nil, nil)
 }
 
 // ensurePlanAccount marks an eligible account as a plan account, creating the
 // defaults or updating the base unit settings when supplied.
-func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits string, unitCents *int64) (*PlanAccount, error) {
+func (s *Service) ensurePlanAccount(ctx context.Context, accountID string, baseUnits *string, unitCents *int64) (*PlanAccount, error) {
 	account, err := s.writableAccount(ctx, accountID, "标记为长赢计划账户")
 	if err != nil {
 		return nil, err
@@ -734,9 +765,9 @@ func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits st
 				return nil, errors.New("该账户已作为外部持仓关联到长赢计划，不能同时标记为计划账户")
 			}
 		}
-		base := defaultBaseUnits
-		if strings.TrimSpace(baseUnits) != "" {
-			if base, err = validateUnits(baseUnits, false); err != nil {
+		var base *string
+		if baseUnits != nil {
+			if base, err = normalizeBaseUnits(*baseUnits); err != nil {
 				return nil, err
 			}
 		}
@@ -754,10 +785,12 @@ func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits st
 		return plan, nil
 	}
 	updated := *plan
-	if strings.TrimSpace(baseUnits) != "" {
-		if updated.BaseUnits, err = validateUnits(baseUnits, false); err != nil {
+	if baseUnits != nil {
+		base, err := normalizeBaseUnits(*baseUnits)
+		if err != nil {
 			return nil, err
 		}
+		updated.BaseUnits = base
 	}
 	if unitCents != nil {
 		if *unitCents <= 0 {
@@ -765,7 +798,7 @@ func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits st
 		}
 		updated.UnitCents = *unitCents
 	}
-	if updated.BaseUnits != plan.BaseUnits || updated.UnitCents != plan.UnitCents {
+	if !sameOptionalString(updated.BaseUnits, plan.BaseUnits) || updated.UnitCents != plan.UnitCents {
 		updated.UpdatedAt = now
 		if err := s.repo.UpsertPlanAccount(ctx, &updated); err != nil {
 			return nil, err
@@ -776,7 +809,7 @@ func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits st
 
 // SetPlanAccount marks or unmarks a plan account. Unmarking removes its
 // targets, manual 份 and external links through the schema cascade.
-func (s *Service) SetPlanAccount(ctx context.Context, accountID string, enabled bool, baseUnits string, unitCents *int64) (*PlanProgress, error) {
+func (s *Service) SetPlanAccount(ctx context.Context, accountID string, enabled bool, baseUnits *string, unitCents *int64) (*PlanProgress, error) {
 	if !enabled {
 		if err := s.repo.DeletePlanAccount(ctx, accountID); err != nil {
 			return nil, err
@@ -849,7 +882,7 @@ func (s *Service) SetPlanTargets(ctx context.Context, in SetPlanTargetsInput) (*
 // SetPlanUnits records the owner's manual 份 count for one fund in a plan
 // account. Unlike snapshots, this row survives every new snapshot.
 func (s *Service) SetPlanUnits(ctx context.Context, accountID, code, units, note string) (*PlanProgress, error) {
-	plan, err := s.ensurePlanAccount(ctx, accountID, "", nil)
+	plan, err := s.ensurePlanAccount(ctx, accountID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -920,7 +953,7 @@ func (s *Service) LinkPlanHolding(ctx context.Context, externalAccountID, code, 
 	if external.Type == AccountLiability {
 		return nil, errors.New("负债账户不能关联品种")
 	}
-	plan, err := s.ensurePlanAccount(ctx, planAccountID, "", nil)
+	plan, err := s.ensurePlanAccount(ctx, planAccountID, nil, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -774,13 +774,13 @@
           code: "000002", name: "虚构消费", target_units: "12", in_snapshot: true,
           my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "0", total_units: "3", gap_units: "9", percent: 25,
-          market_value_cents: w(120000), external: [],
+          quantity: "12000", market_value_cents: w(120000), external: [],
         },
         {
           code: "000001", name: "虚构成长混合", target_units: "20", in_snapshot: true,
           my_units: "8.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
-          market_value_cents: w(684205.5),
+          quantity: "32000.50", market_value_cents: w(684205.5),
           external: [
             { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
               as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), units: "3.25",
@@ -794,19 +794,19 @@
           code: "000003", name: "虚构稳健债券", target_units: "10", in_snapshot: true,
           my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
           external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
-          market_value_cents: w(820933.5), external: [],
+          quantity: "68000", market_value_cents: w(820933.5), external: [],
         },
       ],
     },
     {
-      account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: "150", unit_cents: w(1000),
+      account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: null, unit_cents: w(1000),
       created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
       target_units: "2", my_units: "1.5", external_units: "0", total_units: "1.5",
-      gap_units: "0.5", percent: 75,
+      gap_units: "0.5",
       items: [{
         code: "510002", name: "虚构红利ETF", target_units: "2", in_snapshot: true,
-        my_units: "1.5", external_units: "0", total_units: "1.5", gap_units: "0.5", percent: 75,
-        market_value_cents: w(612340.6), external: [],
+        my_units: "1.5", external_units: "0", total_units: "1.5", gap_units: "0.5",
+        quantity: "188000", market_value_cents: w(612340.6), external: [],
       }],
     },
   ];
@@ -1171,6 +1171,11 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
+      } else if (page === "plans-nobase") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector('[data-plan="acc_dividend"]'));
+        document.querySelector('[data-plan="acc_dividend"]').click();
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
       } else if (page === "plans-add") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));

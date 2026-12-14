@@ -112,7 +112,7 @@ func TestToolsRoundTrip(t *testing.T) {
 
 	// 长赢 plan accounts: targets and manual 份 arrive over MCP; external 份 are
 	// linked from another account's confirmed holding and added separately.
-	if _, err := svc.SetPlanAccount(ctx, account.ID, true, "", nil); err != nil {
+	if _, err := svc.SetPlanAccount(ctx, account.ID, true, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	external, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构雪球账户", Type: domain.AccountFund})
@@ -133,10 +133,12 @@ func TestToolsRoundTrip(t *testing.T) {
 	}
 	var plan domain.PlanProgress
 	call(t, session, "set_plan_targets", map[string]any{
-		"plan_name": account.Name,
-		"items":     []map[string]any{{"code": "000001", "name": "示例基金", "target_units": "10"}},
+		"plan_name":  account.Name,
+		"base_units": "150",
+		"items":      []map[string]any{{"code": "000001", "name": "示例基金", "target_units": "10"}},
 	}, &plan)
-	if plan.Name != account.Name || len(plan.Items) != 1 || plan.Items[0].TargetUnits != "10" {
+	if plan.Name != account.Name || len(plan.Items) != 1 || plan.Items[0].TargetUnits != "10" ||
+		plan.BaseUnits == nil || *plan.BaseUnits != "150" || plan.Percent == nil {
 		t.Fatalf("plan targets = %+v", plan)
 	}
 	call(t, session, "set_plan_units", map[string]any{
@@ -161,6 +163,12 @@ func TestToolsRoundTrip(t *testing.T) {
 	}, &plan)
 	if plan.Items[0].ExternalUnits != "0" {
 		t.Fatalf("plan unlink = %+v", plan.Items[0])
+	}
+	// 空 base_units 清掉总份数上限；没有基准时不再返回完成度。
+	var cleared domain.PlanProgress
+	call(t, session, "set_plan_targets", map[string]any{"plan_name": account.Name, "base_units": ""}, &cleared)
+	if cleared.BaseUnits != nil || cleared.Percent != nil || cleared.Items[0].Percent != nil || cleared.Items[0].GapUnits != "5.5" {
+		t.Fatalf("plan base cleared = %+v", cleared)
 	}
 
 	var create domain.PurposeChange

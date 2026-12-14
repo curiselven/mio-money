@@ -152,7 +152,7 @@ type PlanTargetInput struct {
 type SetPlanTargetsInput struct {
 	PlanID    string            `json:"plan_id,omitempty" jsonschema:"plan account id; marking it as a 长赢 plan account if it is not one yet"`
 	PlanName  string            `json:"plan_name,omitempty" jsonschema:"exact plan account name; ignored when plan_id is given"`
-	BaseUnits string            `json:"base_units,omitempty" jsonschema:"optional new base 份 count, e.g. 150"`
+	BaseUnits *string           `json:"base_units,omitempty" jsonschema:"optional new base 份 count, e.g. 150; pass an empty string to clear it and leave the plan without a total limit"`
 	UnitCents *int64            `json:"unit_cents,omitempty" jsonschema:"optional new CNY value of one 份 in integer cents, default 100000"`
 	Items     []PlanTargetInput `json:"items,omitempty" jsonschema:"targets to upsert by fund code; items not listed keep their current target"`
 }

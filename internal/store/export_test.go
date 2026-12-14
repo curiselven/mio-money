@@ -91,7 +91,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}
 
 	if err := st.UpsertPlanAccount(ctx, &domain.PlanAccount{
-		AccountID: "acc_active", BaseUnits: "150", UnitCents: 100_000,
+		AccountID: "acc_active", BaseUnits: stringPtr("150"), UnitCents: 100_000,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -239,3 +239,5 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func stringPtr(v string) *string { return &v }

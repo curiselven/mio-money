@@ -186,7 +186,7 @@
           <label class="field-wide">且慢下的长赢账户
             <select name="account" aria-describedby="plan-setup-hint"></select>
           </label>
-          <label>基准份数<input name="base_units" inputmode="decimal" value="150" required></label>
+          <label>基准份数（可留空）<input name="base_units" inputmode="decimal" value="150" placeholder="留空表示不设上限"></label>
           <label>每份金额（元）<input name="unit_yuan" inputmode="decimal" value="1000.00" required></label>
           <p id="plan-setup-hint" class="hint field-wide"></p>
           <p id="plan-setup-error" class="efund-issue" role="alert" hidden></p>
@@ -233,7 +233,7 @@
             <button class="btn edit-close plan-account-cancel" type="button" aria-label="关闭弹窗">×</button>
           </header>
           <p id="plan-account-meta" class="page-sub field-wide"></p>
-          <label>基准份数<input name="base_units" inputmode="decimal" required placeholder="150"></label>
+          <label>基准份数（可留空）<input name="base_units" inputmode="decimal" placeholder="留空表示不设上限"></label>
           <label>每份金额（元）<input name="unit_yuan" inputmode="decimal" required placeholder="1000.00"></label>
           <p id="plan-account-error" class="efund-issue" role="alert" hidden></p>
           <footer class="form-actions">

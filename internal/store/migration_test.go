@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -172,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -263,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -328,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -394,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -448,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 18 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -514,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != 17 {
+	if version != 18 {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -548,5 +549,90 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 		if tables[name] {
 			t.Fatalf("0016 table %s still exists", name)
 		}
+	}
+}
+
+// TestPlanBaseUnitsMigrationKeepsRows builds a database at migration 17 and
+// opens it with store.Open so 0018 rebuilds plan_accounts without losing the
+// existing base or targets; the rebuilt table accepts a NULL base afterwards.
+func TestPlanBaseUnitsMigrationKeepsRows(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v17.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) < 18 {
+		t.Fatalf("migrations = %d", len(files))
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 17 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (17, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, created_at, updated_at)
+			VALUES ('acc_plan', '虚构长赢-150', 'fund', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_accounts(account_id, base_units, unit_cents, created_at, updated_at)
+			VALUES ('acc_plan', '150', 100000, '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_targets(account_id, code, name, target_units, created_at, updated_at)
+			VALUES ('acc_plan', '000001', '虚构医疗', '10', '` + now + `', '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	plan, err := st.GetPlanAccount(ctx, "acc_plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan == nil || plan.BaseUnits == nil || *plan.BaseUnits != "150" || plan.UnitCents != 100000 {
+		t.Fatalf("plan after migration = %+v", plan)
+	}
+	target, err := st.GetPlanTarget(ctx, "acc_plan", "000001")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if target == nil || target.TargetUnits != "10" {
+		t.Fatalf("target after migration = %+v", target)
+	}
+
+	plan.BaseUnits = nil
+	plan.UpdatedAt = time.Now().UTC()
+	if err := st.UpsertPlanAccount(ctx, plan); err != nil {
+		t.Fatalf("nullable base rejected: %v", err)
+	}
+	plan, err = st.GetPlanAccount(ctx, "acc_plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.BaseUnits != nil {
+		t.Fatalf("cleared base = %+v", plan.BaseUnits)
 	}
 }

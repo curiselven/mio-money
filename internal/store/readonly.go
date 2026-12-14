@@ -69,8 +69,8 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Versions 12 through 17 add optional settings, content proposals, grants
-	// and 长赢 plan accounts. Asset queries still support v11; a pre-grant
+	// Versions 12 through 18 add optional settings, content proposals, grants
+	// and 长赢 plan accounts with an optional base. Asset queries still support v11; a pre-grant
 	// read-only CLI keeps its legacy token check until the desktop migrates the
 	// database, and plan tools are enabled only when the plan tables exist.
 	if current >= 12 && current <= PlansSchemaVersion {

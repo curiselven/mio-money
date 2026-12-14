@@ -2019,7 +2019,10 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .plan-gap.plan-gap-missing { color: var(--amber-deep); }
 .plan-gap.plan-gap-over { color: var(--green); }
 .plan-gap.plan-gap-even { color: var(--muted); }
+.plan-table { min-width: 66rem; }
 .plan-table td { vertical-align: top; }
+.plan-table th,
+.plan-table td.num { white-space: nowrap; }
 .plan-table .account-name > strong { display: block; }
 .plan-table .account-name .hint,
 .plan-table td.num .hint { display: block; margin-top: var(--space-0-5); }
