@@ -16,6 +16,7 @@ import { bindDataBackup } from "./data_backup.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { bindGrants, grantNodeIDs } from "./grants_view.mjs";
 import { bindPlans, planNodeIDs } from "./plans_view.mjs";
+import { unitsInput } from "./plans.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
 const settingsView = document.getElementById("settings-view");
@@ -649,7 +650,35 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
     const costCell = cell(sub, item.cost_cents == null ? "—" : money(item.cost_cents), "num faint");
     costCell.title = "持仓成本";
     sub.append(costCell);
-    sub.append(cell(sub, ""));
+    if (account.plan && item.code) {
+      const planCell = cell(sub, "", "num plan-holding-cell");
+      const form = document.createElement("form");
+      form.className = "plan-inline";
+      form.dataset.account = account.account_id;
+      form.dataset.code = item.code;
+      const input = document.createElement("input");
+      input.className = "in";
+      input.inputMode = "decimal";
+      input.value = account.plan.units?.[item.code] ?? "";
+      input.placeholder = "份数";
+      input.setAttribute("aria-label", `${item.name}且慢份数`);
+      const save = document.createElement("button");
+      save.type = "submit";
+      save.className = "btn text small";
+      save.textContent = "保存份数";
+      form.append(input, save);
+      planCell.append(form);
+      const target = account.plan.targets?.[item.code];
+      if (target != null) {
+        const hint = document.createElement("small");
+        hint.className = "hint";
+        hint.textContent = `目标 ${target} 份`;
+        planCell.append(hint);
+      }
+      sub.append(planCell);
+    } else {
+      sub.append(cell(sub, ""));
+    }
     accountsBody.append(sub);
   }
   if (account.cash_cents != null) {
@@ -3169,6 +3198,22 @@ accountEditForm.querySelector(".account-archive").addEventListener("click", () =
     await call(item.parent_id ? "AccountService.SavePortfolio" : "AccountService.SaveAccount", { id: item.id, archived: true });
     return "已归档";
   });
+});
+
+accountsBody.addEventListener("submit", event => {
+  const form = event.target.closest(".plan-inline");
+  if (!form) return;
+  event.preventDefault();
+  void (async () => {
+    try {
+      const units = unitsInput(form.querySelector("input").value || "0");
+      await call("PlanService.SetUnits", form.dataset.account, form.dataset.code, units, "");
+      await reloadOverview();
+      showStatus("且慢份数已保存");
+    } catch (error) {
+      showStatus(errorText(error), "error");
+    }
+  })();
 });
 
 /* ---------- account amount update ---------- */

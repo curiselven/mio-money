@@ -2044,6 +2044,11 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 }
 .plan-link-units { display: flex; gap: var(--space-1); align-items: center; }
 .plan-link-units .in { width: 6em; }
+.plan-inline { display: flex; gap: var(--space-1); align-items: center; justify-content: flex-end; }
+.plan-inline .in { width: 6.5em; }
+.plan-inline .btn { white-space: nowrap; }
+.plan-holding-cell .plan-inline { justify-content: flex-end; }
+.plan-holding-cell .hint { display: block; margin-top: var(--space-0-5); }
 @media (max-width: 760px) {
   .plan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

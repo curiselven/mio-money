@@ -9,28 +9,15 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-func newPlan(t *testing.T, svc *domain.Service, name string) *domain.PlanProgress {
+func newFundAccount(t *testing.T, svc *domain.Service, name string) *domain.Account {
 	t.Helper()
-	progress, err := svc.CreatePlan(context.Background(), domain.PlanInput{Name: name})
+	account, err := svc.UpsertAccount(context.Background(), domain.UpsertAccountInput{
+		Name: name, Type: domain.AccountFund,
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return progress
-}
-
-func newPlanItem(t *testing.T, svc *domain.Service, planID, code, name, target string) *domain.PlanItemProgress {
-	t.Helper()
-	progress, err := svc.SavePlanItem(context.Background(), planID, "", code, name, target)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range progress.Items {
-		if progress.Items[i].Code == code {
-			return &progress.Items[i]
-		}
-	}
-	t.Fatalf("item %s missing from %+v", code, progress.Items)
-	return nil
+	return account
 }
 
 func progressItem(t *testing.T, progress *domain.PlanProgress, code string) domain.PlanItemProgress {
@@ -63,53 +50,116 @@ func submitHolding(t *testing.T, svc *domain.Service, accountID, asOf string, it
 	}
 }
 
+// 核心需求：份数按 (账户, 基金代码) 存在快照之外，每晚新快照不能覆盖或丢失。
+func TestPlanSharesSurviveNewSnapshots(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	account := newFundAccount(t, svc, "虚构长赢-150")
+	submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{{
+		Name: "虚构医疗", Code: "000001", MarketValueCents: 200_000,
+	}})
+	progress, err := svc.SetPlanAccount(ctx, account.ID, true, "150", int64p(100_000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.BaseUnits != "150" || progress.UnitCents != 100_000 || progress.Name != "虚构长赢-150" {
+		t.Fatalf("plan account = %+v", progress)
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{
+		PlanID: account.ID,
+		Items:  []domain.PlanTarget{{Code: "000001", Name: "虚构医疗", TargetUnits: "20"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanUnits(ctx, account.ID, "000001", "8.5", "第一次对账"); err != nil {
+		t.Fatal(err)
+	}
+
+	// 第二个夜晚的新快照只改市值；份数和目标都不能被快照覆盖。
+	submitHolding(t, svc, account.ID, "2026-11-02", []domain.Item{{
+		Name: "虚构医疗", Code: "000001", MarketValueCents: 210_000,
+	}})
+	progress, err = svc.PlanProgress(ctx, account.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := progressItem(t, progress, "000001")
+	if got.MyUnits == nil || *got.MyUnits != "8.5" || got.MyUnitsNote != "第一次对账" || got.MyUnitsUpdatedAt == nil {
+		t.Fatalf("manual units lost after snapshot: %+v", got)
+	}
+	if got.TargetUnits != "20" || got.TotalUnits != "8.5" || got.GapUnits != "11.5" {
+		t.Fatalf("item = %+v", got)
+	}
+	if !got.InSnapshot || got.MarketValueCents != 210_000 {
+		t.Fatalf("snapshot fields = %+v", got)
+	}
+}
+
 // 防止手填份数与外部关联混在一起重复计算，或差额排序看反。
 func TestPlanProgressCountsEachSourceSeparately(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构长赢-150份")
-	if plan.BaseUnits != "150" || plan.UnitCents != 100_000 {
-		t.Fatalf("defaults = %+v", plan)
-	}
-	medical := newPlanItem(t, svc, plan.ID, "000001", "虚构医疗", "20")
-	newPlanItem(t, svc, plan.ID, "000002", "虚构消费", "12")
-
-	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构雪球账户", Type: domain.AccountFund})
-	if err != nil {
+	plan := newFundAccount(t, svc, "虚构长赢-150")
+	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{
+		{Name: "虚构医疗", Code: "000001", MarketValueCents: 200_000},
+		{Name: "虚构消费", Code: "000002", MarketValueCents: 120_000},
+	})
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "150", int64p(100_000)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{
+		{Code: "000001", Name: "虚构医疗", TargetUnits: "20"},
+		{Code: "000002", Name: "虚构消费", TargetUnits: "12"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanUnits(ctx, plan.ID, "000001", "8.5", "虚构对账"); err != nil {
+		t.Fatal(err)
+	}
+
+	xueqiu := newFundAccount(t, svc, "虚构雪球")
 	cost := int64(120_000)
-	submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{{
+	submitHolding(t, svc, xueqiu.ID, "2026-11-01", []domain.Item{{
 		Name: "虚构医疗", Code: "000001", MarketValueCents: 150_000, CostCents: &cost,
+	}})
+	alipay := newFundAccount(t, svc, "虚构支付宝")
+	submitHolding(t, svc, alipay.ID, "2026-11-01", []domain.Item{{
+		Name: "虚构医疗", Code: "000001", MarketValueCents: 75_000,
 	}})
 
 	// 外部份数默认采用成本（投入本金）折算，而不是会随涨跌漂移的市值。
-	progress, err := svc.LinkPlanHolding(ctx, medical.ID, account.ID, "")
-	if err != nil {
+	if _, err := svc.LinkPlanHolding(ctx, xueqiu.ID, "000001", plan.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetPlanUnits(ctx, medical.ID, "8.5", "虚构对账"); err != nil {
-		t.Fatal(err)
-	}
-	progress, err = svc.PlanProgress(ctx, plan.ID)
+	progress, err := svc.LinkPlanHolding(ctx, alipay.ID, "000001", plan.ID, "", "0.8")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	got := progressItem(t, progress, "000001")
-	if got.MyUnits == nil || *got.MyUnits != "8.5" || got.ExternalUnits != "1.2" ||
-		got.TotalUnits != "9.7" || got.GapUnits != "10.3" {
+	if got.MyUnits == nil || *got.MyUnits != "8.5" || got.ExternalUnits != "2" ||
+		got.TotalUnits != "10.5" || got.GapUnits != "9.5" {
 		t.Fatalf("medical = %+v", got)
 	}
-	if got.Percent == nil || math.Abs(*got.Percent-48.5) > 1e-9 {
+	if got.Percent == nil || math.Abs(*got.Percent-52.5) > 1e-9 {
 		t.Fatalf("percent = %v", got.Percent)
 	}
-	if len(got.External) != 1 || got.External[0].Units != "1.2" || got.External[0].SuggestedUnits != "1.2" ||
-		got.External[0].SuggestedBasis != "cost" {
-		t.Fatalf("external = %+v", got.External)
+	if len(got.External) != 2 {
+		t.Fatalf("external breakdown = %+v", got.External)
 	}
-	if progress.MyUnits != "8.5" || progress.ExternalUnits != "1.2" || progress.TotalUnits != "9.7" ||
-		progress.TargetUnits != "32" || progress.GapUnits != "22.3" {
+	byAccount := map[string]domain.PlanExternalHolding{}
+	for _, holding := range got.External {
+		byAccount[holding.AccountID] = holding
+	}
+	if holding := byAccount[xueqiu.ID]; holding.Units != "1.2" || holding.SuggestedUnits != "1.2" ||
+		holding.SuggestedBasis != "cost" || holding.AccountName != "虚构雪球" {
+		t.Fatalf("xueqiu = %+v", holding)
+	}
+	if holding := byAccount[alipay.ID]; holding.Units != "0.8" {
+		t.Fatalf("alipay = %+v", holding)
+	}
+	if progress.MyUnits != "8.5" || progress.ExternalUnits != "2" || progress.TotalUnits != "10.5" ||
+		progress.TargetUnits != "32" || progress.GapUnits != "21.5" {
 		t.Fatalf("plan totals = %+v", progress)
 	}
 	// 缺得最多的品种排在最前。
@@ -122,16 +172,23 @@ func TestPlanProgressCountsEachSourceSeparately(t *testing.T) {
 func TestPlanExternalUnitsAreOwnerDeclared(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构长赢-S定投")
-	item := newPlanItem(t, svc, plan.ID, "000003", "虚构医疗C", "10")
-	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构支付宝账户", Type: domain.AccountFund})
-	if err != nil {
+	plan := newFundAccount(t, svc, "虚构长赢-S")
+	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{{
+		Name: "虚构医疗C", Code: "000003", MarketValueCents: 100_000,
+	}})
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{{
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+		Code: "000003", Name: "虚构医疗C", TargetUnits: "10",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	external := newFundAccount(t, svc, "虚构支付宝")
+	submitHolding(t, svc, external.ID, "2026-11-01", []domain.Item{{
 		Name: "虚构医疗C", Code: "000003", MarketValueCents: 150_000,
 	}})
-	progress, err := svc.LinkPlanHolding(ctx, item.ID, account.ID, "1")
+	progress, err := svc.LinkPlanHolding(ctx, external.ID, "000003", plan.ID, "", "1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +200,7 @@ func TestPlanExternalUnitsAreOwnerDeclared(t *testing.T) {
 	if len(got.External) != 1 || got.External[0].SuggestedUnits != "1.5" || got.External[0].SuggestedBasis != "market_value" {
 		t.Fatalf("external = %+v", got.External)
 	}
-	if _, err := svc.SetPlanHoldingUnits(ctx, item.ID, account.ID, "1.75"); err != nil {
+	if _, err := svc.SetPlanHoldingUnits(ctx, external.ID, "000003", "1.75"); err != nil {
 		t.Fatal(err)
 	}
 	progress, err = svc.PlanProgress(ctx, plan.ID)
@@ -155,49 +212,27 @@ func TestPlanExternalUnitsAreOwnerDeclared(t *testing.T) {
 	}
 }
 
-// 防止手填份数只保留最后一次而丢掉修改历史与时间。
-func TestPlanManualUnitsKeepHistory(t *testing.T) {
-	svc, st := newTestServiceAndStore(t)
-	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构历史计划")
-	item := newPlanItem(t, svc, plan.ID, "000001", "虚构医疗", "20")
-	if _, err := svc.SetPlanUnits(ctx, item.ID, "8.50", "第一次"); err != nil {
-		t.Fatal(err)
-	}
-	progress, err := svc.SetPlanUnits(ctx, item.ID, "9.25", "第二次")
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := progressItem(t, progress, "000001")
-	if got.MyUnits == nil || *got.MyUnits != "9.25" || got.MyUnitsNote != "第二次" || got.MyUnitsRecordedAt == nil {
-		t.Fatalf("item = %+v", got)
-	}
-	entries, err := st.ListPlanUnitEntries(ctx, plan.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(entries) != 2 || entries[0].Units != "8.5" || entries[1].Units != "9.25" {
-		t.Fatalf("entries = %+v", entries)
-	}
-}
-
 // 防止持仓从最新快照消失后仍被算进外部份数。
 func TestPlanMissingExternalHoldingIsExcluded(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构消失计划")
-	item := newPlanItem(t, svc, plan.ID, "000001", "虚构医疗", "20")
-	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构雪球账户", Type: domain.AccountFund})
-	if err != nil {
+	plan := newFundAccount(t, svc, "虚构消失计划")
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "", nil); err != nil {
 		t.Fatal(err)
 	}
-	submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{{
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+		Code: "000001", Name: "虚构医疗", TargetUnits: "20",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	external := newFundAccount(t, svc, "虚构雪球")
+	submitHolding(t, svc, external.ID, "2026-11-01", []domain.Item{{
 		Name: "虚构医疗", Code: "000001", MarketValueCents: 150_000,
 	}})
-	if _, err := svc.LinkPlanHolding(ctx, item.ID, account.ID, "1.5"); err != nil {
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", plan.ID, "", "1.5"); err != nil {
 		t.Fatal(err)
 	}
-	submitHolding(t, svc, account.ID, "2026-11-02", []domain.Item{})
+	submitHolding(t, svc, external.ID, "2026-11-02", []domain.Item{})
 	progress, err := svc.PlanProgress(ctx, plan.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -212,48 +247,58 @@ func TestPlanMissingExternalHoldingIsExcluded(t *testing.T) {
 }
 
 // 防止同一外部持仓被关联到多个品种，重复计入合计。
-func TestPlanLinkBelongsToOnlyOneItem(t *testing.T) {
+func TestPlanLinkBelongsToOnlyOneFund(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构唯一关联")
-	first := newPlanItem(t, svc, plan.ID, "000001", "虚构医疗", "20")
-	// A different plan may list the same fund code; the external holding still
-	// belongs to exactly one item.
-	otherPlan := newPlan(t, svc, "虚构另一计划")
-	other := newPlanItem(t, svc, otherPlan.ID, "000001", "虚构医疗", "5")
-	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构雪球账户", Type: domain.AccountFund})
-	if err != nil {
-		t.Fatal(err)
+	first := newFundAccount(t, svc, "虚构长赢-150")
+	second := newFundAccount(t, svc, "虚构长赢-S")
+	for _, plan := range []*domain.Account{first, second} {
+		if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "", nil); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+			Code: "000001", Name: "虚构医疗", TargetUnits: "5",
+		}}}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{
+	external := newFundAccount(t, svc, "虚构雪球")
+	submitHolding(t, svc, external.ID, "2026-11-01", []domain.Item{
 		{Name: "虚构医疗", Code: "000001", MarketValueCents: 150_000},
 	})
-	if _, err := svc.LinkPlanHolding(ctx, first.ID, account.ID, "1"); err != nil {
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", first.ID, "", "1"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.LinkPlanHolding(ctx, other.ID, account.ID, "1"); err == nil {
-		t.Fatal("same holding was linked to a second item in another plan")
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", second.ID, "", "1"); err == nil {
+		t.Fatal("same holding was linked to a second plan account")
 	}
 	candidates, err := svc.PlanHoldingCandidates(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var linked string
+	var linkedAccount, linkedCode string
 	for _, candidate := range candidates {
-		if candidate.AccountID == account.ID && candidate.Code == "000001" {
-			linked = candidate.LinkedItemID
+		if candidate.AccountID == external.ID && candidate.Code == "000001" {
+			linkedAccount, linkedCode = candidate.LinkedPlanAccountID, candidate.LinkedCode
 		}
 	}
-	if linked != first.ID {
-		t.Fatalf("candidate link = %q", linked)
+	if linkedAccount != first.ID || linkedCode != "000001" {
+		t.Fatalf("candidate link = %q / %q", linkedAccount, linkedCode)
+	}
+	// 外部账户不能同时被标记为长赢计划账户。
+	if _, err := svc.SetPlanAccount(ctx, external.ID, true, "", nil); err == nil {
+		t.Fatal("linked external account was accepted as a plan account")
 	}
 }
 
-// 防止 set_plan_targets 创建计划或删除未提交的品种。
+// 防止 set_plan_targets 删除未提交的品种，或找不到账户时静默新建。
 func TestSetPlanTargetsUpsertsWithoutDeleting(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	plan := newPlan(t, svc, "虚构长赢-150份")
+	plan := newFundAccount(t, svc, "虚构长赢-150")
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "", nil); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{
 		PlanName: plan.Name,
 		Items:    []domain.PlanTarget{{Code: "000001", Name: "虚构医疗", TargetUnits: "20"}},
@@ -263,58 +308,124 @@ func TestSetPlanTargetsUpsertsWithoutDeleting(t *testing.T) {
 	unit := int64(200_000)
 	progress, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{
 		PlanID:    plan.ID,
-		BaseUnits: "150",
+		BaseUnits: "160",
 		UnitCents: &unit,
 		Items:     []domain.PlanTarget{{Code: "000002", Name: "虚构消费", TargetUnits: "12"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if progress.UnitCents != 200_000 || progress.BaseUnits != "150" || len(progress.Items) != 2 {
+	if progress.UnitCents != 200_000 || progress.BaseUnits != "160" || len(progress.Items) != 2 {
 		t.Fatalf("progress = %+v", progress)
 	}
 	if got := progressItem(t, progress, "000001"); got.TargetUnits != "20" {
 		t.Fatalf("unlisted item changed = %+v", got)
 	}
 	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{
-		PlanName: "不存在的计划",
+		PlanName: "不存在的账户",
 		Items:    []domain.PlanTarget{{Code: "000001", Name: "虚构医疗", TargetUnits: "1"}},
 	}); err == nil {
-		t.Fatal("unknown plan was accepted")
+		t.Fatal("unknown account was accepted")
+	}
+}
+
+func TestPlanAccountEligibility(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	liability, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构负债", Type: domain.AccountLiability})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanAccount(ctx, liability.ID, true, "", nil); err == nil {
+		t.Fatal("liability account was accepted as a plan account")
+	}
+	parent, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "虚构父账户", Type: domain.AccountFund})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{
+		Name: "虚构组合", Type: domain.AccountFund, ParentID: parent.ID,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanAccount(ctx, parent.ID, true, "", nil); err == nil {
+		t.Fatal("account with children was accepted as a plan account")
 	}
 }
 
 func TestPlanValidation(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
-	if _, err := svc.CreatePlan(ctx, domain.PlanInput{Name: " "}); err == nil {
-		t.Fatal("empty plan name accepted")
-	}
-	if _, err := svc.CreatePlan(ctx, domain.PlanInput{Name: "虚构计划", BaseUnits: "0"}); err == nil {
+	plan := newFundAccount(t, svc, "虚构校验计划")
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "0", nil); err == nil {
 		t.Fatal("zero base units accepted")
 	}
-	plan := newPlan(t, svc, "虚构校验计划")
-	if _, err := svc.SavePlanItem(ctx, plan.ID, "", "000001", "虚构医疗", "-1"); err == nil {
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "150", int64p(0)); err == nil {
+		t.Fatal("zero unit cents accepted")
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+		Code: "000001", Name: "虚构医疗", TargetUnits: "-1",
+	}}}); err == nil {
 		t.Fatal("negative target accepted")
 	}
-	if _, err := svc.SavePlanItem(ctx, plan.ID, "", "bad code!", "虚构医疗", "1"); err == nil {
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+		Code: "bad code!", Name: "虚构医疗", TargetUnits: "1",
+	}}}); err == nil {
 		t.Fatal("invalid fund code accepted")
 	}
-	item := newPlanItem(t, svc, plan.ID, "000001", "虚构医疗", "20")
-	if _, err := svc.SetPlanUnits(ctx, item.ID, "-1", ""); err == nil {
+	if _, err := svc.SetPlanUnits(ctx, plan.ID, "000001", "-1", ""); err == nil {
 		t.Fatal("negative units accepted")
 	}
-	if _, err := svc.SetPlanUnits(ctx, item.ID, "1.234", ""); err == nil {
+	if _, err := svc.SetPlanUnits(ctx, plan.ID, "000001", "1.234", ""); err == nil {
 		t.Fatal("three decimals accepted")
 	}
-	if _, err := svc.SavePlanItem(ctx, plan.ID, item.ID, "000009", "虚构医疗", "20"); err == nil ||
-		!strings.Contains(err.Error(), "代码不能修改") {
-		t.Fatalf("code change error = %v", err)
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{
+		{Code: "000001", Name: "", TargetUnits: "1"},
+		{Code: "000001", Name: "", TargetUnits: "2"},
+	}}); err == nil || !strings.Contains(err.Error(), "重复") {
+		t.Fatalf("duplicate fund code error = %v", err)
 	}
-	if _, err := svc.SavePlanItem(ctx, plan.ID, "", "000001", "重复代码", "1"); err == nil {
-		t.Fatal("duplicate fund code accepted")
+}
+
+// 取消计划标记会连同目标、手填和外部关联一起清理，避免留下孤儿数据。
+func TestUnmarkPlanAccountClearsPlanData(t *testing.T) {
+	svc, st := newTestServiceAndStore(t)
+	ctx := context.Background()
+	plan := newFundAccount(t, svc, "虚构待取消")
+	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{{
+		Name: "虚构医疗", Code: "000001", MarketValueCents: 100_000,
+	}})
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, "", nil); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := svc.CreatePlan(ctx, domain.PlanInput{Name: "虚构校验计划"}); err == nil {
-		t.Fatal("duplicate plan name accepted")
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{{
+		Code: "000001", Name: "虚构医疗", TargetUnits: "10",
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanUnits(ctx, plan.ID, "000001", "3", ""); err != nil {
+		t.Fatal(err)
+	}
+	external := newFundAccount(t, svc, "虚构雪球")
+	submitHolding(t, svc, external.ID, "2026-11-01", []domain.Item{{
+		Name: "虚构医疗", Code: "000001", MarketValueCents: 100_000,
+	}})
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "000001", plan.ID, "", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, false, "", nil); err != nil {
+		t.Fatal(err)
+	}
+	targets, err := st.ListPlanTargets(ctx, plan.ID)
+	if err != nil || len(targets) != 0 {
+		t.Fatalf("targets after unmark = %+v, err = %v", targets, err)
+	}
+	units, err := st.ListPlanUnits(ctx, plan.ID)
+	if err != nil || len(units) != 0 {
+		t.Fatalf("units after unmark = %+v, err = %v", units, err)
+	}
+	links, err := st.ListPlanLinks(ctx, plan.ID)
+	if err != nil || len(links) != 0 {
+		t.Fatalf("links after unmark = %+v, err = %v", links, err)
 	}
 }

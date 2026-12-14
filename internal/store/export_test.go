@@ -90,25 +90,27 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := st.UpsertPlan(ctx, &domain.Plan{
-		ID: "pln_150", Name: "虚构长赢", BaseUnits: "150", UnitCents: 100_000,
+	if err := st.UpsertPlanAccount(ctx, &domain.PlanAccount{
+		AccountID: "acc_active", BaseUnits: "150", UnitCents: 100_000,
 		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpsertPlanItem(ctx, &domain.PlanItem{
-		ID: "pli_med", PlanID: "pln_150", Code: "000001", Name: "虚构医疗",
+	if err := st.UpsertPlanTarget(ctx, &domain.PlanTarget{
+		AccountID: "acc_active", Code: "000001", Name: "虚构医疗",
 		TargetUnits: "20", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InsertPlanUnitEntry(ctx, &domain.PlanUnitEntry{
-		ID: "pue_1", PlanItemID: "pli_med", Units: "8.5", Note: "虚构对账", RecordedAt: now,
+	if err := st.UpsertPlanUnit(ctx, &domain.PlanUnit{
+		AccountID: "acc_active", Code: "000001", Units: "8.5", Note: "虚构对账",
+		CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.UpsertPlanHoldingLink(ctx, &domain.PlanHoldingLink{
-		ID: "phl_1", PlanItemID: "pli_med", AccountID: "acc_active", Code: "000001",
+	if err := st.UpsertPlanLink(ctx, &domain.PlanHoldingLink{
+		ExternalAccountID: "acc_archived", Code: "000001",
+		PlanAccountID: "acc_active", PlanCode: "000001",
 		Units: "3.25", CreatedAt: now, UpdatedAt: now,
 	}); err != nil {
 		t.Fatal(err)
@@ -197,16 +199,17 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		len(doc.LoanHistories[0].Prepayments) != 1 {
 		t.Fatalf("loan histories = %+v", doc.LoanHistories)
 	}
-	if len(doc.Plans) != 1 || doc.Plans[0].Name != "虚构长赢" || doc.Plans[0].UnitCents != 100_000 {
-		t.Fatalf("plans = %+v", doc.Plans)
+	if len(doc.PlanAccounts) != 1 || doc.PlanAccounts[0].AccountID != "acc_active" || doc.PlanAccounts[0].UnitCents != 100_000 {
+		t.Fatalf("plan accounts = %+v", doc.PlanAccounts)
 	}
-	if len(doc.PlanItems) != 1 || doc.PlanItems[0].Code != "000001" || doc.PlanItems[0].TargetUnits != "20" {
-		t.Fatalf("plan items = %+v", doc.PlanItems)
+	if len(doc.PlanTargets) != 1 || doc.PlanTargets[0].Code != "000001" || doc.PlanTargets[0].TargetUnits != "20" {
+		t.Fatalf("plan targets = %+v", doc.PlanTargets)
 	}
-	if len(doc.PlanUnitEntries) != 1 || doc.PlanUnitEntries[0].Units != "8.5" || doc.PlanUnitEntries[0].Note != "虚构对账" {
-		t.Fatalf("plan unit entries = %+v", doc.PlanUnitEntries)
+	if len(doc.PlanUnits) != 1 || doc.PlanUnits[0].Units != "8.5" || doc.PlanUnits[0].Note != "虚构对账" {
+		t.Fatalf("plan units = %+v", doc.PlanUnits)
 	}
-	if len(doc.PlanHoldingLinks) != 1 || doc.PlanHoldingLinks[0].Units != "3.25" || doc.PlanHoldingLinks[0].AccountID != "acc_active" {
+	if len(doc.PlanHoldingLinks) != 1 || doc.PlanHoldingLinks[0].Units != "3.25" ||
+		doc.PlanHoldingLinks[0].ExternalAccountID != "acc_archived" || doc.PlanHoldingLinks[0].PlanCode != "000001" {
 		t.Fatalf("plan holding links = %+v", doc.PlanHoldingLinks)
 	}
 
@@ -219,7 +222,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans",
-		"plan_holding_links", "plan_items", "plan_unit_entries", "plans", "purposes", "schema_version", "snapshots"}
+		"plan_accounts", "plan_holding_links", "plan_targets", "plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

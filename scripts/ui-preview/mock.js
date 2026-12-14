@@ -89,6 +89,7 @@
         items: [
           { name: "虚构红利ETF", code: "510002", quantity: "188000", market_value_cents: w(612340.6) },
         ],
+        plan: { base_units: "150", unit_cents: w(1000), targets: { "510002": "2" }, units: { "510002": "1.5" } },
         parent_id: "acc_broker",
         has_children: false,
       },
@@ -114,6 +115,7 @@
           { name: "虚构成长混合", code: "000001", quantity: "32000.50", market_value_cents: w(684205.5), cost_cents: w(600000) },
           { name: "虚构稳健债券", code: "000003", quantity: "68000", market_value_cents: w(820933.5), cost_cents: w(860000) },
         ],
+        plan: { base_units: "150", unit_cents: w(1000), targets: { "000001": "20", "000003": "10" }, units: { "000001": "8.5", "000003": "2.5" } },
         parent_id: "acc_fund",
         has_children: false,
       },
@@ -763,55 +765,62 @@
 
   const planProgress = [
     {
-      id: "pln_150", name: "长赢-150份", base_units: "150", unit_cents: w(1000),
+      account_id: "acc_fund_core", name: "示例组合C · 长赢-150", base_units: "150", unit_cents: w(1000),
       created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-      target_units: "42", my_units: "14", external_units: "3.25", total_units: "17.25",
-      gap_units: "24.75", percent: 41.07,
+      target_units: "42", my_units: "14", external_units: "4.05", total_units: "18.05",
+      gap_units: "23.95", percent: 42.98,
       items: [
         {
-          id: "pli_consumer", plan_id: "pln_150", code: "000002", name: "虚构消费",
-          target_units: "12", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-          my_units: "3", my_units_note: "8 月对账", my_units_recorded_at: "2026-10-17T09:00:00Z",
-          external_units: "0", total_units: "3", gap_units: "9", percent: 25, external: [],
+          code: "000002", name: "虚构消费", target_units: "12", in_snapshot: true,
+          my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
+          external_units: "0", total_units: "3", gap_units: "9", percent: 25,
+          market_value_cents: w(120000), external: [],
         },
         {
-          id: "pli_med", plan_id: "pln_150", code: "000001", name: "虚构医疗",
-          target_units: "20", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-          my_units: "8.5", my_units_note: "8 月对账", my_units_recorded_at: "2026-10-17T09:00:00Z",
-          external_units: "3.25", total_units: "11.75", gap_units: "8.25", percent: 58.75,
-          external: [{
-            account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001",
-            as_of: "2026-10-18", market_value_cents: w(4800), units: "3.25",
-            suggested_units: "4.8", suggested_basis: "market_value",
-          }],
+          code: "000001", name: "虚构成长混合", target_units: "20", in_snapshot: true,
+          my_units: "8.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
+          external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
+          market_value_cents: w(684205.5),
+          external: [
+            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
+              as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), units: "3.25",
+              suggested_units: "3.9", suggested_basis: "cost" },
+            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构成长混合",
+              as_of: "2026-10-18", market_value_cents: w(1500), units: "0.8",
+              suggested_units: "1.5", suggested_basis: "market_value" },
+          ],
         },
         {
-          id: "pli_tech", plan_id: "pln_150", code: "000003", name: "虚构科技",
-          target_units: "10", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-          my_units: "2.5", my_units_note: "", my_units_recorded_at: "2026-10-16T08:00:00Z",
-          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25, external: [],
+          code: "000003", name: "虚构稳健债券", target_units: "10", in_snapshot: true,
+          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
+          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
+          market_value_cents: w(820933.5), external: [],
         },
       ],
     },
     {
-      id: "pln_s", name: "长赢-S定投", base_units: "150", unit_cents: w(1000),
+      account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: "150", unit_cents: w(1000),
       created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
-      target_units: "10", my_units: "0", external_units: "0", total_units: "0",
-      gap_units: "10", percent: 0,
+      target_units: "2", my_units: "1.5", external_units: "0", total_units: "1.5",
+      gap_units: "0.5", percent: 75,
       items: [{
-        id: "pli_s_med", plan_id: "pln_s", code: "000001", name: "虚构医疗",
-        target_units: "10", created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
-        my_units: null, external_units: "0", total_units: "0", gap_units: "10", percent: 0, external: [],
+        code: "510002", name: "虚构红利ETF", target_units: "2", in_snapshot: true,
+        my_units: "1.5", external_units: "0", total_units: "1.5", gap_units: "0.5", percent: 75,
+        market_value_cents: w(612340.6), external: [],
       }],
     },
   ];
   const planCandidates = [
-    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构医疗",
-      as_of: "2026-10-18", market_value_cents: w(4800), linked_item_id: "pli_med" },
-    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构医疗",
-      as_of: "2026-10-18", market_value_cents: w(1500) },
+    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
+      as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
+      linked_plan_account_id: "acc_fund_core", linked_code: "000001" },
+    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构成长混合",
+      as_of: "2026-10-18", market_value_cents: w(1500),
+      linked_plan_account_id: "acc_fund_core", linked_code: "000001" },
     { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000002", name: "虚构消费",
       as_of: "2026-10-18", market_value_cents: w(2200) },
+    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "510002", name: "虚构红利ETF",
+      as_of: "2026-10-18", market_value_cents: w(1000) },
   ];
 
   let mcpAutoStart = true;
@@ -1012,6 +1021,33 @@
             return planProgress;
           case "PlanService.Candidates":
             return planCandidates;
+          case "PlanService.SetAccount": {
+            const [accountID, enabled, baseUnits, unitCents] = args;
+            if (!enabled) return null;
+            const existing = planProgress.find(plan => plan.account_id === accountID);
+            if (existing) {
+              existing.base_units = baseUnits;
+              existing.unit_cents = unitCents;
+              return existing;
+            }
+            const account = [...effectiveAccountTree().accounts, ...effectiveAccountTree().portfolios]
+              .find(item => item.id === accountID);
+            const created = {
+              account_id: accountID, name: account?.name || accountID, base_units: baseUnits,
+              unit_cents: unitCents, target_units: "0", my_units: "0", external_units: "0",
+              total_units: "0", gap_units: "0", items: [],
+            };
+            planProgress.push(created);
+            return created;
+          }
+          case "PlanService.SetTarget":
+          case "PlanService.SetUnits":
+          case "PlanService.Link":
+          case "PlanService.SetLinkUnits":
+          case "PlanService.Unlink": {
+            const accountID = args[0];
+            return planProgress.find(plan => plan.account_id === accountID) || planProgress[0] || null;
+          }
           case "PurposeService.Get":
             return {
               purposes,
@@ -1139,7 +1175,7 @@
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
         const medical = [...document.querySelectorAll("#plan-item-rows tr")]
-          .find(row => row.textContent.includes("虚构医疗"));
+          .find(row => row.textContent.includes("虚构成长混合"));
         medical.querySelector('[data-action="link"]').click();
         await waitFor(() => document.getElementById("plan-link-dialog").open);
       } else if (["accounts", "pending", "settings", "purposes", "plans"].includes(page)) {

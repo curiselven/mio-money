@@ -12,12 +12,12 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 2
+const ExportFormatVersion = 3
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
-// deliberately absent. Investment plans include their items, manual 份 history
-// and external holding links.
+// deliberately absent. 长赢 plan accounts include their targets, manual 份 and
+// external holding links.
 type ExportDocument struct {
 	Format           string                   `json:"format"`
 	FormatVersion    int                      `json:"format_version"`
@@ -28,9 +28,9 @@ type ExportDocument struct {
 	Snapshots        []domain.Snapshot        `json:"snapshots"`
 	Loans            []domain.LoanTerms       `json:"loans"`
 	LoanHistories    []domain.LoanHistory     `json:"loan_histories"`
-	Plans            []domain.Plan            `json:"plans"`
-	PlanItems        []domain.PlanItem        `json:"plan_items"`
-	PlanUnitEntries  []domain.PlanUnitEntry   `json:"plan_unit_entries"`
+	PlanAccounts     []domain.PlanAccount     `json:"plan_accounts"`
+	PlanTargets      []domain.PlanTarget      `json:"plan_targets"`
+	PlanUnits        []domain.PlanUnit        `json:"plan_units"`
 	PlanHoldingLinks []domain.PlanHoldingLink `json:"plan_holding_links"`
 }
 
@@ -53,9 +53,9 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		Snapshots:        []domain.Snapshot{},
 		Loans:            []domain.LoanTerms{},
 		LoanHistories:    []domain.LoanHistory{},
-		Plans:            []domain.Plan{},
-		PlanItems:        []domain.PlanItem{},
-		PlanUnitEntries:  []domain.PlanUnitEntry{},
+		PlanAccounts:     []domain.PlanAccount{},
+		PlanTargets:      []domain.PlanTarget{},
+		PlanUnits:        []domain.PlanUnit{},
 		PlanHoldingLinks: []domain.PlanHoldingLink{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
@@ -183,17 +183,17 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, selectPlan+` ORDER BY created_at, id`)
+	rows, err = tx.QueryContext(ctx, selectPlanAccount+` ORDER BY created_at, account_id`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		plan, err := scanPlan(rows)
+		plan, err := scanPlanAccount(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		doc.Plans = append(doc.Plans, *plan)
+		doc.PlanAccounts = append(doc.PlanAccounts, *plan)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -201,17 +201,17 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, selectPlanItem+` ORDER BY plan_id, created_at, id`)
+	rows, err = tx.QueryContext(ctx, selectPlanTarget+` ORDER BY account_id, code`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		item, err := scanPlanItem(rows)
+		target, err := scanPlanTarget(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		doc.PlanItems = append(doc.PlanItems, *item)
+		doc.PlanTargets = append(doc.PlanTargets, *target)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -219,17 +219,17 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, selectPlanUnitEntry+` ORDER BY plan_item_id, recorded_at, id`)
+	rows, err = tx.QueryContext(ctx, selectPlanUnit+` ORDER BY account_id, code`)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
-		entry, err := scanPlanUnitEntry(rows)
+		unit, err := scanPlanUnit(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		doc.PlanUnitEntries = append(doc.PlanUnitEntries, *entry)
+		doc.PlanUnits = append(doc.PlanUnits, *unit)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
@@ -237,7 +237,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, selectPlanHoldingLink+` ORDER BY plan_item_id, account_id, code`)
+	rows, err = tx.QueryContext(ctx, selectPlanHoldingLink+` ORDER BY plan_account_id, external_account_id, code`)
 	if err != nil {
 		return nil, err
 	}

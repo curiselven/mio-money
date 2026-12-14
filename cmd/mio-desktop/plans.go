@@ -6,8 +6,9 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-// PlanService exposes investment plans to the desktop page. Mutations return
-// the affected plan's live progress so the page can re-render one payload.
+// PlanService exposes 长赢 plan accounts to the desktop page. Mutations return
+// the affected plan account's live progress so the page can re-render one
+// payload.
 type PlanService struct {
 	svc *domain.Service
 }
@@ -24,44 +25,34 @@ func (s *PlanService) Candidates() ([]domain.PlanHoldingCandidate, error) {
 	return s.svc.PlanHoldingCandidates(context.Background())
 }
 
-func (s *PlanService) Create(name, baseUnits string, unitCents int64) (*domain.PlanProgress, error) {
-	return s.svc.CreatePlan(context.Background(), domain.PlanInput{
-		Name: name, BaseUnits: baseUnits, UnitCents: &unitCents,
+// SetAccount marks or unmarks an existing account as a 长赢 plan account.
+// Unmarking removes its targets, manual 份 and external links.
+func (s *PlanService) SetAccount(accountID string, enabled bool, baseUnits string, unitCents int64) (*domain.PlanProgress, error) {
+	return s.svc.SetPlanAccount(context.Background(), accountID, enabled, baseUnits, &unitCents)
+}
+
+// SetTarget upserts one fund's E-大 target inside a plan account.
+func (s *PlanService) SetTarget(accountID, code, name, targetUnits string) (*domain.PlanProgress, error) {
+	return s.svc.SetPlanTargets(context.Background(), domain.SetPlanTargetsInput{
+		PlanID: accountID,
+		Items:  []domain.PlanTarget{{Code: code, Name: name, TargetUnits: targetUnits}},
 	})
 }
 
-func (s *PlanService) Update(id, name, baseUnits string, unitCents int64) (*domain.PlanProgress, error) {
-	return s.svc.UpdatePlan(context.Background(), id, domain.PlanInput{
-		Name: name, BaseUnits: baseUnits, UnitCents: &unitCents,
-	})
+func (s *PlanService) SetUnits(accountID, code, units, note string) (*domain.PlanProgress, error) {
+	return s.svc.SetPlanUnits(context.Background(), accountID, code, units, note)
 }
 
-func (s *PlanService) Delete(id string) error {
-	return s.svc.DeletePlan(context.Background(), id)
-}
-
-func (s *PlanService) SaveItem(planID, itemID, code, name, targetUnits string) (*domain.PlanProgress, error) {
-	return s.svc.SavePlanItem(context.Background(), planID, itemID, code, name, targetUnits)
-}
-
-func (s *PlanService) DeleteItem(itemID string) error {
-	return s.svc.DeletePlanItem(context.Background(), itemID)
-}
-
-func (s *PlanService) SetUnits(itemID, units, note string) (*domain.PlanProgress, error) {
-	return s.svc.SetPlanUnits(context.Background(), itemID, units, note)
-}
-
-// Link adds or updates an external holding link. Empty units uses the
+// Link adds or updates an external holding link. Empty units uses the cost or
 // market-value suggestion on the first link.
-func (s *PlanService) Link(itemID, accountID, units string) (*domain.PlanProgress, error) {
-	return s.svc.LinkPlanHolding(context.Background(), itemID, accountID, units)
+func (s *PlanService) Link(planAccountID, planCode, accountID, code, units string) (*domain.PlanProgress, error) {
+	return s.svc.LinkPlanHolding(context.Background(), accountID, code, planAccountID, planCode, units)
 }
 
-func (s *PlanService) SetLinkUnits(itemID, accountID, units string) (*domain.PlanProgress, error) {
-	return s.svc.SetPlanHoldingUnits(context.Background(), itemID, accountID, units)
+func (s *PlanService) SetLinkUnits(accountID, code, units string) (*domain.PlanProgress, error) {
+	return s.svc.SetPlanHoldingUnits(context.Background(), accountID, code, units)
 }
 
-func (s *PlanService) Unlink(itemID, accountID string) error {
-	return s.svc.UnlinkPlanHolding(context.Background(), itemID, accountID)
+func (s *PlanService) Unlink(accountID, code string) (*domain.PlanProgress, error) {
+	return s.svc.UnlinkPlanHolding(context.Background(), accountID, code)
 }

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  completion, formatHundredths, formatUnits, gapState, itemInput, planInput,
-  sameCodeCandidates, sortPlanItems, suggestedUnits, unitsHundredths, unitsInput,
+  completion, externalColumns, formatHundredths, formatUnits, gapState,
+  planAccountInput, sameCodeCandidates, sortPlanItems, suggestedUnits,
+  unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -50,22 +51,17 @@ test("sorts by the largest shortfall first", () => {
   assert.deepEqual(sorted.map(item => item.code), ["000002", "000001", "000003"]);
 });
 
-test("plan and item forms normalize names and 份", () => {
-  assert.deepEqual(planInput(" 虚构长赢 ", "150", "1000"), {
-    name: "虚构长赢", base_units: "150", unit_cents: 100000,
-  });
-  assert.deepEqual(itemInput("000001", " 虚构医疗 ", "20.0"), {
-    code: "000001", name: "虚构医疗", target_units: "20",
+test("plan account settings normalize base 份 and 每份金额", () => {
+  assert.deepEqual(planAccountInput("150", "1000"), {
+    base_units: "150", unit_cents: 100000,
   });
   assert.equal(unitsInput("3.50"), "3.5");
   assert.throws(() => unitsInput("-1"), /份数/);
-  assert.throws(() => itemInput("bad code!", "虚构", "1"), /基金代码/);
-  assert.throws(() => planInput("", "150", "1000"), /计划名称/);
-  assert.throws(() => planInput("虚构", "0", "1000"), /基准份数/);
-  assert.throws(() => planInput("虚构", "150", "0"), /每份金额/);
+  assert.throws(() => planAccountInput("0", "1000"), /基准份数/);
+  assert.throws(() => planAccountInput("150", "0"), /每份金额/);
 });
 
-test("matches candidates by code and suggests units from market value", () => {
+test("matches candidates by code and suggests units from cost before market value", () => {
   const candidates = [
     { account_id: "acc_a", code: "000001" },
     { account_id: "acc_b", code: "000002" },
@@ -73,7 +69,20 @@ test("matches candidates by code and suggests units from market value", () => {
   ];
   assert.deepEqual(sameCodeCandidates(candidates, "000001").map(item => item.account_id), ["acc_a", "acc_c"]);
   assert.equal(suggestedUnits(150000, 100000), "1.5");
+  assert.equal(suggestedUnits(150000, 100000, 120000), "1.2");
   assert.equal(suggestedUnits(12345, 100000), "0.12");
   assert.equal(suggestedUnits(0, 100000), "0");
   assert.equal(suggestedUnits(100000, 0), "0");
+});
+
+test("builds one external column per linked account, sorted by name", () => {
+  const columns = externalColumns({
+    items: [
+      { external: [{ account_id: "acc_x", account_name: "虚构雪球" }] },
+      { external: [{ account_id: "acc_a", account_name: "虚构支付宝" }, { account_id: "acc_x", account_name: "虚构雪球" }] },
+      { external: [] },
+    ],
+  });
+  assert.deepEqual(columns.map(column => column.account_id).sort(), ["acc_a", "acc_x"]);
+  assert.deepEqual(externalColumns({ items: [] }), []);
 });

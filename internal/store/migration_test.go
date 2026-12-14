@@ -172,7 +172,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 16 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -263,7 +263,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 16 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -328,7 +328,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 16 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -394,7 +394,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 16 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -448,7 +448,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 16 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 17 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -495,4 +495,58 @@ func hasSiblingNameIndex(t *testing.T, path string) bool {
 		t.Fatal(err)
 	}
 	return count > 0
+}
+
+// TestPlanAccountMigrationDropsStandalonePlanTables 防止 0016 的「计划 / 品种」
+// 表和 0017 的账户级模型并存，让后来的人不知道哪套才是数据源。
+func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "plans.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	version, err := st.SchemaVersion(ctx)
+	if err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if version != 17 {
+		t.Fatalf("schema version = %d", version)
+	}
+
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rows, err := db.QueryContext(ctx, `SELECT name FROM sqlite_master WHERE type = 'table'`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	tables := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatal(err)
+		}
+		tables[name] = true
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"plan_accounts", "plan_targets", "plan_units", "plan_holding_links"} {
+		if !tables[name] {
+			t.Fatalf("missing table %s (tables: %v)", name, tables)
+		}
+	}
+	for _, name := range []string{"plans", "plan_items", "plan_unit_entries"} {
+		if tables[name] {
+			t.Fatalf("0016 table %s still exists", name)
+		}
+	}
 }

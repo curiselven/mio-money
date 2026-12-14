@@ -18,21 +18,22 @@ func NewOverviewService(svc *domain.Service) *OverviewService {
 }
 
 type OverviewAccount struct {
-	CreatedAtMicros int64                `json:"created_at_micros"`
-	Classification  string               `json:"classification,omitempty"`
-	Excluded        bool                 `json:"excluded,omitempty"`
-	AccountID       string               `json:"account_id"`
-	Name            string               `json:"name"`
-	Type            domain.AccountType   `json:"type"`
-	AsOf            string               `json:"as_of,omitempty"`
-	ValueCents      int64                `json:"value_cents"`
-	SharePercent    float64              `json:"share_percent"`
-	CashCents       *int64               `json:"cash_cents,omitempty"`
-	Items           []domain.Item        `json:"items"`
-	Loan            *domain.LoanBriefing `json:"loan,omitempty"`
-	ParentID        string               `json:"parent_id,omitempty"`
-	Depth           int                  `json:"depth"`
-	HasChildren     bool                 `json:"has_children"`
+	CreatedAtMicros int64                    `json:"created_at_micros"`
+	Classification  string                   `json:"classification,omitempty"`
+	Excluded        bool                     `json:"excluded,omitempty"`
+	AccountID       string                   `json:"account_id"`
+	Name            string                   `json:"name"`
+	Type            domain.AccountType       `json:"type"`
+	AsOf            string                   `json:"as_of,omitempty"`
+	ValueCents      int64                    `json:"value_cents"`
+	SharePercent    float64                  `json:"share_percent"`
+	CashCents       *int64                   `json:"cash_cents,omitempty"`
+	Items           []domain.Item            `json:"items"`
+	Plan            *domain.PlanAccountBrief `json:"plan,omitempty"`
+	Loan            *domain.LoanBriefing     `json:"loan,omitempty"`
+	ParentID        string                   `json:"parent_id,omitempty"`
+	Depth           int                      `json:"depth"`
+	HasChildren     bool                     `json:"has_children"`
 }
 
 type Overview struct {
@@ -81,6 +82,10 @@ func (s *OverviewService) Get() (*Overview, error) {
 		return nil, err
 	}
 	loans, err := s.svc.LoanBriefings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	planBriefs, err := s.svc.PlanAccountBriefs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -134,6 +139,10 @@ func (s *OverviewService) Get() (*Overview, error) {
 		if items == nil {
 			items = []domain.Item{}
 		}
+		var plan *domain.PlanAccountBrief
+		if brief, ok := planBriefs[account.ID]; ok {
+			plan = &brief
+		}
 		out.Accounts = append(out.Accounts, OverviewAccount{
 			CreatedAtMicros: account.CreatedAt.UnixMicro(),
 			AccountID:       account.ID,
@@ -145,6 +154,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 			SharePercent: share,
 			CashCents:    h.CashCents,
 			Items:        items,
+			Plan:         plan,
 			ParentID:     account.ParentID,
 		})
 		if briefing, ok := loans[account.ID]; ok {

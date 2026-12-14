@@ -62,24 +62,18 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 
 对齐规则：先按 code 匹配，没有 code 时按 name 匹配。
 
-### investment plan（投资计划）
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| id | string | 是 | 系统生成 |
-| name | string | 是 | 如「长赢-150份」，忽略大小写唯一 |
-| base_units | decimal string | 是 | 基准份数，默认 `150` |
-| unit_cents | int64 | 是 | 每份金额（分），默认 100000（¥1000） |
+### 长赢计划账户（plan account）
+长赢不再另建一套「计划 / 品种」列表：一个现有账户（例如且慢下的长赢-150、长赢-S）就是一个计划。目标、手填份数和外部关联都按「账户 + 基金代码」存，与快照解耦。
 
-### plan item（计划品种）
-| 字段 | 类型 | 必填 | 说明 |
-|---|---|---|---|
-| id | string | 是 | 系统生成 |
-| plan_id | string | 是 | 所属计划 |
-| code | string | 是 | 基金代码，同一计划内唯一，创建后不可修改 |
-| name | string | 是 | 品种名称 |
-| target_units | decimal string | 是 | E 大目标份数，最多两位小数 |
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| account_id | string | 现有账户 id |
+| name | string | 账户名，计划展示名 |
+| base_units | decimal string | 基准份数，默认 `150` |
+| unit_cents | int64 | 每份金额（分），默认 100000（¥1000） |
+| items | array | 每个品种的 `code`、`name`、`target_units`、`my_units`、`external`、`total_units`、`gap_units`、`percent`、`in_snapshot` |
 
-「我的份数」是计划 × 品种的手工观测：每次写入追加一条记录，当前值取最近一条；没有记录时读取为 `my_units: null`。外部持仓按「账户 + 基金代码」关联，记录主人确认的份数，并读取该账户最新已确认快照中的市值/成本做对照；每个外部持仓只能属于一个品种。份数一律是 decimal 字符串，最多两位小数；金额是整数分。
+`my_units` 是按 (长赢账户, 基金代码) 保存的手填「且慢份数」，有记录就是 decimal 字符串，没有则 `null`；再次写入覆盖原值并更新 `my_units_updated_at`。`external` 按外部账户分列，每个条目带 `account_id`、`account_name`、`code`、`units`、`market_value_cents`、`suggested_units` 和 `missing`；外部持仓只读取该账户最新已确认快照，快照中不存在时标记 `missing` 并排除它自己的份数。份数一律是 decimal 字符串，最多两位小数；金额是整数分。
 
 ## 桌面自启与 HTTP 模式
 
@@ -133,9 +127,9 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `upsert_account(...)` | 新建或修改账户 |
 | `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods, day_count?)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
 | `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?, day_count?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
-| `set_plan_targets(plan_id?, plan_name?, base_units?, unit_cents?, items)` | 为已有计划按基金代码 upsert 目标份数；不创建计划，也不删除未列出的品种 |
-| `set_plan_units(item_id? / plan_id 或 plan_name + code, units, note?)` | 记录且慢内部的「我的份数」，每次调用追加一条历史 |
-| `link_plan_holding(item_id? / plan_id 或 plan_name + code, account_id, units?, unlink?)` | 关联或解除外部账户持仓；首次省略 `units` 时用成本或市值建议值 |
+| `set_plan_targets(plan_id?, plan_name?, base_units?, unit_cents?, items)` | 为长赢账户按基金代码 upsert 目标份数；账户尚未标记时自动标记；不删除未列出的品种 |
+| `set_plan_units(plan_id? 或 plan_name + code, units, note?)` | 记录且慢内部的「我的份数」，按账户 + 基金代码覆盖并保留修改时间 |
+| `link_plan_holding(plan_id? 或 plan_name + code, account_id, plan_code?, units?, unlink?)` | 关联或解除外部账户持仓；`plan_code` 默认等于 `code`；首次省略 `units` 时用成本或市值建议值 |
 
 #### 确认与拒绝的幂等语义
 
@@ -169,7 +163,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
-| `get_plan_progress(plan_id?, plan_name?)` | 每个品种的目标、我手填、外部关联、合计、差额和完成度，按差额从大到小；省略参数返回全部计划 |
+| `get_plan_progress(plan_id?, plan_name?)` | 每个长赢账户的品种对比：目标、且慢手填、外部关联（按账户分列）、合计、差额和完成度，按差额从大到小；省略参数返回全部计划账户 |
 
 ### 数据新鲜度
 
@@ -221,15 +215,15 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 例如，将虚构账户分配到应急金时，先用 `submit_purpose_change` 提交 `{"action":"assign","account_id":"acc_example","purpose_id":"emergency"}`。若返回 `pending`，向用户展示 `before` 和 `after`，同意后将返回的 `id` 作为 `change_id` 交给 `confirm_purpose_change`。用 `get_purpose_progress` 查询 `{"purpose_id":"emergency"}` 即可查看结果。
 
-### 投资计划与份数
+### 长赢份数与计划账户
 
-`set_plan_targets` 只更新已有计划：按 `plan_id` 或计划名找到计划，再按基金代码 upsert 品种的目标份数；调用方未列出的品种保持原目标，不会被删除。计划本身在桌面端新建（名称、基准份数和每份金额）。目标是配置，不是快照，不走确认流程。E 大目标不自动从且慢拉取——现有接口没有逐品种目标字段，占位数据会显得权威；由桌面手填或 Agent 调用本工具写入。
+长赢账户就是现有且慢账户。桌面端在「长赢份数」页把账户标记为计划账户并设置基准份数和每份金额；MCP 的 `set_plan_targets`、`set_plan_units`、`link_plan_holding` 在账户尚未标记时也会自动标记（负债账户、有组合的账户、已作为外部持仓的账户除外）。目标是配置，不是快照，不走确认流程。E 大目标不自动从且慢拉取——现有接口没有逐品种目标字段，占位数据会显得权威；由桌面手填或 Agent 调用本工具写入。
 
-份数是投入本金的口径：1 份 = 计划的 `unit_cents`，默认 ¥1000，而不是当前市值。`set_plan_units` 记录且慢内部实持，按计划 × 品种追加历史，当前值取最近一条；它不包含外部账户。外部账户的持仓用 `link_plan_holding` 按「账户 + 基金代码」关联，并由主人填写该持仓投入的份数；首次省略 `units` 时，工具用最新已确认快照里的成本（没有成本时用市值）÷ 每份金额给出建议值。建议值只用于预填，合计始终采用已保存的份数，避免市值涨跌把缺口算小。
+份数是投入本金的口径：1 份 = 账户的 `unit_cents`，默认 ¥1000，而不是当前市值。`set_plan_units` 按「长赢账户 + 基金代码」覆盖手填值并保留 `my_units_updated_at`，与快照完全解耦，所以每晚同步不会覆盖或丢失。外部账户的持仓用 `link_plan_holding` 按「外部账户 + 基金代码」关联，并单独保存该持仓投入的份数；首次省略 `units` 时，工具用最新已确认快照里的成本（没有成本时用市值）÷ 每份金额给出建议值。建议值只用于预填，合计始终采用已保存的份数，避免市值涨跌把缺口算小。
 
-`get_plan_progress` 的合计 = 我手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 时不返回百分比。品种按差额从大到小排列。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除出合计，提示主人解除关联或更新快照。每个外部持仓只能属于一个品种，重复关联会报错。
+`get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 时不返回百分比。品种按差额从大到小排列。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。每个外部持仓只能属于一个品种，重复关联会报错。
 
-只读 CLI 只在数据库完成迁移 0016（含 `plans` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
+只读 CLI 只在数据库完成迁移 0017（含 `plan_accounts`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
 
 ## V1 不做
 

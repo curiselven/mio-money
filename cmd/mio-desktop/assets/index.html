@@ -14,7 +14,7 @@
         <h2 id="asset-nav-title">资产</h2>
         <button class="nav-item active" type="button" data-view="overview" aria-current="page">总览</button>
         <button class="nav-item" type="button" data-view="purposes">用途</button>
-        <button class="nav-item" type="button" data-view="plans">投资计划</button>
+        <button class="nav-item" type="button" data-view="plans">长赢份数</button>
         <button class="nav-item" type="button" data-view="pending">
           待确认<span id="pending-count" class="count" hidden></span>
         </button>
@@ -168,15 +168,34 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">长赢</p>
-          <h1>投资计划</h1>
-          <p class="page-sub">对照 E 大目标份数、我手填的份数与关联的外部持仓。手填只记且慢内部，外部持仓单独折算后相加。</p>
+          <h1>长赢份数</h1>
+          <p class="page-sub">在现有且慢持仓上登记每只基金买了多少份，并把雪球、支付宝的外部持仓关联到同一品种。份数按投入本金口径，存在快照之外，每晚同步不会覆盖。</p>
         </div>
         <div class="ph-actions">
-          <button id="plan-new" class="btn pri" type="button">新建计划</button>
+          <button id="plan-account-edit" class="btn small" type="button" hidden>账户设置</button>
         </div>
       </header>
 
-      <div id="plan-tabs" class="seg plan-tabs" role="group" aria-label="选择投资计划" hidden></div>
+      <section id="plan-setup" class="panel" hidden>
+        <div class="ph">
+          <h2>选择长赢计划账户</h2>
+          <span>一个长赢账户就是一个计划</span>
+        </div>
+        <form id="plan-setup-form" class="account-form" novalidate>
+          <label class="field-wide">且慢下的长赢账户
+            <select name="account" aria-describedby="plan-setup-hint"></select>
+          </label>
+          <label>基准份数<input name="base_units" inputmode="decimal" value="150" required></label>
+          <label>每份金额（元）<input name="unit_yuan" inputmode="decimal" value="1000.00" required></label>
+          <p id="plan-setup-hint" class="hint field-wide"></p>
+          <p id="plan-setup-error" class="efund-issue" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn pri" type="submit">标记为长赢计划账户</button>
+          </footer>
+        </form>
+      </section>
+
+      <div id="plan-tabs" class="seg plan-tabs" role="group" aria-label="选择长赢账户" hidden></div>
 
       <section id="plan-summary" class="panel" hidden>
         <div class="ph">
@@ -184,95 +203,41 @@
           <span id="plan-meta"></span>
         </div>
         <div id="plan-stats" class="plan-stats"></div>
-        <p class="hint">差额 = 目标份数 −（我手填 + 外部关联）。外部持仓按账户最新已确认快照中的基金代码匹配。</p>
+        <p class="hint">差额 = 目标份数 −（且慢份数 + 外部关联）。外部持仓按账户最新已确认快照匹配；某个外部持仓从快照中消失时，只提示并排除它自己的份数。且慢份数即使当前快照里没有这只基金，也会保留并计入。</p>
       </section>
 
       <section id="plan-items-panel" class="panel" hidden>
         <div class="ph">
-          <h2>品种进度</h2>
-          <div class="ph-actions">
-            <span>缺得最多的排在最前</span>
-            <button id="plan-item-new" class="btn small" type="button">添加品种</button>
-          </div>
+          <h2>品种对比</h2>
+          <span>缺得最多的排在最前</span>
         </div>
         <div class="table-wrap">
           <table class="accounts-table plan-table">
-            <thead>
-              <tr>
-                <th class="l">品种</th>
-                <th>目标份数</th>
-                <th>我手填</th>
-                <th>外部关联</th>
-                <th>合计</th>
-                <th>差额</th>
-                <th>完成度</th>
-                <th></th>
-              </tr>
-            </thead>
+            <thead id="plan-item-head"></thead>
             <tbody id="plan-item-rows"></tbody>
           </table>
         </div>
         <div id="plan-items-empty" class="empty" hidden>
-          <strong>还没有品种</strong>
-          <span>添加基金代码、名称和 E 大目标份数。</span>
+          <strong>这个账户还没有品种</strong>
+          <span>最新快照里没有持仓时，也可以先用 MCP set_plan_targets 写入目标份数；每晚快照来了会自动出现。</span>
         </div>
       </section>
 
-      <div id="plan-empty" class="empty" hidden>
-        <strong>还没有投资计划</strong>
-        <span>新建一个计划，例如「长赢-150份」，再添加品种和 E 大目标份数。</span>
-      </div>
+      <p class="hint">外部账户仍在「账户管理」或 MCP 快照里维护；这里只做关联和份数登记，不读取且慢以外的实时行情。</p>
 
-      <p class="hint">外部账户在「账户管理」或 MCP 快照里维护；这里只做关联，不读取且慢以外的实时行情。</p>
-
-      <dialog id="plan-dialog" class="panel" aria-labelledby="plan-dialog-title">
-        <form id="plan-form" class="account-form" novalidate>
+      <dialog id="plan-account-dialog" class="panel" aria-labelledby="plan-account-dialog-title">
+        <form id="plan-account-form" class="account-form" novalidate>
           <header class="edit-head">
-            <h2 id="plan-dialog-title">新建计划</h2>
-            <button class="btn edit-close plan-form-cancel" type="button" aria-label="关闭弹窗">×</button>
+            <h2 id="plan-account-dialog-title">长赢账户设置</h2>
+            <button class="btn edit-close plan-account-cancel" type="button" aria-label="关闭弹窗">×</button>
           </header>
-          <label class="field-wide">计划名称<input name="name" required maxlength="60" placeholder="如 长赢-150份"></label>
+          <p id="plan-account-meta" class="page-sub field-wide"></p>
           <label>基准份数<input name="base_units" inputmode="decimal" required placeholder="150"></label>
           <label>每份金额（元）<input name="unit_yuan" inputmode="decimal" required placeholder="1000.00"></label>
-          <p id="plan-form-error" class="efund-issue" role="alert" hidden></p>
+          <p id="plan-account-error" class="efund-issue" role="alert" hidden></p>
           <footer class="form-actions">
-            <button id="plan-delete" class="btn warn" type="button" hidden>删除计划</button>
-            <button class="btn plan-form-cancel" type="button">取消</button>
-            <button class="btn pri" type="submit">保存</button>
-          </footer>
-        </form>
-      </dialog>
-
-      <dialog id="plan-item-dialog" class="panel" aria-labelledby="plan-item-dialog-title">
-        <form id="plan-item-form" class="account-form" novalidate>
-          <header class="edit-head">
-            <h2 id="plan-item-dialog-title">添加品种</h2>
-            <button class="btn edit-close plan-item-cancel" type="button" aria-label="关闭弹窗">×</button>
-          </header>
-          <label>基金代码<input name="code" required maxlength="32" placeholder="如 000001"></label>
-          <label>品种名称<input name="name" required maxlength="60" placeholder="如 医疗"></label>
-          <label class="field-wide">E 大目标份数<input name="target_units" inputmode="decimal" required placeholder="如 20"></label>
-          <p id="plan-item-error" class="efund-issue" role="alert" hidden></p>
-          <footer class="form-actions">
-            <button id="plan-item-delete" class="btn warn" type="button" hidden>删除品种</button>
-            <button class="btn plan-item-cancel" type="button">取消</button>
-            <button class="btn pri" type="submit">保存</button>
-          </footer>
-        </form>
-      </dialog>
-
-      <dialog id="plan-units-dialog" class="panel" aria-labelledby="plan-units-dialog-title">
-        <form id="plan-units-form" class="account-form" novalidate>
-          <header class="edit-head">
-            <h2 id="plan-units-dialog-title">填写我的份数</h2>
-            <button class="btn edit-close plan-units-cancel" type="button" aria-label="关闭弹窗">×</button>
-          </header>
-          <p id="plan-units-meta" class="page-sub field-wide"></p>
-          <label>我的份数<input name="units" inputmode="decimal" required placeholder="如 8.5"></label>
-          <label>备注（可选）<input name="note" maxlength="500" placeholder="如 8 月对账"></label>
-          <p id="plan-units-error" class="efund-issue" role="alert" hidden></p>
-          <footer class="form-actions">
-            <button class="btn plan-units-cancel" type="button">取消</button>
+            <button id="plan-account-unmark" class="btn warn" type="button">取消计划标记</button>
+            <button class="btn plan-account-cancel" type="button">取消</button>
             <button class="btn pri" type="submit">保存</button>
           </footer>
         </form>
@@ -362,7 +327,7 @@
       </section>
       <section class="panel guide">
         <h2>数据与备份</h2>
-        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和投资计划，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复前必须先退出 Mio，再在终端运行下面的命令。</p>
+        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和长赢份数，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复前必须先退出 Mio，再在终端运行下面的命令。</p>
         <div class="form-actions data-actions">
           <button id="data-backup" class="btn pri" type="button">立即备份</button>
           <button id="data-choose" class="btn" type="button">选择备份文件…</button>

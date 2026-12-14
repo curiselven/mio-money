@@ -12,49 +12,50 @@ import (
 	"unicode/utf8"
 )
 
-// An investment plan mirrors an E-大 style 计划 such as 长赢-150份. One 份 is a
-// monetary unit (unit_cents, default ¥1000); targets and holdings are counted
-// in 份. Manual 份 cover the owner's 且慢 account only; linked external
-// holdings are counted separately and added for the total.
-type Plan struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
+// A plan account is an existing holding account such as 长赢-150 or 长赢-S that
+// the owner marked as a 长赢 plan. One 份 is a monetary unit (unit_cents,
+// default ¥1000). Targets, the owner's manually counted 且慢 份 and linked
+// external 份 all live outside snapshots, keyed by account and fund code, so a
+// nightly snapshot cannot erase them.
+type PlanAccount struct {
+	AccountID string    `json:"account_id"`
 	BaseUnits string    `json:"base_units"`
 	UnitCents int64     `json:"unit_cents"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-type PlanItem struct {
-	ID          string    `json:"id"`
-	PlanID      string    `json:"plan_id"`
+// PlanTarget is the E-大 target 份 for one fund inside one plan account.
+type PlanTarget struct {
+	AccountID   string    `json:"account_id"`
 	Code        string    `json:"code"`
-	Name        string    `json:"name"`
+	Name        string    `json:"name,omitempty"`
 	TargetUnits string    `json:"target_units"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// PlanUnitEntry is one manual observation of 我的份数. The newest row per item
-// is current; older rows keep the correction history.
-type PlanUnitEntry struct {
-	ID         string    `json:"id"`
-	PlanItemID string    `json:"plan_item_id"`
-	Units      string    `json:"units"`
-	Note       string    `json:"note,omitempty"`
-	RecordedAt time.Time `json:"recorded_at"`
+// PlanUnit is the owner's latest manual 份 count inside the plan account.
+type PlanUnit struct {
+	AccountID string    `json:"account_id"`
+	Code      string    `json:"code"`
+	Units     string    `json:"units"`
+	Note      string    `json:"note,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// PlanHoldingLink maps one external account holding, matched by fund code, to
-// a plan item. Units is the owner-declared principal 份 invested there.
+// PlanHoldingLink maps one external account holding, matched by account and
+// fund code, to a fund in a plan account. Units is the owner-declared
+// principal 份 invested there.
 type PlanHoldingLink struct {
-	ID         string    `json:"id"`
-	PlanItemID string    `json:"plan_item_id"`
-	AccountID  string    `json:"account_id"`
-	Code       string    `json:"code"`
-	Units      string    `json:"units"`
-	CreatedAt  time.Time `json:"created_at"`
-	UpdatedAt  time.Time `json:"updated_at"`
+	ExternalAccountID string    `json:"external_account_id"`
+	Code              string    `json:"code"`
+	PlanAccountID     string    `json:"plan_account_id"`
+	PlanCode          string    `json:"plan_code"`
+	Units             string    `json:"units"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 type PlanExternalHolding struct {
@@ -62,6 +63,7 @@ type PlanExternalHolding struct {
 	AccountName      string `json:"account_name"`
 	AccountArchived  bool   `json:"account_archived,omitempty"`
 	Code             string `json:"code"`
+	Name             string `json:"name,omitempty"`
 	AsOf             string `json:"as_of,omitempty"`
 	MarketValueCents int64  `json:"market_value_cents"`
 	CostCents        *int64 `json:"cost_cents,omitempty"`
@@ -72,49 +74,56 @@ type PlanExternalHolding struct {
 }
 
 type PlanItemProgress struct {
-	PlanItem
-	MyUnits           *string               `json:"my_units"`
-	MyUnitsNote       string                `json:"my_units_note,omitempty"`
-	MyUnitsRecordedAt *time.Time            `json:"my_units_recorded_at,omitempty"`
-	ExternalUnits     string                `json:"external_units"`
-	TotalUnits        string                `json:"total_units"`
-	GapUnits          string                `json:"gap_units"`
-	Percent           *float64              `json:"percent,omitempty"`
-	External          []PlanExternalHolding `json:"external,omitempty"`
+	Code             string                `json:"code"`
+	Name             string                `json:"name"`
+	TargetUnits      string                `json:"target_units"`
+	MyUnits          *string               `json:"my_units"`
+	MyUnitsNote      string                `json:"my_units_note,omitempty"`
+	MyUnitsUpdatedAt *time.Time            `json:"my_units_updated_at,omitempty"`
+	ExternalUnits    string                `json:"external_units"`
+	TotalUnits       string                `json:"total_units"`
+	GapUnits         string                `json:"gap_units"`
+	Percent          *float64              `json:"percent,omitempty"`
+	InSnapshot       bool                  `json:"in_snapshot"`
+	MarketValueCents int64                 `json:"market_value_cents"`
+	CostCents        *int64                `json:"cost_cents,omitempty"`
+	External         []PlanExternalHolding `json:"external,omitempty"`
 }
 
+// PlanProgress is one plan account with its live comparison table.
 type PlanProgress struct {
-	Plan
-	Items         []PlanItemProgress `json:"items"`
-	TargetUnits   string             `json:"target_units"`
-	MyUnits       string             `json:"my_units"`
-	ExternalUnits string             `json:"external_units"`
-	TotalUnits    string             `json:"total_units"`
-	GapUnits      string             `json:"gap_units"`
-	Percent       *float64           `json:"percent,omitempty"`
+	PlanAccount
+	Name            string             `json:"name"`
+	AccountArchived bool               `json:"account_archived,omitempty"`
+	Items           []PlanItemProgress `json:"items"`
+	TargetUnits     string             `json:"target_units"`
+	MyUnits         string             `json:"my_units"`
+	ExternalUnits   string             `json:"external_units"`
+	TotalUnits      string             `json:"total_units"`
+	GapUnits        string             `json:"gap_units"`
+	Percent         *float64           `json:"percent,omitempty"`
+}
+
+// PlanAccountBrief is the lightweight plan summary the overview uses for
+// inline 份 editing on holdings rows.
+type PlanAccountBrief struct {
+	BaseUnits string            `json:"base_units"`
+	UnitCents int64             `json:"unit_cents"`
+	Targets   map[string]string `json:"targets"`
+	Units     map[string]string `json:"units"`
 }
 
 // PlanHoldingCandidate is an external holding the desktop can link.
 type PlanHoldingCandidate struct {
-	AccountID        string `json:"account_id"`
-	AccountName      string `json:"account_name"`
-	Code             string `json:"code"`
-	Name             string `json:"name"`
-	AsOf             string `json:"as_of"`
-	MarketValueCents int64  `json:"market_value_cents"`
-	LinkedItemID     string `json:"linked_item_id,omitempty"`
-}
-
-type PlanInput struct {
-	Name      string `json:"name"`
-	BaseUnits string `json:"base_units,omitempty"`
-	UnitCents *int64 `json:"unit_cents,omitempty"`
-}
-
-type PlanTarget struct {
-	Code        string `json:"code"`
-	Name        string `json:"name"`
-	TargetUnits string `json:"target_units"`
+	AccountID           string `json:"account_id"`
+	AccountName         string `json:"account_name"`
+	Code                string `json:"code"`
+	Name                string `json:"name"`
+	AsOf                string `json:"as_of"`
+	MarketValueCents    int64  `json:"market_value_cents"`
+	CostCents           *int64 `json:"cost_cents,omitempty"`
+	LinkedPlanAccountID string `json:"linked_plan_account_id,omitempty"`
+	LinkedCode          string `json:"linked_code,omitempty"`
 }
 
 type SetPlanTargetsInput struct {
@@ -129,7 +138,6 @@ const (
 	defaultBaseUnits = "150"
 	defaultUnitCents = int64(100000)
 	maxPlanNameRunes = 60
-	maxItemNameRunes = 60
 	maxUnitNoteRunes = 500
 )
 
@@ -138,34 +146,22 @@ var (
 	fundCodePattern = regexp.MustCompile(`^[0-9A-Za-z._-]{1,32}$`)
 )
 
-func validatePlanName(value string) (string, error) {
-	name := strings.TrimSpace(value)
-	if name == "" {
-		return "", errors.New("请输入计划名称")
-	}
-	if strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxPlanNameRunes {
-		return "", fmt.Errorf("计划名称须为 1-%d 个字且不含无效字符", maxPlanNameRunes)
-	}
-	return name, nil
-}
-
-func validateItemName(value string) (string, error) {
-	name := strings.TrimSpace(value)
-	if name == "" {
-		return "", errors.New("请输入品种名称")
-	}
-	if strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxItemNameRunes {
-		return "", fmt.Errorf("品种名称须为 1-%d 个字且不含无效字符", maxItemNameRunes)
-	}
-	return name, nil
-}
-
 func validateFundCode(value string) (string, error) {
 	code := strings.TrimSpace(value)
 	if !fundCodePattern.MatchString(code) {
 		return "", errors.New("基金代码须为 1-32 位字母、数字、点、下划线或连字符")
 	}
 	return code, nil
+}
+
+// validateOptionalName allows an empty fund name; display falls back to the
+// snapshot name or the code.
+func validateOptionalName(value string) (string, error) {
+	name := strings.TrimSpace(value)
+	if strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxPlanNameRunes {
+		return "", fmt.Errorf("品种名称最多 %d 个字且不含无效字符", maxPlanNameRunes)
+	}
+	return name, nil
 }
 
 // validateUnits accepts a non-negative decimal with at most two places and
@@ -284,10 +280,14 @@ func usablePlanAccount(account Account, byID map[string]Account) bool {
 func holdingKey(accountID, code string) string { return accountID + "\x00" + code }
 
 type planContext struct {
-	accounts  map[string]Account
-	snapshots map[string]*Snapshot
-	units     map[string]PlanUnitEntry
-	links     []PlanHoldingLink
+	accounts       map[string]Account
+	snapshots      map[string]*Snapshot
+	planList       []PlanAccount
+	plans          map[string]PlanAccount
+	targets        map[string]map[string]PlanTarget
+	units          map[string]map[string]PlanUnit
+	links          map[string][]PlanHoldingLink
+	linksByHolding map[string]PlanHoldingLink
 }
 
 func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
@@ -299,7 +299,15 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 	if err != nil {
 		return nil, err
 	}
-	units, err := s.repo.LatestPlanUnits(ctx, "")
+	planList, err := s.repo.ListPlanAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := s.repo.ListPlanTargets(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.repo.ListPlanUnits(ctx, "")
 	if err != nil {
 		return nil, err
 	}
@@ -308,10 +316,14 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 		return nil, err
 	}
 	pc := &planContext{
-		accounts:  make(map[string]Account, len(accounts)),
-		snapshots: make(map[string]*Snapshot, len(snapshots)),
-		units:     units,
-		links:     links,
+		accounts:       make(map[string]Account, len(accounts)),
+		snapshots:      make(map[string]*Snapshot, len(snapshots)),
+		planList:       planList,
+		plans:          make(map[string]PlanAccount, len(planList)),
+		targets:        make(map[string]map[string]PlanTarget),
+		units:          make(map[string]map[string]PlanUnit),
+		links:          make(map[string][]PlanHoldingLink),
+		linksByHolding: make(map[string]PlanHoldingLink, len(links)),
 	}
 	for _, account := range accounts {
 		pc.accounts[account.ID] = account
@@ -321,31 +333,50 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 			pc.snapshots[snapshot.AccountID] = snapshot
 		}
 	}
+	for _, plan := range planList {
+		pc.plans[plan.AccountID] = plan
+	}
+	for _, target := range targets {
+		if pc.targets[target.AccountID] == nil {
+			pc.targets[target.AccountID] = make(map[string]PlanTarget)
+		}
+		pc.targets[target.AccountID][target.Code] = target
+	}
+	for _, unit := range units {
+		if pc.units[unit.AccountID] == nil {
+			pc.units[unit.AccountID] = make(map[string]PlanUnit)
+		}
+		pc.units[unit.AccountID][unit.Code] = unit
+	}
+	for _, link := range links {
+		pc.links[link.PlanAccountID] = append(pc.links[link.PlanAccountID], link)
+		pc.linksByHolding[holdingKey(link.ExternalAccountID, link.Code)] = link
+	}
 	return pc, nil
 }
 
-func (pc *planContext) externalHolding(link PlanHoldingLink, item PlanItem, unitCents int64) PlanExternalHolding {
+func (pc *planContext) externalHolding(link PlanHoldingLink, unitCents int64) PlanExternalHolding {
 	holding := PlanExternalHolding{
-		AccountID: link.AccountID,
+		AccountID: link.ExternalAccountID,
 		Code:      link.Code,
 		Units:     formatUnits(storedUnits(link.Units)),
 		Missing:   true,
 	}
-	account, known := pc.accounts[link.AccountID]
+	account, known := pc.accounts[link.ExternalAccountID]
 	if known {
 		holding.AccountName = account.Name
 		holding.AccountArchived = !usablePlanAccount(account, pc.accounts)
 	}
-	snapshot := pc.snapshots[link.AccountID]
+	snapshot := pc.snapshots[link.ExternalAccountID]
 	if !known || holding.AccountArchived || snapshot == nil {
-		holding.Missing = true
 		return holding
 	}
 	holding.AsOf = snapshot.AsOf
 	for _, snapshotItem := range snapshot.Items {
-		if snapshotItem.Code != item.Code {
+		if snapshotItem.Code != link.Code {
 			continue
 		}
+		holding.Name = snapshotItem.Name
 		holding.MarketValueCents = snapshotItem.MarketValueCents
 		holding.CostCents = snapshotItem.CostCents
 		holding.Missing = false
@@ -356,54 +387,112 @@ func (pc *planContext) externalHolding(link PlanHoldingLink, item PlanItem, unit
 	return holding
 }
 
-func buildPlanProgress(plan Plan, items []PlanItem, pc *planContext) PlanProgress {
-	progress := PlanProgress{Plan: plan, Items: make([]PlanItemProgress, 0, len(items))}
-	linksByItem := make(map[string][]PlanHoldingLink, len(pc.links))
-	for _, link := range pc.links {
-		linksByItem[link.PlanItemID] = append(linksByItem[link.PlanItemID], link)
+func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanProgress {
+	progress := PlanProgress{
+		PlanAccount:     plan,
+		Name:            account.Name,
+		AccountArchived: !usablePlanAccount(account, pc.accounts),
+		Items:           []PlanItemProgress{},
+	}
+	snapshotItems := map[string]Item{}
+	if snapshot := pc.snapshots[plan.AccountID]; snapshot != nil {
+		for _, item := range snapshot.Items {
+			code := strings.TrimSpace(item.Code)
+			if code == "" {
+				continue
+			}
+			if _, ok := snapshotItems[code]; !ok {
+				snapshotItems[code] = item
+			}
+		}
+	}
+	targets := pc.targets[plan.AccountID]
+	units := pc.units[plan.AccountID]
+	linksByCode := make(map[string][]PlanHoldingLink)
+	codes := make(map[string]bool)
+	for code := range snapshotItems {
+		codes[code] = true
+	}
+	for code := range targets {
+		codes[code] = true
+	}
+	for code := range units {
+		codes[code] = true
+	}
+	for _, link := range pc.links[plan.AccountID] {
+		linksByCode[link.PlanCode] = append(linksByCode[link.PlanCode], link)
+		codes[link.PlanCode] = true
 	}
 	targetTotal, myTotal, externalTotal := new(big.Rat), new(big.Rat), new(big.Rat)
-	for _, item := range items {
-		target := storedUnits(item.TargetUnits)
-		myUnits, myNote := new(big.Rat), ""
+	for code := range codes {
+		target := new(big.Rat)
+		name := ""
+		if stored, ok := targets[code]; ok {
+			target = storedUnits(stored.TargetUnits)
+			name = stored.Name
+		}
+		if name == "" {
+			if item, ok := snapshotItems[code]; ok {
+				name = item.Name
+			}
+		}
+		myUnits := new(big.Rat)
 		var myUnitsText *string
-		var myRecordedAt *time.Time
-		if entry, ok := pc.units[item.ID]; ok {
-			myUnits = storedUnits(entry.Units)
+		var myNote string
+		var myUpdatedAt *time.Time
+		if stored, ok := units[code]; ok {
+			myUnits = storedUnits(stored.Units)
 			value := formatUnits(myUnits)
 			myUnitsText = &value
-			recordedAt := entry.RecordedAt
-			myRecordedAt = &recordedAt
-			myNote = entry.Note
+			myNote = stored.Note
+			updatedAt := stored.UpdatedAt
+			myUpdatedAt = &updatedAt
 		}
 		externalUnits := new(big.Rat)
-		externals := make([]PlanExternalHolding, 0, len(linksByItem[item.ID]))
-		for _, link := range linksByItem[item.ID] {
-			holding := pc.externalHolding(link, item, plan.UnitCents)
+		externals := make([]PlanExternalHolding, 0, len(linksByCode[code]))
+		for _, link := range linksByCode[code] {
+			holding := pc.externalHolding(link, plan.UnitCents)
+			if name == "" {
+				name = holding.Name
+			}
 			externals = append(externals, holding)
 			if !holding.Missing {
 				externalUnits.Add(externalUnits, storedUnits(holding.Units))
 			}
 		}
+		if name == "" {
+			name = code
+		}
 		sort.SliceStable(externals, func(i, j int) bool {
 			if externals[i].AccountName != externals[j].AccountName {
 				return externals[i].AccountName < externals[j].AccountName
 			}
-			return externals[i].AsOf < externals[j].AsOf
+			if externals[i].AsOf != externals[j].AsOf {
+				return externals[i].AsOf < externals[j].AsOf
+			}
+			return externals[i].AccountID < externals[j].AccountID
 		})
 		total := new(big.Rat).Add(myUnits, externalUnits)
 		gap := new(big.Rat).Sub(target, total)
-		progress.Items = append(progress.Items, PlanItemProgress{
-			PlanItem:          item,
-			MyUnits:           myUnitsText,
-			MyUnitsNote:       myNote,
-			MyUnitsRecordedAt: myRecordedAt,
-			ExternalUnits:     formatUnits(externalUnits),
-			TotalUnits:        formatUnits(total),
-			GapUnits:          formatUnits(gap),
-			Percent:           percentOf(total, target),
-			External:          externals,
-		})
+		item := PlanItemProgress{
+			Code:             code,
+			Name:             name,
+			TargetUnits:      formatUnits(target),
+			MyUnits:          myUnitsText,
+			MyUnitsNote:      myNote,
+			MyUnitsUpdatedAt: myUpdatedAt,
+			ExternalUnits:    formatUnits(externalUnits),
+			TotalUnits:       formatUnits(total),
+			GapUnits:         formatUnits(gap),
+			Percent:          percentOf(total, target),
+			External:         externals,
+		}
+		if snapshotItem, ok := snapshotItems[code]; ok {
+			item.InSnapshot = true
+			item.MarketValueCents = snapshotItem.MarketValueCents
+			item.CostCents = snapshotItem.CostCents
+		}
+		progress.Items = append(progress.Items, item)
 		targetTotal.Add(targetTotal, target)
 		myTotal.Add(myTotal, myUnits)
 		externalTotal.Add(externalTotal, externalUnits)
@@ -430,75 +519,91 @@ func buildPlanProgress(plan Plan, items []PlanItem, pc *planContext) PlanProgres
 	return progress
 }
 
-// Plans returns every plan with its live progress.
+// Plans returns every plan account with its live progress.
 func (s *Service) Plans(ctx context.Context) ([]PlanProgress, error) {
-	plans, err := s.repo.ListPlans(ctx)
-	if err != nil {
-		return nil, err
-	}
-	items, err := s.repo.ListPlanItems(ctx, "")
-	if err != nil {
-		return nil, err
-	}
 	pc, err := s.loadPlanContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	itemsByPlan := make(map[string][]PlanItem, len(plans))
-	for _, item := range items {
-		itemsByPlan[item.PlanID] = append(itemsByPlan[item.PlanID], item)
-	}
-	out := make([]PlanProgress, 0, len(plans))
-	for _, plan := range plans {
-		out = append(out, buildPlanProgress(plan, itemsByPlan[plan.ID], pc))
+	out := make([]PlanProgress, 0, len(pc.planList))
+	for _, plan := range pc.planList {
+		account, ok := pc.accounts[plan.AccountID]
+		if !ok {
+			continue
+		}
+		out = append(out, buildPlanProgress(plan, account, pc))
 	}
 	return out, nil
 }
 
-func (s *Service) PlanProgress(ctx context.Context, planID string) (*PlanProgress, error) {
-	plan, err := s.planByID(ctx, planID)
-	if err != nil {
-		return nil, err
-	}
-	items, err := s.repo.ListPlanItems(ctx, plan.ID)
-	if err != nil {
-		return nil, err
-	}
+func (s *Service) PlanProgress(ctx context.Context, accountID string) (*PlanProgress, error) {
 	pc, err := s.loadPlanContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	progress := buildPlanProgress(*plan, items, pc)
+	plan, ok := pc.plans[accountID]
+	if !ok {
+		return nil, errors.New("该账户还不是长赢计划账户")
+	}
+	account, ok := pc.accounts[accountID]
+	if !ok {
+		return nil, errors.New("账户不存在")
+	}
+	progress := buildPlanProgress(plan, account, pc)
 	return &progress, nil
 }
 
-// PlanHoldingCandidates lists current fund holdings in active accounts so the
-// desktop can link one to a plan item.
+// PlanAccountBriefs returns per-account target and manual 份 lookups for the
+// overview page.
+func (s *Service) PlanAccountBriefs(ctx context.Context) (map[string]PlanAccountBrief, error) {
+	plans, err := s.repo.ListPlanAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targets, err := s.repo.ListPlanTargets(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	units, err := s.repo.ListPlanUnits(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]PlanAccountBrief, len(plans))
+	for _, plan := range plans {
+		out[plan.AccountID] = PlanAccountBrief{
+			BaseUnits: plan.BaseUnits,
+			UnitCents: plan.UnitCents,
+			Targets:   map[string]string{},
+			Units:     map[string]string{},
+		}
+	}
+	for _, target := range targets {
+		if brief, ok := out[target.AccountID]; ok {
+			brief.Targets[target.Code] = target.TargetUnits
+		}
+	}
+	for _, unit := range units {
+		if brief, ok := out[unit.AccountID]; ok {
+			brief.Units[unit.Code] = unit.Units
+		}
+	}
+	return out, nil
+}
+
+// PlanHoldingCandidates lists current fund holdings in active accounts that
+// are not plan accounts, so the desktop can link one to a 长赢 fund.
 func (s *Service) PlanHoldingCandidates(ctx context.Context) ([]PlanHoldingCandidate, error) {
-	accounts, err := s.repo.ListAccounts(ctx)
+	pc, err := s.loadPlanContext(ctx)
 	if err != nil {
 		return nil, err
-	}
-	snapshots, err := s.repo.LatestConfirmedPerAccount(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	links, err := s.repo.ListPlanLinks(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]Account, len(accounts))
-	for _, account := range accounts {
-		byID[account.ID] = account
-	}
-	linked := make(map[string]PlanHoldingLink, len(links))
-	for _, link := range links {
-		linked[holdingKey(link.AccountID, link.Code)] = link
 	}
 	out := []PlanHoldingCandidate{}
-	for _, snapshot := range snapshots {
-		account, ok := byID[snapshot.AccountID]
-		if !ok || !usablePlanAccount(account, byID) || account.Type == AccountLiability {
+	for _, snapshot := range pc.snapshots {
+		account, ok := pc.accounts[snapshot.AccountID]
+		if !ok || !usablePlanAccount(account, pc.accounts) || account.Type == AccountLiability {
+			continue
+		}
+		if _, isPlan := pc.plans[account.ID]; isPlan {
 			continue
 		}
 		for _, item := range snapshot.Items {
@@ -513,9 +618,11 @@ func (s *Service) PlanHoldingCandidates(ctx context.Context) ([]PlanHoldingCandi
 				Name:             item.Name,
 				AsOf:             snapshot.AsOf,
 				MarketValueCents: item.MarketValueCents,
+				CostCents:        item.CostCents,
 			}
-			if link, ok := linked[holdingKey(account.ID, code)]; ok {
-				candidate.LinkedItemID = link.PlanItemID
+			if link, ok := pc.linksByHolding[holdingKey(account.ID, code)]; ok {
+				candidate.LinkedPlanAccountID = link.PlanAccountID
+				candidate.LinkedCode = link.PlanCode
 			}
 			out = append(out, candidate)
 		}
@@ -532,371 +639,174 @@ func (s *Service) PlanHoldingCandidates(ctx context.Context) ([]PlanHoldingCandi
 	return out, nil
 }
 
-func (s *Service) planByID(ctx context.Context, id string) (*Plan, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("请选择投资计划")
-	}
-	plan, err := s.repo.GetPlan(ctx, id)
-	if err != nil {
-		return nil, errors.New("投资计划不存在")
-	}
-	return plan, nil
-}
-
-func (s *Service) planItemByID(ctx context.Context, id string) (*PlanItem, error) {
-	if strings.TrimSpace(id) == "" {
-		return nil, errors.New("请选择品种")
-	}
-	item, err := s.repo.GetPlanItem(ctx, id)
-	if err != nil {
-		return nil, errors.New("品种不存在")
-	}
-	return item, nil
-}
-
-// ResolvePlan finds a plan by id or, when no id is given, by exact name.
-func (s *Service) ResolvePlan(ctx context.Context, planID, planName string) (*Plan, error) {
+// planRefAccount finds the account named by plan_id or an exact plan_name.
+func (s *Service) planRefAccount(ctx context.Context, planID, planName string) (*Account, error) {
 	if strings.TrimSpace(planID) != "" {
-		return s.planByID(ctx, planID)
+		account, err := s.repo.GetAccount(ctx, planID)
+		if err != nil {
+			return nil, errors.New("账户不存在")
+		}
+		return account, nil
 	}
 	name := strings.TrimSpace(planName)
 	if name == "" {
 		return nil, errors.New("请指定 plan_id 或 plan_name")
 	}
-	plan, err := s.repo.GetPlanByName(ctx, name)
+	accounts, err := s.repo.ListAccounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var matches []Account
+	for _, account := range accounts {
+		if strings.EqualFold(strings.TrimSpace(account.Name), name) {
+			matches = append(matches, account)
+		}
+	}
+	switch len(matches) {
+	case 0:
+		return nil, errors.New("账户不存在")
+	case 1:
+		return &matches[0], nil
+	default:
+		return nil, errors.New("账户名不唯一，请使用 plan_id")
+	}
+}
+
+// ResolvePlanAccount finds a plan account by id or name. It never marks an
+// account; read-only tools must not create plans as a side effect.
+func (s *Service) ResolvePlanAccount(ctx context.Context, planID, planName string) (*PlanAccount, error) {
+	account, err := s.planRefAccount(ctx, planID, planName)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.repo.GetPlanAccount(ctx, account.ID)
 	if err != nil {
 		return nil, err
 	}
 	if plan == nil {
-		return nil, errors.New("投资计划不存在，请先在桌面端新建计划")
+		return nil, errors.New("该账户还不是长赢计划账户，请先在桌面端标记")
 	}
 	return plan, nil
 }
 
-// ResolvePlanItem finds an item by id, or by plan plus fund code.
-func (s *Service) ResolvePlanItem(ctx context.Context, itemID, planID, planName, code string) (*PlanItem, error) {
-	if strings.TrimSpace(itemID) != "" {
-		return s.planItemByID(ctx, itemID)
-	}
-	plan, err := s.ResolvePlan(ctx, planID, planName)
+// EnsurePlanAccount resolves a plan account by id or name, marking an
+// eligible account with defaults when it is not one yet. Write tools use it so
+// they stay usable without a prior desktop marking.
+func (s *Service) EnsurePlanAccount(ctx context.Context, planID, planName string) (*PlanAccount, error) {
+	account, err := s.planRefAccount(ctx, planID, planName)
 	if err != nil {
 		return nil, err
 	}
-	fundCode, err := validateFundCode(code)
-	if err != nil {
-		return nil, err
-	}
-	item, err := s.repo.GetPlanItemByCode(ctx, plan.ID, fundCode)
-	if err != nil {
-		return nil, err
-	}
-	if item == nil {
-		return nil, errors.New("该计划下没有这个基金代码")
-	}
-	return item, nil
+	return s.ensurePlanAccount(ctx, account.ID, "", nil)
 }
 
-func (s *Service) CreatePlan(ctx context.Context, in PlanInput) (*PlanProgress, error) {
-	plan, err := s.createPlan(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	return s.PlanProgress(ctx, plan.ID)
-}
-
-func (s *Service) createPlan(ctx context.Context, in PlanInput) (*Plan, error) {
-	name, err := validatePlanName(in.Name)
-	if err != nil {
-		return nil, err
-	}
-	base := defaultBaseUnits
-	if strings.TrimSpace(in.BaseUnits) != "" {
-		if base, err = validateUnits(in.BaseUnits, false); err != nil {
-			return nil, err
-		}
-	}
-	unitCents := defaultUnitCents
-	if in.UnitCents != nil {
-		unitCents = *in.UnitCents
-	}
-	if unitCents <= 0 {
-		return nil, errors.New("每份金额须大于零")
-	}
-	if existing, err := s.repo.GetPlanByName(ctx, name); err != nil {
-		return nil, err
-	} else if existing != nil {
-		return nil, errors.New("计划名称已存在")
-	}
-	now := s.now().UTC()
-	plan := &Plan{ID: newID("pln"), Name: name, BaseUnits: base, UnitCents: unitCents, CreatedAt: now, UpdatedAt: now}
-	if err := s.repo.UpsertPlan(ctx, plan); err != nil {
-		return nil, err
-	}
-	return plan, nil
-}
-
-func (s *Service) UpdatePlan(ctx context.Context, id string, in PlanInput) (*PlanProgress, error) {
-	plan, err := s.updatePlan(ctx, id, in)
-	if err != nil {
-		return nil, err
-	}
-	return s.PlanProgress(ctx, plan.ID)
-}
-
-func (s *Service) updatePlan(ctx context.Context, id string, in PlanInput) (*Plan, error) {
-	plan, err := s.planByID(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	name, err := validatePlanName(in.Name)
-	if err != nil {
-		return nil, err
-	}
-	base := plan.BaseUnits
-	if strings.TrimSpace(in.BaseUnits) != "" {
-		if base, err = validateUnits(in.BaseUnits, false); err != nil {
-			return nil, err
-		}
-	}
-	unitCents := plan.UnitCents
-	if in.UnitCents != nil {
-		unitCents = *in.UnitCents
-	}
-	if unitCents <= 0 {
-		return nil, errors.New("每份金额须大于零")
-	}
-	if existing, err := s.repo.GetPlanByName(ctx, name); err != nil {
-		return nil, err
-	} else if existing != nil && existing.ID != plan.ID {
-		return nil, errors.New("计划名称已存在")
-	}
-	plan.Name, plan.BaseUnits, plan.UnitCents = name, base, unitCents
-	plan.UpdatedAt = s.now().UTC()
-	if err := s.repo.UpsertPlan(ctx, plan); err != nil {
-		return nil, err
-	}
-	return plan, nil
-}
-
-func (s *Service) DeletePlan(ctx context.Context, id string) error {
-	if _, err := s.planByID(ctx, id); err != nil {
-		return err
-	}
-	return s.repo.DeletePlan(ctx, id)
-}
-
-func (s *Service) SavePlanItem(ctx context.Context, planID, itemID, code, name, targetUnits string) (*PlanProgress, error) {
-	item, err := s.savePlanItem(ctx, planID, itemID, code, name, targetUnits)
-	if err != nil {
-		return nil, err
-	}
-	return s.PlanProgress(ctx, item.PlanID)
-}
-
-func (s *Service) savePlanItem(ctx context.Context, planID, itemID, code, name, targetUnits string) (*PlanItem, error) {
-	plan, err := s.planByID(ctx, planID)
-	if err != nil {
-		return nil, err
-	}
-	itemName, err := validateItemName(name)
-	if err != nil {
-		return nil, err
-	}
-	target, err := validateUnits(targetUnits, true)
-	if err != nil {
-		return nil, err
-	}
-	now := s.now().UTC()
-	if strings.TrimSpace(itemID) == "" {
-		fundCode, err := validateFundCode(code)
-		if err != nil {
-			return nil, err
-		}
-		if existing, err := s.repo.GetPlanItemByCode(ctx, plan.ID, fundCode); err != nil {
-			return nil, err
-		} else if existing != nil {
-			return nil, errors.New("该计划已有此基金代码")
-		}
-		item := &PlanItem{
-			ID: newID("pli"), PlanID: plan.ID, Code: fundCode, Name: itemName,
-			TargetUnits: target, CreatedAt: now, UpdatedAt: now,
-		}
-		if err := s.repo.UpsertPlanItem(ctx, item); err != nil {
-			return nil, err
-		}
-		return item, nil
-	}
-
-	item, err := s.planItemByID(ctx, itemID)
-	if err != nil {
-		return nil, err
-	}
-	if item.PlanID != plan.ID {
-		return nil, errors.New("该品种不属于这个计划")
-	}
-	if strings.TrimSpace(code) != "" {
-		fundCode, err := validateFundCode(code)
-		if err != nil {
-			return nil, err
-		}
-		if fundCode != item.Code {
-			return nil, errors.New("品种代码不能修改，请删除后重建")
-		}
-	}
-	item.Name, item.TargetUnits, item.UpdatedAt = itemName, target, now
-	if err := s.repo.UpsertPlanItem(ctx, item); err != nil {
-		return nil, err
-	}
-	return item, nil
-}
-
-func (s *Service) DeletePlanItem(ctx context.Context, itemID string) error {
-	if _, err := s.planItemByID(ctx, itemID); err != nil {
-		return err
-	}
-	return s.repo.DeletePlanItem(ctx, itemID)
-}
-
-func (s *Service) SetPlanUnits(ctx context.Context, itemID, units, note string) (*PlanProgress, error) {
-	item, err := s.planItemByID(ctx, itemID)
-	if err != nil {
-		return nil, err
-	}
-	value, err := validateUnits(units, true)
-	if err != nil {
-		return nil, err
-	}
-	cleanNote, err := validateNote(note)
-	if err != nil {
-		return nil, err
-	}
-	entry := &PlanUnitEntry{
-		ID: newID("pue"), PlanItemID: item.ID, Units: value, Note: cleanNote, RecordedAt: s.now().UTC(),
-	}
-	if err := s.repo.InsertPlanUnitEntry(ctx, entry); err != nil {
-		return nil, err
-	}
-	return s.PlanProgress(ctx, item.PlanID)
-}
-
-func (s *Service) LinkPlanHolding(ctx context.Context, itemID, accountID, units string) (*PlanProgress, error) {
-	item, err := s.planItemByID(ctx, itemID)
-	if err != nil {
-		return nil, err
-	}
-	plan, err := s.planByID(ctx, item.PlanID)
-	if err != nil {
-		return nil, err
-	}
-	account, err := s.writableAccount(ctx, accountID, "关联持仓")
+// ensurePlanAccount marks an eligible account as a plan account, creating the
+// defaults or updating the base unit settings when supplied.
+func (s *Service) ensurePlanAccount(ctx context.Context, accountID, baseUnits string, unitCents *int64) (*PlanAccount, error) {
+	account, err := s.writableAccount(ctx, accountID, "标记为长赢计划账户")
 	if err != nil {
 		return nil, err
 	}
 	if account.Type == AccountLiability {
-		return nil, errors.New("负债账户不能关联品种")
+		return nil, errors.New("负债账户不能作为长赢计划账户")
 	}
-	snapshot, err := s.repo.LastConfirmedBefore(ctx, account.ID, "")
+	hasChildren, err := s.repo.HasChildren(ctx, account.ID)
 	if err != nil {
 		return nil, err
 	}
-	if snapshot == nil {
-		return nil, errors.New("该账户还没有已确认快照，无法关联持仓")
+	if hasChildren {
+		return nil, errors.New("有组合的账户不能作为长赢计划账户，请选择具体组合")
 	}
-	var holding *Item
-	for i := range snapshot.Items {
-		if snapshot.Items[i].Code == item.Code {
-			holding = &snapshot.Items[i]
-			break
-		}
-	}
-	if holding == nil {
-		return nil, fmt.Errorf("该账户最新快照里没有代码 %s 的持仓", item.Code)
-	}
-	existing, err := s.repo.GetPlanHoldingLink(ctx, account.ID, item.Code)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil && existing.PlanItemID != item.ID {
-		return nil, errors.New("该外部持仓已关联到其他品种，请先解除原关联")
-	}
-	value := strings.TrimSpace(units)
-	if value == "" {
-		// Re-linking without units keeps the owner's confirmed amount; the
-		// market-value suggestion is only for the first link.
-		if existing != nil {
-			value = existing.Units
-		} else {
-			value, _ = suggestUnits(holding.MarketValueCents, holding.CostCents, plan.UnitCents)
-		}
-	}
-	value, err = validateUnits(value, true)
+	plan, err := s.repo.GetPlanAccount(ctx, account.ID)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now().UTC()
-	link := &PlanHoldingLink{
-		ID: newID("phl"), PlanItemID: item.ID, AccountID: account.ID, Code: item.Code,
-		Units: value, CreatedAt: now, UpdatedAt: now,
+	if plan == nil {
+		// An account already linked as external 份 cannot become a plan account;
+		// that would count the same holding twice.
+		links, err := s.repo.ListPlanLinks(ctx, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, link := range links {
+			if link.ExternalAccountID == account.ID {
+				return nil, errors.New("该账户已作为外部持仓关联到长赢计划，不能同时标记为计划账户")
+			}
+		}
+		base := defaultBaseUnits
+		if strings.TrimSpace(baseUnits) != "" {
+			if base, err = validateUnits(baseUnits, false); err != nil {
+				return nil, err
+			}
+		}
+		cents := defaultUnitCents
+		if unitCents != nil {
+			cents = *unitCents
+		}
+		if cents <= 0 {
+			return nil, errors.New("每份金额须大于零")
+		}
+		plan = &PlanAccount{AccountID: account.ID, BaseUnits: base, UnitCents: cents, CreatedAt: now, UpdatedAt: now}
+		if err := s.repo.UpsertPlanAccount(ctx, plan); err != nil {
+			return nil, err
+		}
+		return plan, nil
 	}
-	if existing != nil {
-		link.ID, link.CreatedAt = existing.ID, existing.CreatedAt
+	updated := *plan
+	if strings.TrimSpace(baseUnits) != "" {
+		if updated.BaseUnits, err = validateUnits(baseUnits, false); err != nil {
+			return nil, err
+		}
 	}
-	if err := s.repo.UpsertPlanHoldingLink(ctx, link); err != nil {
-		return nil, err
+	if unitCents != nil {
+		if *unitCents <= 0 {
+			return nil, errors.New("每份金额须大于零")
+		}
+		updated.UnitCents = *unitCents
 	}
-	return s.PlanProgress(ctx, item.PlanID)
+	if updated.BaseUnits != plan.BaseUnits || updated.UnitCents != plan.UnitCents {
+		updated.UpdatedAt = now
+		if err := s.repo.UpsertPlanAccount(ctx, &updated); err != nil {
+			return nil, err
+		}
+	}
+	return &updated, nil
 }
 
-func (s *Service) SetPlanHoldingUnits(ctx context.Context, itemID, accountID, units string) (*PlanProgress, error) {
-	item, err := s.planItemByID(ctx, itemID)
-	if err != nil {
+// SetPlanAccount marks or unmarks a plan account. Unmarking removes its
+// targets, manual 份 and external links through the schema cascade.
+func (s *Service) SetPlanAccount(ctx context.Context, accountID string, enabled bool, baseUnits string, unitCents *int64) (*PlanProgress, error) {
+	if !enabled {
+		if err := s.repo.DeletePlanAccount(ctx, accountID); err != nil {
+			return nil, err
+		}
+		return nil, nil
+	}
+	if _, err := s.ensurePlanAccount(ctx, accountID, baseUnits, unitCents); err != nil {
 		return nil, err
 	}
-	value, err := validateUnits(units, true)
-	if err != nil {
-		return nil, err
-	}
-	link, err := s.repo.GetPlanHoldingLink(ctx, accountID, item.Code)
-	if err != nil {
-		return nil, err
-	}
-	if link == nil || link.PlanItemID != item.ID {
-		return nil, errors.New("未找到这个外部持仓关联")
-	}
-	link.Units = value
-	link.UpdatedAt = s.now().UTC()
-	if err := s.repo.UpsertPlanHoldingLink(ctx, link); err != nil {
-		return nil, err
-	}
-	return s.PlanProgress(ctx, item.PlanID)
+	return s.PlanProgress(ctx, accountID)
 }
 
-func (s *Service) UnlinkPlanHolding(ctx context.Context, itemID, accountID string) error {
-	item, err := s.planItemByID(ctx, itemID)
-	if err != nil {
-		return err
-	}
-	_, err = s.repo.DeletePlanHoldingLink(ctx, item.ID, accountID)
-	return err
-}
-
-// SetPlanTargets upserts targets by fund code inside an existing plan. It
-// never creates a plan and never deletes items that the caller omits.
+// SetPlanTargets upserts targets by fund code inside a plan account. It never
+// deletes targets that the caller omits.
 func (s *Service) SetPlanTargets(ctx context.Context, in SetPlanTargetsInput) (*PlanProgress, error) {
-	plan, err := s.ResolvePlan(ctx, in.PlanID, in.PlanName)
+	account, err := s.planRefAccount(ctx, in.PlanID, in.PlanName)
 	if err != nil {
 		return nil, err
 	}
 	// Validate every item before the first write so a bad entry does not leave
-	// half of the submitted targets applied.
-	items := make([]PlanTarget, len(in.Items))
+	// half of the submitted targets applied, or mark the account for nothing.
+	type targetInput struct{ code, name, units string }
+	prepared := make([]targetInput, len(in.Items))
 	seen := make(map[string]bool, len(in.Items))
 	for i, target := range in.Items {
 		code, err := validateFundCode(target.Code)
 		if err != nil {
 			return nil, fmt.Errorf("items[%d]: %w", i, err)
 		}
-		name, err := validateItemName(target.Name)
+		name, err := validateOptionalName(target.Name)
 		if err != nil {
 			return nil, fmt.Errorf("items[%d]: %w", i, err)
 		}
@@ -909,27 +819,227 @@ func (s *Service) SetPlanTargets(ctx context.Context, in SetPlanTargetsInput) (*
 			return nil, fmt.Errorf("items[%d]: 基金代码 %s 重复", i, code)
 		}
 		seen[key] = true
-		items[i] = PlanTarget{Code: code, Name: name, TargetUnits: units}
+		prepared[i] = targetInput{code: code, name: name, units: units}
 	}
-	if strings.TrimSpace(in.BaseUnits) != "" || in.UnitCents != nil {
-		if plan, err = s.updatePlan(ctx, plan.ID, PlanInput{
-			Name: plan.Name, BaseUnits: in.BaseUnits, UnitCents: in.UnitCents,
-		}); err != nil {
+	plan, err := s.ensurePlanAccount(ctx, account.ID, in.BaseUnits, in.UnitCents)
+	if err != nil {
+		return nil, err
+	}
+	for _, target := range prepared {
+		now := s.now().UTC()
+		stored := &PlanTarget{
+			AccountID: plan.AccountID, Code: target.code, Name: target.name,
+			TargetUnits: target.units, CreatedAt: now, UpdatedAt: now,
+		}
+		if existing, err := s.repo.GetPlanTarget(ctx, plan.AccountID, target.code); err != nil {
+			return nil, err
+		} else if existing != nil {
+			stored.CreatedAt = existing.CreatedAt
+			if target.name == "" {
+				stored.Name = existing.Name
+			}
+		}
+		if err := s.repo.UpsertPlanTarget(ctx, stored); err != nil {
 			return nil, err
 		}
 	}
-	for i, target := range items {
-		existing, err := s.repo.GetPlanItemByCode(ctx, plan.ID, target.Code)
-		if err != nil {
-			return nil, err
+	return s.PlanProgress(ctx, plan.AccountID)
+}
+
+// SetPlanUnits records the owner's manual 份 count for one fund in a plan
+// account. Unlike snapshots, this row survives every new snapshot.
+func (s *Service) SetPlanUnits(ctx context.Context, accountID, code, units, note string) (*PlanProgress, error) {
+	plan, err := s.ensurePlanAccount(ctx, accountID, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	value, err := validateUnits(units, true)
+	if err != nil {
+		return nil, err
+	}
+	cleanNote, err := validateNote(note)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	stored := &PlanUnit{
+		AccountID: plan.AccountID, Code: fundCode, Units: value, Note: cleanNote,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if existing, err := s.repo.GetPlanUnit(ctx, plan.AccountID, fundCode); err != nil {
+		return nil, err
+	} else if existing != nil {
+		stored.CreatedAt = existing.CreatedAt
+	}
+	if err := s.repo.UpsertPlanUnit(ctx, stored); err != nil {
+		return nil, err
+	}
+	return s.PlanProgress(ctx, plan.AccountID)
+}
+
+// planCodeKnown reports whether a plan account already knows a fund code from
+// its latest snapshot, a target or a manual 份 row.
+func (s *Service) planCodeKnown(ctx context.Context, planAccountID, code string) (bool, error) {
+	if target, err := s.repo.GetPlanTarget(ctx, planAccountID, code); err != nil {
+		return false, err
+	} else if target != nil {
+		return true, nil
+	}
+	if unit, err := s.repo.GetPlanUnit(ctx, planAccountID, code); err != nil {
+		return false, err
+	} else if unit != nil {
+		return true, nil
+	}
+	snapshot, err := s.repo.LastConfirmedBefore(ctx, planAccountID, "")
+	if err != nil {
+		return false, err
+	}
+	if snapshot != nil {
+		for _, item := range snapshot.Items {
+			if item.Code == code {
+				return true, nil
+			}
 		}
-		itemID := ""
+	}
+	return false, nil
+}
+
+// LinkPlanHolding links one external account holding, matched by account and
+// fund code, to a fund in a plan account. planCode defaults to the external
+// code; units defaults to the owner's existing value or a cost/market-value
+// suggestion on the first link.
+func (s *Service) LinkPlanHolding(ctx context.Context, externalAccountID, code, planAccountID, planCode, units string) (*PlanProgress, error) {
+	external, err := s.writableAccount(ctx, externalAccountID, "关联持仓")
+	if err != nil {
+		return nil, err
+	}
+	if external.Type == AccountLiability {
+		return nil, errors.New("负债账户不能关联品种")
+	}
+	plan, err := s.ensurePlanAccount(ctx, planAccountID, "", nil)
+	if err != nil {
+		return nil, err
+	}
+	if plan.AccountID == external.ID {
+		return nil, errors.New("不能把长赢账户自己的持仓关联为外部份数")
+	}
+	if other, err := s.repo.GetPlanAccount(ctx, external.ID); err != nil {
+		return nil, err
+	} else if other != nil {
+		return nil, errors.New("外部账户不能同时是长赢计划账户")
+	}
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	targetCode := strings.TrimSpace(planCode)
+	if targetCode == "" {
+		targetCode = fundCode
+	}
+	if targetCode, err = validateFundCode(targetCode); err != nil {
+		return nil, err
+	}
+	if known, err := s.planCodeKnown(ctx, plan.AccountID, targetCode); err != nil {
+		return nil, err
+	} else if !known {
+		return nil, fmt.Errorf("该长赢账户没有代码 %s 的品种，请先设置目标份数", targetCode)
+	}
+	snapshot, err := s.repo.LastConfirmedBefore(ctx, external.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	if snapshot == nil {
+		return nil, errors.New("该账户还没有已确认快照，无法关联持仓")
+	}
+	var holding *Item
+	for i := range snapshot.Items {
+		if snapshot.Items[i].Code == fundCode {
+			holding = &snapshot.Items[i]
+			break
+		}
+	}
+	if holding == nil {
+		return nil, fmt.Errorf("该账户最新快照里没有代码 %s 的持仓", fundCode)
+	}
+	existing, err := s.repo.GetPlanLink(ctx, external.ID, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil && (existing.PlanAccountID != plan.AccountID || existing.PlanCode != targetCode) {
+		return nil, errors.New("该外部持仓已关联到其他品种，请先解除原关联")
+	}
+	value := strings.TrimSpace(units)
+	if value == "" {
 		if existing != nil {
-			itemID = existing.ID
-		}
-		if _, err := s.savePlanItem(ctx, plan.ID, itemID, target.Code, target.Name, target.TargetUnits); err != nil {
-			return nil, fmt.Errorf("items[%d]: %w", i, err)
+			value = existing.Units
+		} else {
+			value, _ = suggestUnits(holding.MarketValueCents, holding.CostCents, plan.UnitCents)
 		}
 	}
-	return s.PlanProgress(ctx, plan.ID)
+	if value, err = validateUnits(value, true); err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	link := &PlanHoldingLink{
+		ExternalAccountID: external.ID, Code: fundCode,
+		PlanAccountID: plan.AccountID, PlanCode: targetCode,
+		Units: value, CreatedAt: now, UpdatedAt: now,
+	}
+	if existing != nil {
+		link.CreatedAt = existing.CreatedAt
+	}
+	if err := s.repo.UpsertPlanLink(ctx, link); err != nil {
+		return nil, err
+	}
+	return s.PlanProgress(ctx, plan.AccountID)
+}
+
+func (s *Service) SetPlanHoldingUnits(ctx context.Context, externalAccountID, code, units string) (*PlanProgress, error) {
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, errors.New("未找到这个外部持仓关联")
+	}
+	value, err := validateUnits(units, true)
+	if err != nil {
+		return nil, err
+	}
+	link.Units = value
+	link.UpdatedAt = s.now().UTC()
+	if err := s.repo.UpsertPlanLink(ctx, link); err != nil {
+		return nil, err
+	}
+	return s.PlanProgress(ctx, link.PlanAccountID)
+}
+
+func (s *Service) UnlinkPlanHolding(ctx context.Context, externalAccountID, code string) (*PlanProgress, error) {
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	link, err := s.repo.GetPlanLink(ctx, externalAccountID, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if link == nil {
+		return nil, errors.New("未找到这个外部持仓关联")
+	}
+	removed, err := s.repo.DeletePlanLink(ctx, externalAccountID, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if !removed {
+		return nil, errors.New("未找到这个外部持仓关联")
+	}
+	return s.PlanProgress(ctx, link.PlanAccountID)
 }

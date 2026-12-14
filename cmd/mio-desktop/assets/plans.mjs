@@ -3,7 +3,6 @@ import { yuanToCents } from "./purposes.mjs";
 // 份最多两位小数；用百分之一份（hundredths）做整数运算，避免浮点累积误差。
 const unitsPattern = /^(\d{1,12})(?:\.(\d{1,2}))?$/;
 const signedPattern = /^(-?)(\d{1,12})(?:\.(\d{1,2}))?$/;
-const fundCodePattern = /^[0-9A-Za-z._-]{1,32}$/;
 
 export function unitsHundredths(text) {
   const match = unitsPattern.exec(String(text ?? "").trim());
@@ -64,24 +63,12 @@ export function sortPlanItems(items) {
   });
 }
 
-export function planInput(name, baseUnits, unitYuan) {
-  const cleanName = String(name ?? "").trim();
-  if (!cleanName) throw new Error("请输入计划名称");
+export function planAccountInput(baseUnits, unitYuan) {
   const base = unitsHundredths(baseUnits);
   if (base == null || base <= 0) throw new Error("基准份数须为正数，最多两位小数");
   const cents = yuanToCents(unitYuan);
   if (cents == null || cents <= 0) throw new Error("每份金额须为正数，最多两位小数");
-  return { name: cleanName, base_units: formatHundredths(base), unit_cents: cents };
-}
-
-export function itemInput(code, name, targetUnits) {
-  const cleanCode = String(code ?? "").trim();
-  if (!fundCodePattern.test(cleanCode)) throw new Error("基金代码须为 1-32 位字母、数字、点、下划线或连字符");
-  const cleanName = String(name ?? "").trim();
-  if (!cleanName) throw new Error("请输入品种名称");
-  const target = unitsHundredths(targetUnits);
-  if (target == null) throw new Error("目标份数须为非负小数，最多两位小数");
-  return { code: cleanCode, name: cleanName, target_units: formatHundredths(target) };
+  return { base_units: formatHundredths(base), unit_cents: cents };
 }
 
 export function unitsInput(text) {
@@ -95,11 +82,28 @@ export function sameCodeCandidates(candidates, code) {
   return (candidates || []).filter(candidate => String(candidate.code).trim() === wanted);
 }
 
+// 外部账户列按账户名排序；雪球、支付宝等名称来自账户本身，不写死。
+export function externalColumns(plan) {
+  const columns = new Map();
+  for (const item of plan?.items || []) {
+    for (const holding of item.external || []) {
+      if (!columns.has(holding.account_id)) {
+        columns.set(holding.account_id, {
+          account_id: holding.account_id,
+          account_name: holding.account_name || holding.account_id,
+        });
+      }
+    }
+  }
+  return [...columns.values()].sort((a, b) =>
+    a.account_name.localeCompare(b.account_name, "zh-CN") || a.account_id.localeCompare(b.account_id));
+}
+
 // 首次关联时的建议值：成本优先，否则按当前市值 ÷ 每份金额。主人确认的份数
 // 才是合计口径，建议值只用于预填。
-export function suggestedUnits(marketValueCents, unitCents) {
-  if (!Number.isFinite(marketValueCents) || !Number.isFinite(unitCents) || unitCents <= 0 || marketValueCents <= 0) {
-    return "0";
-  }
-  return formatHundredths(Math.round((marketValueCents / unitCents) * 100));
+export function suggestedUnits(marketValueCents, unitCents, costCents = null) {
+  if (!Number.isFinite(unitCents) || unitCents <= 0) return "0";
+  const basis = Number.isFinite(costCents) && costCents > 0 ? costCents : marketValueCents;
+  if (!Number.isFinite(basis) || basis <= 0) return "0";
+  return formatHundredths(Math.round((basis / unitCents) * 100));
 }
