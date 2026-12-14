@@ -51,16 +51,44 @@ export function completion(totalText, targetText) {
   return { percent, value: Math.min(100, Math.max(0, percent)) };
 }
 
+// 品种对比默认按当前持仓金额（最新已确认快照的市值）从大到小；没有持仓或金额
+// 不为正的排最后，同金额按基金代码排。后端 get_plan_progress 用同一规则。
 export function sortPlanItems(items) {
+  const hasAmount = item => item?.in_snapshot === true &&
+    Number.isFinite(item.market_value_cents) && item.market_value_cents > 0;
   return [...(items || [])].sort((a, b) => {
-    const gapA = signedHundredths(a.gap_units) ?? 0;
-    const gapB = signedHundredths(b.gap_units) ?? 0;
-    if (gapA !== gapB) return gapB - gapA;
-    const targetA = unitsHundredths(a.target_units) ?? 0;
-    const targetB = unitsHundredths(b.target_units) ?? 0;
-    if (targetA !== targetB) return targetB - targetA;
-    return String(a.code).localeCompare(String(b.code));
+    const hasA = hasAmount(a);
+    const hasB = hasAmount(b);
+    if (hasA !== hasB) return hasA ? -1 : 1;
+    const amountA = hasA ? a.market_value_cents : 0;
+    const amountB = hasB ? b.market_value_cents : 0;
+    if (amountA !== amountB) return amountB - amountA;
+    const codeA = String(a.code ?? "");
+    const codeB = String(b.code ?? "");
+    return codeA < codeB ? -1 : codeA > codeB ? 1 : 0;
   });
+}
+
+// 保存条按字段汇总未保存改动。
+export function planChangeSummary(changes) {
+  const list = [...(changes || [])];
+  if (!list.length) return "";
+  const counts = { target: 0, units: 0, link: 0 };
+  for (const change of list) {
+    if (change?.kind in counts) counts[change.kind] += 1;
+  }
+  const parts = [];
+  if (counts.target) parts.push(`目标份数 ${counts.target} 处`);
+  if (counts.units) parts.push(`且慢份数 ${counts.units} 处`);
+  if (counts.link) parts.push(`外部份数 ${counts.link} 处`);
+  return `有 ${list.length} 处未保存改动${parts.length ? `（${parts.join("，")}）` : ""}`;
+}
+
+// 统一保存时的校验：目标份数和外部份数不能为空，且慢份数留空按 0。
+export function planChangeValue(kind, raw) {
+  const text = String(raw ?? "").trim();
+  if (kind === "units") return unitsInput(text || "0");
+  return unitsInput(text);
 }
 
 // 基准份数可留空，表示这个长赢账户没有总份数上限。
@@ -110,23 +138,6 @@ export function planSetupState(plans, tree, setupOpen) {
 export function sameCodeCandidates(candidates, code) {
   const wanted = String(code ?? "").trim();
   return (candidates || []).filter(candidate => String(candidate.code).trim() === wanted);
-}
-
-// 外部账户列按账户名排序；雪球、支付宝等名称来自账户本身，不写死。
-export function externalColumns(plan) {
-  const columns = new Map();
-  for (const item of plan?.items || []) {
-    for (const holding of item.external || []) {
-      if (!columns.has(holding.account_id)) {
-        columns.set(holding.account_id, {
-          account_id: holding.account_id,
-          account_name: holding.account_name || holding.account_id,
-        });
-      }
-    }
-  }
-  return [...columns.values()].sort((a, b) =>
-    a.account_name.localeCompare(b.account_name, "zh-CN") || a.account_id.localeCompare(b.account_id));
 }
 
 // 首次关联时的建议值：成本优先，否则按当前市值 ÷ 每份金额。主人确认的份数

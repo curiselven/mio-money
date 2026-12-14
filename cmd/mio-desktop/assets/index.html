@@ -210,9 +210,9 @@
       <section id="plan-items-panel" class="panel" hidden>
         <div class="ph">
           <h2>品种对比</h2>
-          <span>缺得最多的排在最前</span>
+          <span>按持仓金额从大到小</span>
         </div>
-        <div class="table-wrap">
+        <div class="table-wrap plan-table-wrap">
           <table class="accounts-table plan-table">
             <thead id="plan-item-head"></thead>
             <tbody id="plan-item-rows"></tbody>
@@ -260,6 +260,11 @@
           </footer>
         </form>
       </dialog>
+
+      <div id="plan-savebar" class="plan-savebar" role="status" aria-live="polite" hidden>
+        <span id="plan-savebar-text"></span>
+        <button id="plan-save" class="btn pri small" type="button">保存</button>
+      </div>
     </section>
 
     <section id="content-view" class="view" hidden>

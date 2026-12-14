@@ -771,10 +771,10 @@
       gap_units: "23.95", percent: 42.98,
       items: [
         {
-          code: "000002", name: "虚构消费", target_units: "12", in_snapshot: true,
-          my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
-          external_units: "0", total_units: "3", gap_units: "9", percent: 25,
-          quantity: "12000", market_value_cents: w(120000), external: [],
+          code: "000003", name: "虚构稳健债券", target_units: "10", in_snapshot: true,
+          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
+          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
+          quantity: "68000", market_value_cents: w(820933.5), external: [],
         },
         {
           code: "000001", name: "虚构成长混合", target_units: "20", in_snapshot: true,
@@ -791,10 +791,10 @@
           ],
         },
         {
-          code: "000003", name: "虚构稳健债券", target_units: "10", in_snapshot: true,
-          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
-          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
-          quantity: "68000", market_value_cents: w(820933.5), external: [],
+          code: "000002", name: "虚构消费", target_units: "12", in_snapshot: true,
+          my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
+          external_units: "0", total_units: "3", gap_units: "9", percent: 25,
+          quantity: "12000", market_value_cents: w(120000), external: [],
         },
       ],
     },

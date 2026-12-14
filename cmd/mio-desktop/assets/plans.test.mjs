@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  completion, eligiblePlanAccounts, externalColumns, formatHundredths, formatUnits,
-  gapState, planAccountInput, planSetupState, sameCodeCandidates, sortPlanItems,
-  suggestedUnits, unitsHundredths, unitsInput,
+  completion, eligiblePlanAccounts, formatHundredths, formatUnits,
+  gapState, planAccountInput, planChangeSummary, planChangeValue, planSetupState,
+  sameCodeCandidates, sortPlanItems, suggestedUnits, unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -42,13 +42,28 @@ test("completion keeps the actual percent and clamps the bar", () => {
   assert.equal(completion("0", "0"), null);
 });
 
-test("sorts by the largest shortfall first", () => {
+test("sorts by current market value, largest first, with missing amounts last", () => {
   const sorted = sortPlanItems([
-    { code: "000001", target_units: "20", gap_units: "10.3" },
-    { code: "000002", target_units: "12", gap_units: "12" },
-    { code: "000003", target_units: "8", gap_units: "-1" },
+    { code: "000003", in_snapshot: true, market_value_cents: 120000 },
+    { code: "000001", in_snapshot: true, market_value_cents: 500 },
+    { code: "000002", in_snapshot: true, market_value_cents: 120000 },
+    { code: "000004", in_snapshot: false, market_value_cents: 0 },
+    { code: "000005", in_snapshot: true, market_value_cents: 0 },
   ]);
-  assert.deepEqual(sorted.map(item => item.code), ["000002", "000001", "000003"]);
+  assert.deepEqual(sorted.map(item => item.code),
+    ["000002", "000003", "000001", "000004", "000005"]);
+});
+
+test("summarizes and validates staged plan edits", () => {
+  assert.equal(planChangeSummary([]), "");
+  assert.equal(planChangeSummary([
+    { kind: "target" }, { kind: "units" }, { kind: "link" },
+  ]), "有 3 处未保存改动（目标份数 1 处，且慢份数 1 处，外部份数 1 处）");
+  assert.equal(planChangeValue("units", ""), "0");
+  assert.equal(planChangeValue("target", "3.50"), "3.5");
+  assert.equal(planChangeValue("link", "1.20"), "1.2");
+  assert.throws(() => planChangeValue("target", ""), /份数/);
+  assert.throws(() => planChangeValue("link", ""), /份数/);
 });
 
 test("plan account settings normalize base 份 and 每份金额", () => {
@@ -79,18 +94,6 @@ test("matches candidates by code and suggests units from cost before market valu
   assert.equal(suggestedUnits(12345, 100000), "0.12");
   assert.equal(suggestedUnits(0, 100000), "0");
   assert.equal(suggestedUnits(100000, 0), "0");
-});
-
-test("builds one external column per linked account, sorted by name", () => {
-  const columns = externalColumns({
-    items: [
-      { external: [{ account_id: "acc_x", account_name: "虚构雪球" }] },
-      { external: [{ account_id: "acc_a", account_name: "虚构支付宝" }, { account_id: "acc_x", account_name: "虚构雪球" }] },
-      { external: [] },
-    ],
-  });
-  assert.deepEqual(columns.map(column => column.account_id).sort(), ["acc_a", "acc_x"]);
-  assert.deepEqual(externalColumns({ items: [] }), []);
 });
 
 test("marking one plan account keeps the other accounts available", () => {

@@ -97,7 +97,7 @@ func TestPlanSharesSurviveNewSnapshots(t *testing.T) {
 	}
 }
 
-// 防止手填份数与外部关联混在一起重复计算，或差额排序看反。
+// 防止手填份数与外部关联混在一起重复计算。
 func TestPlanProgressCountsEachSourceSeparately(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
@@ -164,9 +164,47 @@ func TestPlanProgressCountsEachSourceSeparately(t *testing.T) {
 		progress.TargetUnits != "32" || progress.GapUnits != "21.5" {
 		t.Fatalf("plan totals = %+v", progress)
 	}
-	// 缺得最多的品种排在最前。
-	if len(progress.Items) != 2 || progress.Items[0].Code != "000002" || progress.Items[1].Code != "000001" {
+	// 当前持仓金额大的品种排在最前。
+	if len(progress.Items) != 2 || progress.Items[0].Code != "000001" || progress.Items[1].Code != "000002" {
 		t.Fatalf("items = %+v", progress.Items)
+	}
+}
+
+// 品种对比按当前持仓金额倒序；没有持仓或金额缺失的排最后，同金额按基金代码。
+func TestPlanProgressOrdersByMarketValue(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	plan := newFundAccount(t, svc, "虚构长赢排序")
+	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{
+		{Name: "虚构甲", Code: "000001", MarketValueCents: 100_000},
+		{Name: "虚构乙", Code: "000002", MarketValueCents: 300_000},
+		{Name: "虚构丙", Code: "000003", MarketValueCents: 100_000},
+		{Name: "虚构丁", Code: "000004", MarketValueCents: 0},
+	})
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{
+		{Code: "000001", TargetUnits: "1"},
+		{Code: "000002", TargetUnits: "1"},
+		{Code: "000003", TargetUnits: "1"},
+		{Code: "000004", TargetUnits: "1"},
+		{Code: "000005", TargetUnits: "1"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := svc.PlanProgress(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"000002", "000001", "000003", "000004", "000005"}
+	if len(progress.Items) != len(want) {
+		t.Fatalf("items = %+v", progress.Items)
+	}
+	for i, code := range want {
+		if progress.Items[i].Code != code {
+			t.Fatalf("items[%d] = %s, want %s (%+v)", i, progress.Items[i].Code, code, progress.Items)
+		}
 	}
 }
 

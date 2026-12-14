@@ -526,17 +526,19 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		myTotal.Add(myTotal, myUnits)
 		externalTotal.Add(externalTotal, externalUnits)
 	}
-	// Missing the most 份 comes first; ties prefer the bigger target and code.
+	// Current market value, largest first; funds without a positive value in
+	// the latest confirmed snapshot come last. Ties go by fund code.
 	sort.SliceStable(progress.Items, func(i, j int) bool {
-		gapI, gapJ := ratOf(progress.Items[i].GapUnits), ratOf(progress.Items[j].GapUnits)
-		if cmp := gapI.Cmp(gapJ); cmp != 0 {
-			return cmp > 0
+		a, b := progress.Items[i], progress.Items[j]
+		hasValueA := a.InSnapshot && a.MarketValueCents > 0
+		hasValueB := b.InSnapshot && b.MarketValueCents > 0
+		if hasValueA != hasValueB {
+			return hasValueA
 		}
-		targetI, targetJ := storedUnits(progress.Items[i].TargetUnits), storedUnits(progress.Items[j].TargetUnits)
-		if cmp := targetI.Cmp(targetJ); cmp != 0 {
-			return cmp > 0
+		if a.MarketValueCents != b.MarketValueCents {
+			return a.MarketValueCents > b.MarketValueCents
 		}
-		return progress.Items[i].Code < progress.Items[j].Code
+		return a.Code < b.Code
 	})
 	total := new(big.Rat).Add(myTotal, externalTotal)
 	progress.TargetUnits = formatUnits(targetTotal)

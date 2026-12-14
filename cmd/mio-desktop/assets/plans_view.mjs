@@ -1,5 +1,5 @@
 import {
-  completion, externalColumns, formatUnits, gapState, planAccountInput,
+  completion, formatUnits, gapState, planAccountInput, planChangeSummary, planChangeValue,
   planSetupState, sameCodeCandidates, sortPlanItems, suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
@@ -39,18 +39,19 @@ function actionButton(label, action, code) {
   return button;
 }
 
-function inlineForm(kind, value, code, name, ariaLabel) {
+// 输入框只暂存改动，保存由页面底部的悬浮条统一提交。
+function inlineForm(kind, value, original, code, name, ariaLabel, planID) {
   const form = node("form", "plan-inline");
   form.dataset.kind = kind;
+  form.dataset.plan = planID;
   form.dataset.code = code;
   form.dataset.name = name || "";
+  form.dataset.original = String(original ?? "");
   const input = node("input", "in");
   input.inputMode = "decimal";
   input.value = value ?? "";
   input.setAttribute("aria-label", ariaLabel);
-  const save = node("button", "btn small", "保存");
-  save.type = "submit";
-  form.append(input, save);
+  form.append(input);
   return form;
 }
 
@@ -63,6 +64,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   let linkPool = [];
   let unmarkArmed = false;
   let setupOpen = false;
+  // 未保存的编辑按「计划账户 + 字段 + 品种代码 + 外部账户」暂存，切换页签后仍保留。
+  const dirty = new Map();
 
   const setupForm = nodes.setupForm;
   const accountForm = nodes.accountForm;
@@ -72,6 +75,91 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function currentPlan() {
     return plans.find(plan => plan.account_id === selected) ?? null;
+  }
+
+  function changeKey(planID, kind, code, account = "") {
+    return [planID, kind, code, account].join("\u0000");
+  }
+
+  function stagedValue(planID, kind, code, account, fallback) {
+    return dirty.get(changeKey(planID, kind, code, account))?.raw ?? fallback;
+  }
+
+  function renderSaveBar() {
+    const summary = planChangeSummary(dirty.values());
+    nodes.saveBar.hidden = !summary;
+    nodes.saveText.textContent = summary;
+    nodes.saveButton.disabled = busy || !dirty.size;
+    nodes.saveButton.textContent = busy && dirty.size ? "保存中…" : "保存";
+  }
+
+  function recordChange(form) {
+    const input = form.querySelector("input");
+    const kind = form.dataset.kind;
+    if (!input || !kind) return;
+    const planID = form.dataset.plan || "";
+    const code = form.dataset.code || "";
+    const account = form.dataset.account || "";
+    const key = changeKey(planID, kind, code, account);
+    if (input.value.trim() === (form.dataset.original ?? "").trim()) {
+      dirty.delete(key);
+    } else {
+      dirty.set(key, {
+        key, plan_id: planID, kind, code, account,
+        name: form.dataset.name || "", raw: input.value,
+      });
+    }
+    renderSaveBar();
+  }
+
+  async function saveChanges() {
+    if (!dirty.size) return;
+    await run(async () => {
+      renderSaveBar();
+      let writes;
+      try {
+        writes = [...dirty.values()].map(change => ({
+          ...change, value: planChangeValue(change.kind, change.raw),
+        }));
+      } catch (error) {
+        showStatus(`有改动未保存：${errorText(error)}`, "error");
+        return;
+      }
+      let saved = 0;
+      let failure = null;
+      for (const change of writes) {
+        try {
+          if (change.kind === "target") {
+            await call("PlanService.SetTarget", change.plan_id, change.code, change.name, change.value);
+          } else if (change.kind === "link") {
+            await call("PlanService.SetLinkUnits", change.account, change.code, change.value);
+          } else {
+            await call("PlanService.SetUnits", change.plan_id, change.code, change.value, "");
+          }
+          dirty.delete(change.key);
+          saved += 1;
+        } catch (error) {
+          failure = error;
+          break;
+        }
+      }
+      let refreshError = null;
+      try {
+        await reload();
+      } catch (error) {
+        refreshError = error;
+      }
+      let message;
+      if (failure) {
+        message = saved
+          ? `已保存 ${saved} 处改动，其余未保存：${errorText(failure)}`
+          : `保存失败，改动仍保留：${errorText(failure)}`;
+      } else {
+        message = `已保存 ${saved} 处改动`;
+      }
+      showStatus(refreshError ? `${message}。刷新失败：${errorText(refreshError)}` : message,
+        failure || refreshError ? "error" : "ok");
+    });
   }
 
   function showDialog(dialog) {
@@ -102,6 +190,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       else showStatus(errorText(error), "error");
     } finally {
       busy = false;
+      renderSaveBar();
     }
   }
 
@@ -152,9 +241,10 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     }
   }
 
-  function externalDetails(item) {
+  function externalDetails(item, planID) {
     const details = node("details", "efund-details plan-external");
-    details.append(node("summary", "", `外部 ${item.external.length} 个`));
+    details.append(node("summary", "",
+      `${formatUnits(item.external_units)} 份 · ${item.external.length} 个`));
     const list = node("div", "plan-external-list");
     for (const holding of item.external) {
       const block = node("div", "plan-external-item");
@@ -166,20 +256,22 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       block.append(info);
 
       const form = node("form", "plan-link-units");
+      form.dataset.kind = "link";
+      form.dataset.plan = planID;
       form.dataset.account = holding.account_id;
       form.dataset.code = item.code;
+      form.dataset.original = holding.units;
       const input = node("input", "in");
       input.inputMode = "decimal";
-      input.value = holding.units;
+      input.value = stagedValue(planID, "link", item.code, holding.account_id, holding.units);
       input.setAttribute("aria-label", `${holding.account_name || holding.account_id} 外部份数`);
-      const save = node("button", "btn small", "保存");
-      save.type = "submit";
       const unlink = node("button", "btn text small", "解除");
       unlink.type = "button";
       unlink.dataset.unlink = "1";
+      unlink.dataset.plan = planID;
       unlink.dataset.account = holding.account_id;
       unlink.dataset.code = item.code;
-      form.append(input, save, unlink);
+      form.append(input, unlink);
       block.append(form);
 
       const hint = node("small", "hint");
@@ -197,108 +289,93 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const cell = node("td", "l account-name");
     cell.append(node("strong", "", item.name), node("small", "hint", item.code));
     if (!item.in_snapshot) cell.append(node("span", "efund-tag warn-tag", "当前快照中无"));
-    if (item.external?.length) cell.append(externalDetails(item));
+    const actions = node("div", "plan-name-actions");
+    actions.append(actionButton("关联外部", "link", item.code));
+    cell.append(actions);
     return cell;
   }
 
-  function myCell(item) {
+  function holdingCell(item) {
+    const cell = node("td", "num plan-holding");
+    const quantity = item.in_snapshot && item.quantity ? String(item.quantity) : "";
+    const value = node("strong", quantity ? "" : "muted", quantity || "—");
+    value.title = "最新已确认快照里的持仓数量";
+    cell.append(value);
+    if (item.in_snapshot) {
+      const amount = node("small", "hint", money(item.market_value_cents));
+      amount.title = "最新已确认快照里的持仓市值";
+      cell.append(amount);
+    }
+    return cell;
+  }
+
+  function myCell(item, planID) {
     const cell = node("td", "num");
-    cell.append(inlineForm("units", item.my_units ?? "", item.code, item.name,
-      `${item.name}且慢份数`));
+    const original = item.my_units ?? "";
+    cell.append(inlineForm("units",
+      stagedValue(planID, "units", item.code, "", original), original, item.code, item.name,
+      `${item.name}且慢份数`, planID));
     if (item.my_units_note) cell.append(node("small", "hint", item.my_units_note));
     const at = formatDateTime(item.my_units_updated_at);
     if (at) cell.append(node("small", "hint", `最近修改 ${at}`));
     return cell;
   }
 
-  function externalCell(item, column) {
-    const cell = node("td", "num");
-    const holding = (item.external || []).find(entry => entry.account_id === column.account_id);
-    if (!holding) {
+  function externalCell(item, planID) {
+    const cell = node("td", "num plan-external-cell");
+    if (!item.external?.length) {
       cell.append(node("span", "muted", "—"));
       return cell;
     }
-    cell.append(node("strong", holding.missing ? "muted" : "", formatUnits(holding.units)));
-    if (holding.missing) cell.append(node("small", "hint plan-gap plan-gap-missing", "快照中已无"));
+    cell.append(externalDetails(item, planID));
     return cell;
   }
 
-  function completionCell(item) {
+  function gapCell(item, hasBase) {
     const cell = node("td", "num");
-    const done = completion(item.total_units, item.target_units);
-    if (!done) {
-      cell.append(node("span", "muted", "—"));
-      return cell;
+    const gap = gapState(item.gap_units);
+    cell.append(node("span", `plan-gap plan-gap-${gap.kind}`, gap.label));
+    if (hasBase) {
+      const done = completion(item.total_units, item.target_units);
+      if (done) {
+        const percent = done.percent.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+        cell.append(node("small", "hint", `完成度 ${percent}%`));
+      }
     }
-    const percent = done.percent.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
-    cell.append(node("span", "", `${percent}%`));
-    const meter = node("progress", "purpose-progress");
-    meter.max = 100;
-    meter.value = done.value;
-    meter.setAttribute("aria-label", `${item.name}完成度`);
-    meter.setAttribute("aria-valuetext", `${percent}%`);
-    cell.append(meter);
     return cell;
   }
 
-  function quantityCell(item) {
-    const cell = node("td", "num");
-    const value = item.in_snapshot && item.quantity ? String(item.quantity) : "";
-    cell.textContent = value || "—";
-    if (!value) cell.classList.add("muted");
-    cell.title = "最新已确认快照里的持仓数量";
-    return cell;
-  }
-
-  function marketValueCell(item) {
-    const cell = node("td", "num");
-    cell.textContent = item.in_snapshot ? money(item.market_value_cents) : "—";
-    if (!item.in_snapshot) cell.classList.add("muted");
-    cell.title = "最新已确认快照里的持仓市值";
-    return cell;
-  }
-
-  function renderHead(columns, hasBase) {
+  function renderHead() {
     const row = node("tr");
-    row.append(node("th", "l", "品种"));
-    row.append(node("th", "", "持仓份额"));
-    row.append(node("th", "", "持仓金额"));
-    row.append(node("th", "", "目标份数"));
-    row.append(node("th", "", "且慢份数"));
-    for (const column of columns) row.append(node("th", "", column.account_name));
-    row.append(node("th", "", "合计"));
-    row.append(node("th", "", "差额"));
-    if (hasBase) row.append(node("th", "", "完成度"));
-    row.append(node("th", "", ""));
+    row.append(node("th", "l plan-col-name", "品种"));
+    row.append(node("th", "plan-col-holding", "当前持仓"));
+    row.append(node("th", "plan-col-target", "目标份数"));
+    row.append(node("th", "plan-col-my", "且慢份数"));
+    row.append(node("th", "plan-col-external", "外部"));
+    row.append(node("th", "plan-col-total", "合计"));
+    row.append(node("th", "plan-col-gap", "差额"));
     nodes.itemHead.replaceChildren(row);
   }
 
   function renderItems(plan) {
-    const columns = externalColumns(plan);
     const hasBase = plan.base_units != null;
-    renderHead(columns, hasBase);
+    renderHead();
     nodes.rows.replaceChildren();
     nodes.itemsEmpty.hidden = (plan.items || []).length > 0;
     for (const item of sortPlanItems(plan.items)) {
       const row = node("tr");
       row.append(nameCell(item));
-      row.append(quantityCell(item));
-      row.append(marketValueCell(item));
+      row.append(holdingCell(item));
       const targetCell = node("td", "num");
-      targetCell.append(inlineForm("target", item.target_units, item.code, item.name,
-        `${item.name}目标份数`));
+      const targetOriginal = item.target_units ?? "";
+      targetCell.append(inlineForm("target",
+        stagedValue(plan.account_id, "target", item.code, "", targetOriginal), targetOriginal,
+        item.code, item.name, `${item.name}目标份数`, plan.account_id));
       row.append(targetCell);
-      row.append(myCell(item));
-      for (const column of columns) row.append(externalCell(item, column));
+      row.append(myCell(item, plan.account_id));
+      row.append(externalCell(item, plan.account_id));
       row.append(numCell(formatUnits(item.total_units), "strong"));
-      const gap = gapState(item.gap_units);
-      const gapCell = node("td", "num");
-      gapCell.append(node("span", `plan-gap plan-gap-${gap.kind}`, gap.label));
-      row.append(gapCell);
-      if (hasBase) row.append(completionCell(item));
-      const actions = node("td", "plan-actions");
-      actions.append(actionButton("关联外部", "link", item.code));
-      row.append(actions);
+      row.append(gapCell(item, hasBase));
       nodes.rows.append(row);
     }
   }
@@ -314,6 +391,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (!hasPlans) {
       nodes.itemHead.replaceChildren();
       nodes.rows.replaceChildren();
+      nodes.saveBar.hidden = true;
       return;
     }
     for (const plan of plans) {
@@ -335,6 +413,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     nodes.meta.textContent = `${base} · 每份 ${money(plan.unit_cents)}`;
     renderStats(plan);
     renderItems(plan);
+    renderSaveBar();
   }
 
   function openAccountSettings() {
@@ -438,6 +517,9 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     }
     void run(async () => {
       await call("PlanService.SetAccount", plan.account_id, false, "", 0);
+      for (const [key, change] of dirty) {
+        if (change.plan_id === plan.account_id) dirty.delete(key);
+      }
       selected = "";
       hideDialog(nodes.accountDialog);
       await reload();
@@ -450,6 +532,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (unlink) {
       void run(async () => {
         await call("PlanService.Unlink", unlink.dataset.account, unlink.dataset.code);
+        dirty.delete(changeKey(unlink.dataset.plan, "link", unlink.dataset.code, unlink.dataset.account));
         await reload();
         showStatus("已解除外部持仓关联");
       });
@@ -462,36 +545,20 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (item) openLink(plan, item);
   });
 
+  nodes.rows.addEventListener("input", event => {
+    const form = event.target.closest("form");
+    if (form) recordChange(form);
+  });
+
   nodes.rows.addEventListener("submit", event => {
     const form = event.target.closest("form");
     if (!form) return;
-    if (form.classList.contains("plan-link-units")) {
-      event.preventDefault();
-      void run(async () => {
-        await call("PlanService.SetLinkUnits", form.dataset.account, form.dataset.code,
-          unitsInput(form.querySelector("input").value));
-        await reload();
-        showStatus("外部份数已保存");
-      });
-      return;
-    }
-    if (!form.classList.contains("plan-inline")) return;
     event.preventDefault();
-    void run(async () => {
-      const plan = currentPlan();
-      if (!plan) return;
-      const input = form.querySelector("input");
-      if (form.dataset.kind === "target") {
-        await call("PlanService.SetTarget", plan.account_id, form.dataset.code, form.dataset.name,
-          unitsInput(input.value));
-        showStatus("目标份数已保存");
-      } else {
-        await call("PlanService.SetUnits", plan.account_id, form.dataset.code,
-          unitsInput(input.value || "0"), "");
-        showStatus("且慢份数已保存");
-      }
-      await reload();
-    });
+    void saveChanges();
+  });
+
+  nodes.saveButton.addEventListener("click", () => {
+    void saveChanges();
   });
 
   linkSelect.addEventListener("change", () => {
@@ -553,6 +620,9 @@ export function planNodeIDs() {
     itemHead: byID("plan-item-head"),
     rows: byID("plan-item-rows"),
     itemsEmpty: byID("plan-items-empty"),
+    saveBar: byID("plan-savebar"),
+    saveText: byID("plan-savebar-text"),
+    saveButton: byID("plan-save"),
     accountDialog: byID("plan-account-dialog"),
     accountForm: byID("plan-account-form"),
     accountMeta: byID("plan-account-meta"),
