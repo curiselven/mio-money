@@ -37,18 +37,19 @@ type OverviewAccount struct {
 }
 
 type Overview struct {
-	IncludeRealEstate bool                  `json:"include_real_estate"`
-	AsOf              string                `json:"as_of,omitempty"`
-	NetCents          int64                 `json:"net_cents"`
-	AssetsCents       int64                 `json:"assets_cents"`
-	LiabilitiesCents  int64                 `json:"liabilities_cents"`
-	ChangeCents       *int64                `json:"change_cents,omitempty"`
-	ChangePercent     *float64              `json:"change_percent,omitempty"`
-	Accounts          []OverviewAccount     `json:"accounts"`
-	History           []domain.HistoryPoint `json:"history"`
-	PendingCount      int                   `json:"pending_count"`
-	StaleAfterDays    int                   `json:"stale_after_days"`
-	Empty             bool                  `json:"empty"`
+	IncludeRealEstate bool                        `json:"include_real_estate"`
+	AsOf              string                      `json:"as_of,omitempty"`
+	NetCents          int64                       `json:"net_cents"`
+	AssetsCents       int64                       `json:"assets_cents"`
+	LiabilitiesCents  int64                       `json:"liabilities_cents"`
+	ChangeCents       *int64                      `json:"change_cents,omitempty"`
+	ChangePercent     *float64                    `json:"change_percent,omitempty"`
+	Accounts          []OverviewAccount           `json:"accounts"`
+	AssetClasses      *domain.AssetClassBreakdown `json:"asset_classes,omitempty"`
+	History           []domain.HistoryPoint       `json:"history"`
+	PendingCount      int                         `json:"pending_count"`
+	StaleAfterDays    int                         `json:"stale_after_days"`
+	Empty             bool                        `json:"empty"`
 }
 
 func (s *OverviewService) Get() (*Overview, error) {
@@ -89,6 +90,10 @@ func (s *OverviewService) Get() (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
+	assetClasses, err := s.svc.AssetClassBreakdown(ctx)
+	if err != nil {
+		return nil, err
+	}
 
 	byAccount := map[string]domain.Holdings{}
 	for _, h := range holdings {
@@ -107,6 +112,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 		AssetsCents:       netWorth.AssetsCents,
 		LiabilitiesCents:  netWorth.LiabilitiesCents,
 		Accounts:          make([]OverviewAccount, 0, len(active)),
+		AssetClasses:      assetClasses,
 		History:           history.Points,
 		PendingCount:      len(pending) + len(purposeChanges),
 		StaleAfterDays:    domain.DefaultStaleAfterDays,
