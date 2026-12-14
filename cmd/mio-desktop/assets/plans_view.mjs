@@ -1,6 +1,6 @@
 import {
   completion, externalColumns, formatUnits, gapState, planAccountInput,
-  sameCodeCandidates, sortPlanItems, suggestedUnits, unitsInput,
+  planSetupState, sameCodeCandidates, sortPlanItems, suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -62,6 +62,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   let busy = false;
   let linkPool = [];
   let unmarkArmed = false;
+  let setupOpen = false;
 
   const setupForm = nodes.setupForm;
   const accountForm = nodes.accountForm;
@@ -115,23 +116,20 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     render();
   }
 
-  function eligibleAccounts() {
-    const marked = new Set(plans.map(plan => plan.account_id));
-    return [...(accounts.accounts || []), ...(accounts.portfolios || [])].filter(account =>
-      !account.archived && account.type !== "liability" && !account.has_children && !marked.has(account.id));
-  }
-
   function renderSetup() {
-    const options = eligibleAccounts();
-    nodes.setup.hidden = plans.length > 0;
-    if (plans.length > 0) return;
+    const state = planSetupState(plans, accounts, setupOpen);
+    nodes.setup.hidden = !state.visible;
+    nodes.accountAdd.hidden = !state.showAddButton;
+    nodes.accountAdd.textContent = setupOpen ? "收起添加" : "添加计划账户";
+    nodes.accountAdd.setAttribute("aria-expanded", setupOpen ? "true" : "false");
+    if (!state.visible) return;
     nodes.setupAccount.replaceChildren();
-    for (const account of options) {
+    for (const account of state.options) {
       nodes.setupAccount.append(new Option(account.name, account.id));
     }
     const submit = setupForm.querySelector('[type="submit"]');
-    submit.disabled = options.length === 0;
-    nodes.setupHint.textContent = options.length
+    submit.disabled = !state.canSubmit;
+    nodes.setupHint.textContent = state.canSubmit
       ? "选择且慢下的长赢账户；标记后就能在持仓行和这里填份数。"
       : "没有可选账户：请先在账户管理里新建一个没有组合的投资账户，并写入快照。";
   }
@@ -372,9 +370,20 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       const input = planAccountInput(setupForm.elements.base_units.value, setupForm.elements.unit_yuan.value);
       await call("PlanService.SetAccount", accountID, true, input.base_units, input.unit_cents);
       selected = accountID;
+      setupOpen = false;
       await reload();
       showStatus("已标记为长赢计划账户");
     }, nodes.setupError);
+  });
+
+  nodes.accountAdd.addEventListener("click", () => {
+    setupOpen = !setupOpen;
+    clearError(nodes.setupError);
+    renderSetup();
+    if (setupOpen) {
+      nodes.setup.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      nodes.setupAccount.focus();
+    }
   });
 
   nodes.accountEdit.addEventListener("click", openAccountSettings);
@@ -512,6 +521,7 @@ export function planNodeIDs() {
     title: byID("plan-title"),
     meta: byID("plan-meta"),
     stats: byID("plan-stats"),
+    accountAdd: byID("plan-account-add"),
     accountEdit: byID("plan-account-edit"),
     itemsPanel: byID("plan-items-panel"),
     itemHead: byID("plan-item-head"),

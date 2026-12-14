@@ -77,6 +77,28 @@ export function unitsInput(text) {
   return formatHundredths(units);
 }
 
+// 可以选择标记为长赢计划账户的现有账户：活跃、非负债、没有组合、尚未标记。
+// 标记第一个账户后，其余账户必须继续留在可选列表里。
+export function eligiblePlanAccounts(plans, tree) {
+  const marked = new Set((plans || []).map(plan => plan.account_id));
+  return [...(tree?.accounts || []), ...(tree?.portfolios || [])].filter(account =>
+    !account.archived && account.type !== "liability" && !account.has_children && !marked.has(account.id));
+}
+
+// 页面状态：没有计划账户时默认展开选择表单；已有计划账户时由「添加计划账户」
+// 按钮展开，不能因为标记成功过一次就再也找不到入口。
+export function planSetupState(plans, tree, setupOpen) {
+  const hasPlans = (plans || []).length > 0;
+  const options = eligiblePlanAccounts(plans, tree);
+  return {
+    hasPlans,
+    visible: !hasPlans || Boolean(setupOpen),
+    showAddButton: hasPlans,
+    canSubmit: options.length > 0,
+    options,
+  };
+}
+
 export function sameCodeCandidates(candidates, code) {
   const wanted = String(code ?? "").trim();
   return (candidates || []).filter(candidate => String(candidate.code).trim() === wanted);

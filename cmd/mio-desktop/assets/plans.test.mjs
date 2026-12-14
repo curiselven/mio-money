@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  completion, externalColumns, formatHundredths, formatUnits, gapState,
-  planAccountInput, sameCodeCandidates, sortPlanItems, suggestedUnits,
-  unitsHundredths, unitsInput,
+  completion, eligiblePlanAccounts, externalColumns, formatHundredths, formatUnits,
+  gapState, planAccountInput, planSetupState, sameCodeCandidates, sortPlanItems,
+  suggestedUnits, unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -85,4 +85,40 @@ test("builds one external column per linked account, sorted by name", () => {
   });
   assert.deepEqual(columns.map(column => column.account_id).sort(), ["acc_a", "acc_x"]);
   assert.deepEqual(externalColumns({ items: [] }), []);
+});
+
+test("marking one plan account keeps the other accounts available", () => {
+  const tree = {
+    accounts: [
+      { id: "acc_150", name: "虚构长赢-150", type: "fund", has_children: false },
+      { id: "acc_s", name: "虚构长赢-S", type: "fund", has_children: false },
+      { id: "acc_liability", name: "虚构负债", type: "liability", has_children: false },
+      { id: "acc_parent", name: "虚构且慢父账户", type: "fund", has_children: true },
+      { id: "acc_archived", name: "虚构旧账户", type: "fund", archived: true },
+    ],
+    portfolios: [],
+  };
+  const firstRound = planSetupState([], tree, false);
+  assert.equal(firstRound.visible, true);
+  assert.equal(firstRound.showAddButton, false);
+  assert.deepEqual(firstRound.options.map(account => account.id), ["acc_150", "acc_s"]);
+
+  // 标记第一个账户后，第二个账户仍在可选列表里；入口也仍然存在。
+  const oneMarked = [{ account_id: "acc_150", name: "虚构长赢-150" }];
+  assert.deepEqual(eligiblePlanAccounts(oneMarked, tree).map(account => account.id), ["acc_s"]);
+  const collapsed = planSetupState(oneMarked, tree, false);
+  assert.equal(collapsed.visible, false);
+  assert.equal(collapsed.showAddButton, true);
+  const reopened = planSetupState(oneMarked, tree, true);
+  assert.equal(reopened.visible, true);
+  assert.equal(reopened.canSubmit, true);
+  assert.deepEqual(reopened.options.map(account => account.id), ["acc_s"]);
+
+  // 两个都标记后没有可选项，但「添加计划账户」入口不能消失。
+  const bothMarked = [...oneMarked, { account_id: "acc_s", name: "虚构长赢-S" }];
+  const finished = planSetupState(bothMarked, tree, true);
+  assert.equal(finished.visible, true);
+  assert.equal(finished.showAddButton, true);
+  assert.equal(finished.canSubmit, false);
+  assert.deepEqual(finished.options, []);
 });

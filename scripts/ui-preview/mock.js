@@ -1171,6 +1171,12 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
+      } else if (page === "plans-add") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        document.getElementById("plan-account-add").click();
+        await waitFor(() => !document.getElementById("plan-setup").hidden &&
+          document.querySelector("#plan-setup-form select option"));
       } else if (page === "plans-link") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));

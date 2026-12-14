@@ -429,3 +429,57 @@ func TestUnmarkPlanAccountClearsPlanData(t *testing.T) {
 		t.Fatalf("links after unmark = %+v, err = %v", links, err)
 	}
 }
+
+// 回归：长赢-150 和长赢-S 都挂在且慢下，必须能先后标记为两个计划账户，
+// 各自的份数互不覆盖。
+func TestMultiplePlanAccountsCanBeMarked(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	first := newFundAccount(t, svc, "虚构长赢-150")
+	second := newFundAccount(t, svc, "虚构长赢-S")
+	for _, account := range []*domain.Account{first, second} {
+		submitHolding(t, svc, account.ID, "2026-11-01", []domain.Item{{
+			Name: "虚构医疗", Code: "000001", MarketValueCents: 100_000,
+		}})
+	}
+	if _, err := svc.SetPlanAccount(ctx, first.ID, true, "150", int64p(100_000)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanAccount(ctx, second.ID, true, "150", int64p(100_000)); err != nil {
+		t.Fatalf("mark second plan account: %v", err)
+	}
+	plans, err := svc.Plans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plans) != 2 {
+		t.Fatalf("plans = %+v", plans)
+	}
+	names := map[string]bool{}
+	for _, plan := range plans {
+		names[plan.Name] = true
+	}
+	if !names["虚构长赢-150"] || !names["虚构长赢-S"] {
+		t.Fatalf("plan names = %v", names)
+	}
+	if _, err := svc.SetPlanUnits(ctx, first.ID, "000001", "3", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanUnits(ctx, second.ID, "000001", "5.5", ""); err != nil {
+		t.Fatal(err)
+	}
+	firstProgress, err := svc.PlanProgress(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	secondProgress, err := svc.PlanProgress(ctx, second.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := progressItem(t, firstProgress, "000001"); got.MyUnits == nil || *got.MyUnits != "3" {
+		t.Fatalf("first plan units = %+v", got)
+	}
+	if got := progressItem(t, secondProgress, "000001"); got.MyUnits == nil || *got.MyUnits != "5.5" {
+		t.Fatalf("second plan units = %+v", got)
+	}
+}
