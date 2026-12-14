@@ -761,6 +761,59 @@
     ],
   };
 
+  const planProgress = [
+    {
+      id: "pln_150", name: "长赢-150份", base_units: "150", unit_cents: w(1000),
+      created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+      target_units: "42", my_units: "14", external_units: "3.25", total_units: "17.25",
+      gap_units: "24.75", percent: 41.07,
+      items: [
+        {
+          id: "pli_consumer", plan_id: "pln_150", code: "000002", name: "虚构消费",
+          target_units: "12", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+          my_units: "3", my_units_note: "8 月对账", my_units_recorded_at: "2026-10-17T09:00:00Z",
+          external_units: "0", total_units: "3", gap_units: "9", percent: 25, external: [],
+        },
+        {
+          id: "pli_med", plan_id: "pln_150", code: "000001", name: "虚构医疗",
+          target_units: "20", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+          my_units: "8.5", my_units_note: "8 月对账", my_units_recorded_at: "2026-10-17T09:00:00Z",
+          external_units: "3.25", total_units: "11.75", gap_units: "8.25", percent: 58.75,
+          external: [{
+            account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001",
+            as_of: "2026-10-18", market_value_cents: w(4800), units: "3.25",
+            suggested_units: "4.8", suggested_basis: "market_value",
+          }],
+        },
+        {
+          id: "pli_tech", plan_id: "pln_150", code: "000003", name: "虚构科技",
+          target_units: "10", created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+          my_units: "2.5", my_units_note: "", my_units_recorded_at: "2026-10-16T08:00:00Z",
+          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25, external: [],
+        },
+      ],
+    },
+    {
+      id: "pln_s", name: "长赢-S定投", base_units: "150", unit_cents: w(1000),
+      created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
+      target_units: "10", my_units: "0", external_units: "0", total_units: "0",
+      gap_units: "10", percent: 0,
+      items: [{
+        id: "pli_s_med", plan_id: "pln_s", code: "000001", name: "虚构医疗",
+        target_units: "10", created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
+        my_units: null, external_units: "0", total_units: "0", gap_units: "10", percent: 0, external: [],
+      }],
+    },
+  ];
+  const planCandidates = [
+    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构医疗",
+      as_of: "2026-10-18", market_value_cents: w(4800), linked_item_id: "pli_med" },
+    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构医疗",
+      as_of: "2026-10-18", market_value_cents: w(1500) },
+    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000002", name: "虚构消费",
+      as_of: "2026-10-18", market_value_cents: w(2200) },
+  ];
+
   let mcpAutoStart = true;
   const articles = [
     { title: "纸舟实验", path: "ideas/card.md", status: "inbox", words: 12 },
@@ -955,6 +1008,10 @@
             purposeChanges.splice(index, 1);
             return;
           }
+          case "PlanService.Plans":
+            return planProgress;
+          case "PlanService.Candidates":
+            return planCandidates;
           case "PurposeService.Get":
             return {
               purposes,
@@ -1078,10 +1135,17 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
-      } else if (["accounts", "pending", "settings", "purposes"].includes(page)) {
+      } else if (page === "plans-link") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        const medical = [...document.querySelectorAll("#plan-item-rows tr")]
+          .find(row => row.textContent.includes("虚构医疗"));
+        medical.querySelector('[data-action="link"]').click();
+        await waitFor(() => document.getElementById("plan-link-dialog").open);
+      } else if (["accounts", "pending", "settings", "purposes", "plans"].includes(page)) {
         await openPage(page);
         const selector = { accounts: "#accounts-tree .manage-group", pending: "#list .account",
-          settings: "#module-content:enabled", purposes: "#purpose-rows tr" }[page];
+          settings: "#module-content:enabled", purposes: "#purpose-rows tr", plans: "#plan-item-rows tr" }[page];
         await waitFor(() => document.querySelector(selector));
       } else if (page === "import" || page === "import-done") await loadImport();
       await document.fonts.ready;

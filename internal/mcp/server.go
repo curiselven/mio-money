@@ -19,6 +19,7 @@ type GrantClientRecorder interface {
 func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 	server := queryServer(svc, st)
 	bindContentTools(server, st, true)
+	bindPlanTools(server, svc)
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_purpose_change",
@@ -168,9 +169,15 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 	return server
 }
 
-func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder) *sdk.Server {
+// NewReadOnlyServer exposes read tools over a read-only connection. plans is
+// false for databases older than the investment-plan migration, where the
+// plan tables do not exist yet.
+func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans bool) *sdk.Server {
 	server := queryServer(svc, recorder)
 	bindContentTools(server, st, false)
+	if plans {
+		bindPlanReadTool(server, svc)
+	}
 	return server
 }
 
@@ -339,4 +346,91 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 	})
 
 	return server
+}
+
+// bindPlanReadTool is shared by the writable and migrated read-only servers.
+func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "get_plan_progress",
+		Description: "Investment plan progress. Each item reports target 份, the owner's manually counted 份 (且慢 only), linked external 份, total, gap (target - total) and completion; items are ordered by largest gap first. External holdings are read from each account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PlanProgressInput) (*sdk.CallToolResult, PlanProgressOutput, error) {
+		if in.PlanID != "" || in.PlanName != "" {
+			plan, err := svc.ResolvePlan(ctx, in.PlanID, in.PlanName)
+			if err != nil {
+				return nil, PlanProgressOutput{}, err
+			}
+			progress, err := svc.PlanProgress(ctx, plan.ID)
+			if err != nil {
+				return nil, PlanProgressOutput{}, err
+			}
+			return nil, PlanProgressOutput{Plans: []domain.PlanProgress{*progress}}, nil
+		}
+		plans, err := svc.Plans(ctx)
+		if err != nil {
+			return nil, PlanProgressOutput{}, err
+		}
+		return nil, PlanProgressOutput{Plans: plans}, nil
+	})
+}
+
+func bindPlanTools(server *sdk.Server, svc *domain.Service) {
+	bindPlanReadTool(server, svc)
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_plan_targets",
+		Description: "Upsert E-大 target 份 for an existing investment plan, matching items by fund code. It never creates a plan and never deletes items: unlisted items keep their current target. amounts use integer cents; 份 are decimal strings with at most two decimals. Create plans and link external holdings in the desktop app.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetPlanTargetsInput) (*sdk.CallToolResult, domain.PlanProgress, error) {
+		targets := make([]domain.PlanTarget, len(in.Items))
+		for i, target := range in.Items {
+			targets[i] = domain.PlanTarget{Code: target.Code, Name: target.Name, TargetUnits: target.TargetUnits}
+		}
+		progress, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{
+			PlanID: in.PlanID, PlanName: in.PlanName, BaseUnits: in.BaseUnits,
+			UnitCents: in.UnitCents, Items: targets,
+		})
+		if err != nil {
+			return nil, domain.PlanProgress{}, err
+		}
+		return nil, *progress, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_plan_units",
+		Description: "Record the owner's manually counted 份 held inside 且慢 for one plan item. Every call appends a history entry; the latest is current. This is separate from linked external holdings, which are added on top for the total.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetPlanUnitsInput) (*sdk.CallToolResult, domain.PlanProgress, error) {
+		item, err := svc.ResolvePlanItem(ctx, in.ItemID, in.PlanID, in.PlanName, in.Code)
+		if err != nil {
+			return nil, domain.PlanProgress{}, err
+		}
+		progress, err := svc.SetPlanUnits(ctx, item.ID, in.Units, in.Note)
+		if err != nil {
+			return nil, domain.PlanProgress{}, err
+		}
+		return nil, *progress, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "link_plan_holding",
+		Description: "Link or unlink one external account holding, matched by fund code, to a plan item. units is the owner-declared 份 invested in that holding; omit it on the first link to use a market-value suggestion. Each account + fund code can belong to only one plan item. A link whose holding disappeared from the latest confirmed snapshot is flagged and excluded from totals.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in LinkPlanHoldingInput) (*sdk.CallToolResult, domain.PlanProgress, error) {
+		item, err := svc.ResolvePlanItem(ctx, in.ItemID, in.PlanID, in.PlanName, in.Code)
+		if err != nil {
+			return nil, domain.PlanProgress{}, err
+		}
+		if in.Unlink {
+			if err := svc.UnlinkPlanHolding(ctx, item.ID, in.AccountID); err != nil {
+				return nil, domain.PlanProgress{}, err
+			}
+			progress, err := svc.PlanProgress(ctx, item.PlanID)
+			if err != nil {
+				return nil, domain.PlanProgress{}, err
+			}
+			return nil, *progress, nil
+		}
+		progress, err := svc.LinkPlanHolding(ctx, item.ID, in.AccountID, in.Units)
+		if err != nil {
+			return nil, domain.PlanProgress{}, err
+		}
+		return nil, *progress, nil
+	})
 }

@@ -24,6 +24,24 @@ type Repo interface {
 	PendingPurposeChanges(context.Context) ([]PurposeChange, error)
 	ResolvePurposeChange(context.Context, string, SnapshotStatus, string) (*PurposeChange, error)
 
+	ListPlans(context.Context) ([]Plan, error)
+	GetPlan(context.Context, string) (*Plan, error)
+	GetPlanByName(context.Context, string) (*Plan, error)
+	UpsertPlan(context.Context, *Plan) error
+	DeletePlan(context.Context, string) error
+	ListPlanItems(context.Context, string) ([]PlanItem, error)
+	GetPlanItem(context.Context, string) (*PlanItem, error)
+	GetPlanItemByCode(context.Context, string, string) (*PlanItem, error)
+	UpsertPlanItem(context.Context, *PlanItem) error
+	DeletePlanItem(context.Context, string) error
+	LatestPlanUnits(context.Context, string) (map[string]PlanUnitEntry, error)
+	ListPlanUnitEntries(context.Context, string) ([]PlanUnitEntry, error)
+	InsertPlanUnitEntry(context.Context, *PlanUnitEntry) error
+	ListPlanLinks(context.Context, string) ([]PlanHoldingLink, error)
+	GetPlanHoldingLink(context.Context, string, string) (*PlanHoldingLink, error)
+	UpsertPlanHoldingLink(context.Context, *PlanHoldingLink) error
+	DeletePlanHoldingLink(context.Context, string, string) (bool, error)
+
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error
 	ListAccounts(ctx context.Context) ([]Account, error)

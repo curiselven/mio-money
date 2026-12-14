@@ -90,6 +90,30 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := st.UpsertPlan(ctx, &domain.Plan{
+		ID: "pln_150", Name: "虚构长赢", BaseUnits: "150", UnitCents: 100_000,
+		CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertPlanItem(ctx, &domain.PlanItem{
+		ID: "pli_med", PlanID: "pln_150", Code: "000001", Name: "虚构医疗",
+		TargetUnits: "20", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertPlanUnitEntry(ctx, &domain.PlanUnitEntry{
+		ID: "pue_1", PlanItemID: "pli_med", Units: "8.5", Note: "虚构对账", RecordedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertPlanHoldingLink(ctx, &domain.PlanHoldingLink{
+		ID: "phl_1", PlanItemID: "pli_med", AccountID: "acc_active", Code: "000001",
+		Units: "3.25", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	mustExec(`INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at)
 		VALUES ('confirm', 'acc_active', 'snp_confirmed', '审计哨兵', '2026-11-01T00:00:00Z')`)
 	mustExec(`INSERT INTO content_changes(id, kind, path, target_status, vault, original_hash, reason, status, created_at)
@@ -102,7 +126,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Format != ExportFormat || doc.FormatVersion != 1 {
+	if doc.Format != ExportFormat || doc.FormatVersion != ExportFormatVersion {
 		t.Fatalf("format = %s/%d", doc.Format, doc.FormatVersion)
 	}
 	if _, err := time.Parse(time.RFC3339, doc.ExportedAt); err != nil {
@@ -173,6 +197,18 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		len(doc.LoanHistories[0].Prepayments) != 1 {
 		t.Fatalf("loan histories = %+v", doc.LoanHistories)
 	}
+	if len(doc.Plans) != 1 || doc.Plans[0].Name != "虚构长赢" || doc.Plans[0].UnitCents != 100_000 {
+		t.Fatalf("plans = %+v", doc.Plans)
+	}
+	if len(doc.PlanItems) != 1 || doc.PlanItems[0].Code != "000001" || doc.PlanItems[0].TargetUnits != "20" {
+		t.Fatalf("plan items = %+v", doc.PlanItems)
+	}
+	if len(doc.PlanUnitEntries) != 1 || doc.PlanUnitEntries[0].Units != "8.5" || doc.PlanUnitEntries[0].Note != "虚构对账" {
+		t.Fatalf("plan unit entries = %+v", doc.PlanUnitEntries)
+	}
+	if len(doc.PlanHoldingLinks) != 1 || doc.PlanHoldingLinks[0].Units != "3.25" || doc.PlanHoldingLinks[0].AccountID != "acc_active" {
+		t.Fatalf("plan holding links = %+v", doc.PlanHoldingLinks)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -182,7 +218,8 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans", "purposes", "schema_version", "snapshots"}
+	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans",
+		"plan_holding_links", "plan_items", "plan_unit_entries", "plans", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

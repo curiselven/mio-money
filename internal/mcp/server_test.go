@@ -25,7 +25,8 @@ func TestToolsRoundTrip(t *testing.T) {
 	if err := st.SetConfirmLargeChanges(t.Context(), true); err != nil {
 		t.Fatal(err)
 	}
-	server := mioserver.NewServer(domain.NewService(st, 0.2), st)
+	svc := domain.NewService(st, 0.2)
+	server := mioserver.NewServer(svc, st)
 	serverTransport, clientTransport := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
 		t.Fatal(err)
@@ -45,6 +46,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "explain_change", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
+		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))
@@ -106,6 +108,43 @@ func TestToolsRoundTrip(t *testing.T) {
 	if accountChange.CashChangeCents != 100_000 || len(accountChange.Items) != 1 ||
 		accountChange.Items[0].Status != domain.ChangeNew || accountChange.Items[0].ChangeCents != 200_000 {
 		t.Fatalf("change detail = %+v", accountChange)
+	}
+
+	// Investment plans: targets and manual 份 arrive over MCP; external 份 are
+	// linked from the account's confirmed holding and added separately.
+	if _, err := svc.CreatePlan(ctx, domain.PlanInput{Name: "虚构长赢-150份"}); err != nil {
+		t.Fatal(err)
+	}
+	var plan domain.PlanProgress
+	call(t, session, "set_plan_targets", map[string]any{
+		"plan_name": "虚构长赢-150份",
+		"items":     []map[string]any{{"code": "000001", "name": "示例基金", "target_units": "10"}},
+	}, &plan)
+	if plan.Name != "虚构长赢-150份" || len(plan.Items) != 1 || plan.Items[0].TargetUnits != "10" {
+		t.Fatalf("plan targets = %+v", plan)
+	}
+	call(t, session, "set_plan_units", map[string]any{
+		"plan_name": "虚构长赢-150份", "code": "000001", "units": "4.5",
+	}, &plan)
+	if plan.Items[0].MyUnits == nil || *plan.Items[0].MyUnits != "4.5" {
+		t.Fatalf("plan manual units = %+v", plan.Items[0])
+	}
+	call(t, session, "link_plan_holding", map[string]any{
+		"plan_name": "虚构长赢-150份", "code": "000001", "account_id": account.ID, "units": "2",
+	}, &plan)
+	if plan.Items[0].ExternalUnits != "2" || plan.Items[0].TotalUnits != "6.5" || plan.Items[0].GapUnits != "3.5" {
+		t.Fatalf("plan linked units = %+v", plan.Items[0])
+	}
+	var planOutput mioserver.PlanProgressOutput
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": "虚构长赢-150份"}, &planOutput)
+	if len(planOutput.Plans) != 1 || len(planOutput.Plans[0].Items) != 1 {
+		t.Fatalf("plan progress = %+v", planOutput)
+	}
+	call(t, session, "link_plan_holding", map[string]any{
+		"plan_name": "虚构长赢-150份", "code": "000001", "account_id": account.ID, "unlink": true,
+	}, &plan)
+	if plan.Items[0].ExternalUnits != "0" {
+		t.Fatalf("plan unlink = %+v", plan.Items[0])
 	}
 
 	var create domain.PurposeChange

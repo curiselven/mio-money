@@ -1,0 +1,105 @@
+import { yuanToCents } from "./purposes.mjs";
+
+// 份最多两位小数；用百分之一份（hundredths）做整数运算，避免浮点累积误差。
+const unitsPattern = /^(\d{1,12})(?:\.(\d{1,2}))?$/;
+const signedPattern = /^(-?)(\d{1,12})(?:\.(\d{1,2}))?$/;
+const fundCodePattern = /^[0-9A-Za-z._-]{1,32}$/;
+
+export function unitsHundredths(text) {
+  const match = unitsPattern.exec(String(text ?? "").trim());
+  if (!match) return null;
+  return Number(match[1]) * 100 + Number((match[2] || "").padEnd(2, "0"));
+}
+
+// 差额可以为负（超出目标），输入框份数则不允许负值。
+export function signedHundredths(text) {
+  const match = signedPattern.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const value = Number(match[2]) * 100 + Number((match[3] || "").padEnd(2, "0"));
+  return match[1] ? -value : value;
+}
+
+export function formatHundredths(hundredths) {
+  const value = Math.round(Number(hundredths) || 0);
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  const whole = Math.trunc(abs / 100);
+  const fraction = abs % 100;
+  if (!fraction) return sign + String(whole);
+  return `${sign}${whole}.${String(fraction).padStart(2, "0").replace(/0$/, "")}`;
+}
+
+export function formatUnits(text) {
+  const value = unitsHundredths(text);
+  return value == null ? "—" : formatHundredths(value);
+}
+
+// 差额 = 目标 − 合计；正数还差，负数已超出。
+export function gapState(text) {
+  const gap = signedHundredths(text);
+  if (gap == null) return { kind: "even", label: "—" };
+  if (gap > 0) return { kind: "missing", label: `还差 ${formatHundredths(gap)} 份` };
+  if (gap < 0) return { kind: "over", label: `超出 ${formatHundredths(-gap)} 份` };
+  return { kind: "even", label: "已达标" };
+}
+
+// 完成度保留真实百分比；进度条只用于显示，封顶 100。
+export function completion(totalText, targetText) {
+  const total = unitsHundredths(totalText);
+  const target = unitsHundredths(targetText);
+  if (target == null || target === 0) return null;
+  const percent = ((total ?? 0) / target) * 100;
+  return { percent, value: Math.min(100, Math.max(0, percent)) };
+}
+
+export function sortPlanItems(items) {
+  return [...(items || [])].sort((a, b) => {
+    const gapA = signedHundredths(a.gap_units) ?? 0;
+    const gapB = signedHundredths(b.gap_units) ?? 0;
+    if (gapA !== gapB) return gapB - gapA;
+    const targetA = unitsHundredths(a.target_units) ?? 0;
+    const targetB = unitsHundredths(b.target_units) ?? 0;
+    if (targetA !== targetB) return targetB - targetA;
+    return String(a.code).localeCompare(String(b.code));
+  });
+}
+
+export function planInput(name, baseUnits, unitYuan) {
+  const cleanName = String(name ?? "").trim();
+  if (!cleanName) throw new Error("请输入计划名称");
+  const base = unitsHundredths(baseUnits);
+  if (base == null || base <= 0) throw new Error("基准份数须为正数，最多两位小数");
+  const cents = yuanToCents(unitYuan);
+  if (cents == null || cents <= 0) throw new Error("每份金额须为正数，最多两位小数");
+  return { name: cleanName, base_units: formatHundredths(base), unit_cents: cents };
+}
+
+export function itemInput(code, name, targetUnits) {
+  const cleanCode = String(code ?? "").trim();
+  if (!fundCodePattern.test(cleanCode)) throw new Error("基金代码须为 1-32 位字母、数字、点、下划线或连字符");
+  const cleanName = String(name ?? "").trim();
+  if (!cleanName) throw new Error("请输入品种名称");
+  const target = unitsHundredths(targetUnits);
+  if (target == null) throw new Error("目标份数须为非负小数，最多两位小数");
+  return { code: cleanCode, name: cleanName, target_units: formatHundredths(target) };
+}
+
+export function unitsInput(text) {
+  const units = unitsHundredths(text);
+  if (units == null) throw new Error("份数须为非负小数，最多两位小数");
+  return formatHundredths(units);
+}
+
+export function sameCodeCandidates(candidates, code) {
+  const wanted = String(code ?? "").trim();
+  return (candidates || []).filter(candidate => String(candidate.code).trim() === wanted);
+}
+
+// 首次关联时的建议值：成本优先，否则按当前市值 ÷ 每份金额。主人确认的份数
+// 才是合计口径，建议值只用于预填。
+export function suggestedUnits(marketValueCents, unitCents) {
+  if (!Number.isFinite(marketValueCents) || !Number.isFinite(unitCents) || unitCents <= 0 || marketValueCents <= 0) {
+    return "0";
+  }
+  return formatHundredths(Math.round((marketValueCents / unitCents) * 100));
+}

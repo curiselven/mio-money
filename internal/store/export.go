@@ -12,21 +12,26 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 1
+const ExportFormatVersion = 2
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
-// deliberately absent.
+// deliberately absent. Investment plans include their items, manual 份 history
+// and external holding links.
 type ExportDocument struct {
-	Format        string               `json:"format"`
-	FormatVersion int                  `json:"format_version"`
-	ExportedAt    string               `json:"exported_at"`
-	SchemaVersion int                  `json:"schema_version"`
-	Accounts      []domain.Account     `json:"accounts"`
-	Purposes      []domain.Purpose     `json:"purposes"`
-	Snapshots     []domain.Snapshot    `json:"snapshots"`
-	Loans         []domain.LoanTerms   `json:"loans"`
-	LoanHistories []domain.LoanHistory `json:"loan_histories"`
+	Format           string                   `json:"format"`
+	FormatVersion    int                      `json:"format_version"`
+	ExportedAt       string                   `json:"exported_at"`
+	SchemaVersion    int                      `json:"schema_version"`
+	Accounts         []domain.Account         `json:"accounts"`
+	Purposes         []domain.Purpose         `json:"purposes"`
+	Snapshots        []domain.Snapshot        `json:"snapshots"`
+	Loans            []domain.LoanTerms       `json:"loans"`
+	LoanHistories    []domain.LoanHistory     `json:"loan_histories"`
+	Plans            []domain.Plan            `json:"plans"`
+	PlanItems        []domain.PlanItem        `json:"plan_items"`
+	PlanUnitEntries  []domain.PlanUnitEntry   `json:"plan_unit_entries"`
+	PlanHoldingLinks []domain.PlanHoldingLink `json:"plan_holding_links"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -40,14 +45,18 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	defer tx.Rollback()
 
 	doc := &ExportDocument{
-		Format:        ExportFormat,
-		FormatVersion: ExportFormatVersion,
-		ExportedAt:    time.Now().UTC().Format(time.RFC3339),
-		Accounts:      []domain.Account{},
-		Purposes:      []domain.Purpose{},
-		Snapshots:     []domain.Snapshot{},
-		Loans:         []domain.LoanTerms{},
-		LoanHistories: []domain.LoanHistory{},
+		Format:           ExportFormat,
+		FormatVersion:    ExportFormatVersion,
+		ExportedAt:       time.Now().UTC().Format(time.RFC3339),
+		Accounts:         []domain.Account{},
+		Purposes:         []domain.Purpose{},
+		Snapshots:        []domain.Snapshot{},
+		Loans:            []domain.LoanTerms{},
+		LoanHistories:    []domain.LoanHistory{},
+		Plans:            []domain.Plan{},
+		PlanItems:        []domain.PlanItem{},
+		PlanUnitEntries:  []domain.PlanUnitEntry{},
+		PlanHoldingLinks: []domain.PlanHoldingLink{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -167,6 +176,78 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.LoanHistories = append(doc.LoanHistories, *history)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectPlan+` ORDER BY created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		plan, err := scanPlan(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.Plans = append(doc.Plans, *plan)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectPlanItem+` ORDER BY plan_id, created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		item, err := scanPlanItem(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.PlanItems = append(doc.PlanItems, *item)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectPlanUnitEntry+` ORDER BY plan_item_id, recorded_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		entry, err := scanPlanUnitEntry(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.PlanUnitEntries = append(doc.PlanUnitEntries, *entry)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectPlanHoldingLink+` ORDER BY plan_item_id, account_id, code`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		link, err := scanPlanHoldingLink(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.PlanHoldingLinks = append(doc.PlanHoldingLinks, *link)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

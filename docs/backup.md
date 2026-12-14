@@ -75,18 +75,23 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
 ```json
 {
   "format": "mio-money-export",
-  "format_version": 1,
+  "format_version": 2,
   "exported_at": "RFC3339",
-  "schema_version": 14,
+  "schema_version": 16,
   "accounts": [],
   "purposes": [],
   "snapshots": [],
   "loans": [],
-  "loan_histories": []
+  "loan_histories": [],
+  "plans": [],
+  "plan_items": [],
+  "plan_unit_entries": [],
+  "plan_holding_links": []
 }
 ```
 
 - 包含全部账户（含已归档）和全部快照（含 pending / confirmed / rejected / undone）及其持仓明细。
+- 包含投资计划、计划品种、全部「我的份数」历史记录和外部持仓关联；份数是十进制字符串。
 - 金额是整数分，份额是十进制字符串，日期是 ISO 格式。
 - 所有表在同一个只读事务里读取，文档内部是一致的。
 - 不包含内容模块、`content_changes`、`module_settings`、偏好、`purpose_changes`、MCP 凭据和 `audit_log`。

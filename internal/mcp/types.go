@@ -133,3 +133,45 @@ type ReconcileLoanHistoryInput struct {
 	AccountID string                  `json:"account_id" jsonschema:"liability account id"`
 	Samples   []BankPeriodSampleInput `json:"samples" jsonschema:"bank statements to compare; use periods around rate changes"`
 }
+
+type PlanProgressInput struct {
+	PlanID   string `json:"plan_id,omitempty" jsonschema:"optional plan id; omit with plan_name to return every plan"`
+	PlanName string `json:"plan_name,omitempty" jsonschema:"optional exact plan name"`
+}
+
+type PlanProgressOutput struct {
+	Plans []domain.PlanProgress `json:"plans"`
+}
+
+type PlanTargetInput struct {
+	Code        string `json:"code" jsonschema:"fund code; the plan item is matched by code"`
+	Name        string `json:"name" jsonschema:"fund name"`
+	TargetUnits string `json:"target_units" jsonschema:"E-大 target in 份, decimal string with at most two decimals"`
+}
+
+type SetPlanTargetsInput struct {
+	PlanID    string            `json:"plan_id,omitempty" jsonschema:"existing plan id"`
+	PlanName  string            `json:"plan_name,omitempty" jsonschema:"existing plan name; ignored when plan_id is given"`
+	BaseUnits string            `json:"base_units,omitempty" jsonschema:"optional new base 份 count, e.g. 150"`
+	UnitCents *int64            `json:"unit_cents,omitempty" jsonschema:"optional new CNY value of one 份 in integer cents, default 100000"`
+	Items     []PlanTargetInput `json:"items,omitempty" jsonschema:"targets to upsert by fund code; items not listed keep their current target"`
+}
+
+type SetPlanUnitsInput struct {
+	ItemID   string `json:"item_id,omitempty" jsonschema:"plan item id; omit to use plan_id/plan_name plus code"`
+	PlanID   string `json:"plan_id,omitempty" jsonschema:"plan id when item_id is omitted"`
+	PlanName string `json:"plan_name,omitempty" jsonschema:"plan name when item_id is omitted"`
+	Code     string `json:"code,omitempty" jsonschema:"fund code when item_id is omitted"`
+	Units    string `json:"units" jsonschema:"manual 份 held inside 且慢 for this item, decimal string with at most two decimals"`
+	Note     string `json:"note,omitempty" jsonschema:"optional note stored with this observation"`
+}
+
+type LinkPlanHoldingInput struct {
+	ItemID    string `json:"item_id,omitempty" jsonschema:"plan item id; omit to use plan_id/plan_name plus code"`
+	PlanID    string `json:"plan_id,omitempty" jsonschema:"plan id when item_id is omitted"`
+	PlanName  string `json:"plan_name,omitempty" jsonschema:"plan name when item_id is omitted"`
+	Code      string `json:"code,omitempty" jsonschema:"fund code when item_id is omitted"`
+	AccountID string `json:"account_id" jsonschema:"account whose latest confirmed snapshot holds this fund code"`
+	Units     string `json:"units,omitempty" jsonschema:"owner-declared 份 invested in this external holding; omit on the first link to use the market-value suggestion"`
+	Unlink    bool   `json:"unlink,omitempty" jsonschema:"remove the link instead of adding it"`
+}

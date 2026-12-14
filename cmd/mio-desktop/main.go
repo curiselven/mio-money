@@ -44,6 +44,7 @@ func main() {
 	loans := NewLoanService(svc)
 	efundImport := NewEfundService(svc, st, *dbPath)
 	accounts := NewAccountService(svc, st)
+	plans := NewPlanService(svc)
 	app := application.New(application.Options{
 		Name: "Mio",
 		Services: []application.Service{
@@ -56,6 +57,7 @@ func main() {
 			application.NewService(loans),
 			application.NewService(efundImport),
 			application.NewService(accounts),
+			application.NewService(plans),
 			application.NewService(NewDataService(st, *dbPath)),
 			application.NewService(NewGrantService(st, *mcpAddr)),
 			application.NewService(newMCPService(*dbPath, *mcpAddr, svc, st)),

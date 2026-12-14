@@ -1991,6 +1991,63 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .purpose-progress::-webkit-progress-value { background: var(--gold); }
 .purpose-progress::-moz-progress-bar { background: var(--gold); }
 
+/* investment plans */
+#plans-view > .panel + .panel { margin-top: var(--space-3); }
+.plan-tabs { flex-wrap: wrap; margin-bottom: var(--space-3); }
+.plan-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+}
+.plan-stat {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+}
+.plan-stat span { display: block; color: var(--muted); font-size: var(--text-xs); }
+.plan-stat strong {
+  display: block;
+  margin-top: var(--space-1);
+  color: var(--ink-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+.plan-gap { font-weight: 600; }
+.plan-gap.plan-gap-missing { color: var(--amber-deep); }
+.plan-gap.plan-gap-over { color: var(--green); }
+.plan-gap.plan-gap-even { color: var(--muted); }
+.plan-table td { vertical-align: top; }
+.plan-table .account-name > strong { display: block; }
+.plan-table .account-name .hint,
+.plan-table td.num .hint { display: block; margin-top: var(--space-0-5); }
+.plan-table .plan-actions { white-space: nowrap; }
+.plan-table .plan-actions .btn + .btn { margin-left: var(--space-1); }
+.plan-external { margin-top: var(--space-1); }
+.plan-external > summary { color: var(--clay); cursor: pointer; font-size: var(--text-xs); }
+.plan-external-list { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.plan-external-item {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2);
+  background: var(--surface-soft);
+  border-radius: var(--radius-sm);
+}
+.plan-external-info {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+  font-size: var(--text-xs);
+}
+.plan-link-units { display: flex; gap: var(--space-1); align-items: center; }
+.plan-link-units .in { width: 6em; }
+@media (max-width: 760px) {
+  .plan-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
 #settings-view > .panel + .panel { margin-top: var(--space-3); }
 
 /* access grants */

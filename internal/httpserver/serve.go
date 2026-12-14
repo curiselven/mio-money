@@ -81,7 +81,9 @@ func ServeReadOnly(ctx context.Context, ln net.Listener, dbPath, token string, r
 	} else {
 		cfg.Auth = legacyToken(token)
 	}
-	return serveMCP(ctx, ln, dbPath, mcp.NewReadOnlyServer(domain.NewService(st, 0), st, recorder), cfg, readOnlyProof, ready)
+	return serveMCP(ctx, ln, dbPath,
+		mcp.NewReadOnlyServer(domain.NewService(st, 0), st, recorder, version >= store.PlansSchemaVersion),
+		cfg, readOnlyProof, ready)
 }
 
 // legacyToken matches the single file credential used before grants existed.

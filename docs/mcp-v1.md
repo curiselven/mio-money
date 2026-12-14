@@ -62,6 +62,25 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 
 对齐规则：先按 code 匹配，没有 code 时按 name 匹配。
 
+### investment plan（投资计划）
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| id | string | 是 | 系统生成 |
+| name | string | 是 | 如「长赢-150份」，忽略大小写唯一 |
+| base_units | decimal string | 是 | 基准份数，默认 `150` |
+| unit_cents | int64 | 是 | 每份金额（分），默认 100000（¥1000） |
+
+### plan item（计划品种）
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| id | string | 是 | 系统生成 |
+| plan_id | string | 是 | 所属计划 |
+| code | string | 是 | 基金代码，同一计划内唯一，创建后不可修改 |
+| name | string | 是 | 品种名称 |
+| target_units | decimal string | 是 | E 大目标份数，最多两位小数 |
+
+「我的份数」是计划 × 品种的手工观测：每次写入追加一条记录，当前值取最近一条；没有记录时读取为 `my_units: null`。外部持仓按「账户 + 基金代码」关联，记录主人确认的份数，并读取该账户最新已确认快照中的市值/成本做对照；每个外部持仓只能属于一个品种。份数一律是 decimal 字符串，最多两位小数；金额是整数分。
+
 ## 桌面自启与 HTTP 模式
 
 | 入口 | 工具与数据库 | 启动时贷款同步 |
@@ -114,6 +133,9 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `upsert_account(...)` | 新建或修改账户 |
 | `set_loan_terms(account_id, anchor_date, anchor_principal_cents, annual_rate, method, payment_day, remaining_periods, day_count?)` | 设置/重设贷款条款；账户必须是 liability。anchor_date 当天没有快照时自动写一条 confirmed 快照 |
 | `set_loan_history(account_id, original_principal_cents, disbursement_date?, first_payment_date, total_periods, method, initial_annual_rate, rate_changes?, prepayments?, day_count?)` | 「从头算」：按首期开始完整重放还款计划；会替换该账户的锚点条款 |
+| `set_plan_targets(plan_id?, plan_name?, base_units?, unit_cents?, items)` | 为已有计划按基金代码 upsert 目标份数；不创建计划，也不删除未列出的品种 |
+| `set_plan_units(item_id? / plan_id 或 plan_name + code, units, note?)` | 记录且慢内部的「我的份数」，每次调用追加一条历史 |
+| `link_plan_holding(item_id? / plan_id 或 plan_name + code, account_id, units?, unlink?)` | 关联或解除外部账户持仓；首次省略 `units` 时用成本或市值建议值 |
 
 #### 确认与拒绝的幂等语义
 
@@ -147,6 +169,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
+| `get_plan_progress(plan_id?, plan_name?)` | 每个品种的目标、我手填、外部关联、合计、差额和完成度，按差额从大到小；省略参数返回全部计划 |
 
 ### 数据新鲜度
 
@@ -197,6 +220,16 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 查询对每个活跃资产账户或组合取最新已确认快照，将现金和持仓市值计入一次。`total_cents` 是人民币合计，外币余额按快照币种列在 `other_totals_cents`。设有目标才返回 `target_cents` 和 `percent`，百分比可以超过 100%。
 
 例如，将虚构账户分配到应急金时，先用 `submit_purpose_change` 提交 `{"action":"assign","account_id":"acc_example","purpose_id":"emergency"}`。若返回 `pending`，向用户展示 `before` 和 `after`，同意后将返回的 `id` 作为 `change_id` 交给 `confirm_purpose_change`。用 `get_purpose_progress` 查询 `{"purpose_id":"emergency"}` 即可查看结果。
+
+### 投资计划与份数
+
+`set_plan_targets` 只更新已有计划：按 `plan_id` 或计划名找到计划，再按基金代码 upsert 品种的目标份数；调用方未列出的品种保持原目标，不会被删除。计划本身在桌面端新建（名称、基准份数和每份金额）。目标是配置，不是快照，不走确认流程。E 大目标不自动从且慢拉取——现有接口没有逐品种目标字段，占位数据会显得权威；由桌面手填或 Agent 调用本工具写入。
+
+份数是投入本金的口径：1 份 = 计划的 `unit_cents`，默认 ¥1000，而不是当前市值。`set_plan_units` 记录且慢内部实持，按计划 × 品种追加历史，当前值取最近一条；它不包含外部账户。外部账户的持仓用 `link_plan_holding` 按「账户 + 基金代码」关联，并由主人填写该持仓投入的份数；首次省略 `units` 时，工具用最新已确认快照里的成本（没有成本时用市值）÷ 每份金额给出建议值。建议值只用于预填，合计始终采用已保存的份数，避免市值涨跌把缺口算小。
+
+`get_plan_progress` 的合计 = 我手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 时不返回百分比。品种按差额从大到小排列。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除出合计，提示主人解除关联或更新快照。每个外部持仓只能属于一个品种，重复关联会报错。
+
+只读 CLI 只在数据库完成迁移 0016（含 `plans` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
 
 ## V1 不做
 
