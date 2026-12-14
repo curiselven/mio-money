@@ -46,7 +46,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "explain_change", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
-		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding",
+		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding", "set_fund_category",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))
@@ -198,6 +198,26 @@ func TestToolsRoundTrip(t *testing.T) {
 	call(t, session, "set_plan_targets", map[string]any{"plan_name": account.Name, "base_units": ""}, &cleared)
 	if cleared.BaseUnits != nil || cleared.Percent != nil || cleared.Items[0].Percent != nil || cleared.Items[0].GapUnits != "5.5" {
 		t.Fatalf("plan base cleared = %+v", cleared)
+	}
+
+	// 类别按基金代码全局保存，get_plan_progress 返回类别；传 0 清除。
+	var category domain.FundCategory
+	call(t, session, "set_fund_category", map[string]any{"code": "000001", "category": 2}, &category)
+	if category.Code != "000001" || category.Category != 2 {
+		t.Fatalf("set_fund_category = %+v", category)
+	}
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
+	if len(planOutput.Plans) != 1 || len(planOutput.Plans[0].Items) != 1 ||
+		planOutput.Plans[0].Items[0].Category != 2 || planOutput.Plans[0].Items[0].CategoryName != "A 股" {
+		t.Fatalf("plan category = %+v", planOutput)
+	}
+	call(t, session, "set_fund_category", map[string]any{"code": "000001", "category": 0}, &category)
+	if category.Category != 0 {
+		t.Fatalf("cleared category = %+v", category)
+	}
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
+	if planOutput.Plans[0].Items[0].Category != 0 || planOutput.Plans[0].Items[0].CategoryName != "未分类" {
+		t.Fatalf("unclassified plan item = %+v", planOutput.Plans[0].Items[0])
 	}
 
 	var create domain.PurposeChange

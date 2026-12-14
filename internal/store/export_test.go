@@ -115,6 +115,11 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.UpsertFundCategory(ctx, &domain.FundCategory{
+		Code: "000001", Category: 2, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	mustExec(`INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at)
 		VALUES ('confirm', 'acc_active', 'snp_confirmed', '审计哨兵', '2026-11-01T00:00:00Z')`)
@@ -212,6 +217,15 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		doc.PlanHoldingLinks[0].ExternalAccountID != "acc_archived" || doc.PlanHoldingLinks[0].PlanCode != "000001" {
 		t.Fatalf("plan holding links = %+v", doc.PlanHoldingLinks)
 	}
+	foundCategory := false
+	for _, category := range doc.PlanFundCategories {
+		if category.Code == "000001" && category.Category == 2 {
+			foundCategory = true
+		}
+	}
+	if len(doc.PlanFundCategories) < 48 || !foundCategory {
+		t.Fatalf("plan fund categories = %+v", doc.PlanFundCategories)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -222,7 +236,8 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans",
-		"plan_accounts", "plan_holding_links", "plan_targets", "plan_units", "purposes", "schema_version", "snapshots"}
+		"plan_accounts", "plan_fund_categories", "plan_holding_links", "plan_targets", "plan_units",
+		"purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

@@ -1,7 +1,7 @@
 import {
-  completion, formatUnits, gapState, linkedPlanLabel, planAccountInput, planChangeSummary,
-  planChangeValue, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
-  sortPlanItems, suggestedUnits, unitsInput,
+  completion, formatUnits, gapState, groupPlanItems, linkedPlanLabel, planAccountInput,
+  planCategoryOptions, planChangeSummary, planChangeValue, planLinkFor, planSetupState,
+  remainingUnits, sameCodeCandidates, suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -297,10 +297,23 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     return details;
   }
 
+  function categorySelect(item) {
+    const select = node("select", "plan-category-select");
+    select.dataset.category = "1";
+    select.dataset.code = item.code;
+    select.setAttribute("aria-label", `${item.name}类别`);
+    for (const option of planCategoryOptions()) {
+      select.append(new Option(option.label, String(option.value)));
+    }
+    select.value = String(item.category ?? 0);
+    return select;
+  }
+
   function nameCell(item) {
     const cell = node("td", "l account-name");
     cell.append(node("strong", "", item.name), node("small", "hint", item.code));
     if (!item.in_snapshot) cell.append(node("span", "efund-tag warn-tag", "当前快照中无"));
+    cell.append(categorySelect(item));
     const actions = node("div", "plan-name-actions");
     actions.append(actionButton("关联外部", "link", item.code));
     cell.append(actions);
@@ -373,22 +386,34 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const hasBase = plan.base_units != null;
     renderHead();
     nodes.rows.replaceChildren();
-    nodes.itemsEmpty.hidden = (plan.items || []).length > 0;
-    for (const item of sortPlanItems(plan.items)) {
-      const row = node("tr");
-      row.append(nameCell(item));
-      row.append(holdingCell(item));
-      const targetCell = node("td", "num");
-      const targetOriginal = item.target_units ?? "";
-      targetCell.append(inlineForm("target",
-        stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
-        item.code, item.name, `${item.name}目标份数`, plan.account_id));
-      row.append(targetCell);
-      row.append(myCell(item, plan.account_id));
-      row.append(externalCell(item, plan.account_id));
-      row.append(numCell(formatUnits(item.total_units), "strong"));
-      row.append(gapCell(item, hasBase));
-      nodes.rows.append(row);
+    const groups = groupPlanItems(plan.items);
+    nodes.itemsEmpty.hidden = groups.length > 0;
+    for (const group of groups) {
+      const header = node("tr", "plan-category-row");
+      const cell = node("td");
+      cell.colSpan = 7;
+      const label = group.category ? `${group.category} ${group.name}` : group.name;
+      cell.append(node("span", "plan-category-name", label));
+      cell.append(node("span", "plan-category-sum",
+        `合计 ${group.total_units} 份 · 目标 ${group.target_units} 份`));
+      header.append(cell);
+      nodes.rows.append(header);
+      for (const item of group.items) {
+        const row = node("tr");
+        row.append(nameCell(item));
+        row.append(holdingCell(item));
+        const targetCell = node("td", "num");
+        const targetOriginal = item.target_units ?? "";
+        targetCell.append(inlineForm("target",
+          stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
+          item.code, item.name, `${item.name}目标份数`, plan.account_id));
+        row.append(targetCell);
+        row.append(myCell(item, plan.account_id));
+        row.append(externalCell(item, plan.account_id));
+        row.append(numCell(formatUnits(item.total_units), "strong"));
+        row.append(gapCell(item, hasBase));
+        nodes.rows.append(row);
+      }
     }
   }
 
@@ -578,6 +603,23 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const plan = currentPlan();
     const item = plan?.items.find(candidate => candidate.code === button.dataset.code);
     if (item) openLink(plan, item);
+  });
+
+  nodes.rows.addEventListener("change", event => {
+    const select = event.target.closest("[data-category]");
+    if (!select) return;
+    if (busy) {
+      // run() 会静默跳过进行中的写入；先把下拉框还原，避免显示未保存的类别。
+      const item = currentPlan()?.items.find(entry => entry.code === select.dataset.code);
+      select.value = String(item?.category ?? 0);
+      showStatus("正在保存，请稍后再改类别", "error");
+      return;
+    }
+    void run(async () => {
+      await call("PlanService.SetCategory", select.dataset.code, Number(select.value));
+      await reload();
+      showStatus(`已更新 ${select.dataset.code} 的类别`);
+    });
   });
 
   nodes.rows.addEventListener("input", event => {

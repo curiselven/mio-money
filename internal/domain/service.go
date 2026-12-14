@@ -38,6 +38,10 @@ type Repo interface {
 	GetPlanLink(context.Context, string, string, string, string) (*PlanHoldingLink, error)
 	UpsertPlanLink(context.Context, *PlanHoldingLink) error
 	DeletePlanLink(context.Context, string, string, string, string) (bool, error)
+	ListFundCategories(context.Context) ([]FundCategory, error)
+	GetFundCategory(context.Context, string) (*FundCategory, error)
+	UpsertFundCategory(context.Context, *FundCategory) error
+	DeleteFundCategory(context.Context, string) (bool, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error

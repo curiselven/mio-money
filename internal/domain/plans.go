@@ -59,6 +59,15 @@ type PlanHoldingLink struct {
 	UpdatedAt         time.Time `json:"updated_at"`
 }
 
+// FundCategory assigns one fund code to a fixed category. It is global by code:
+// both plan accounts and every external holding see the same classification.
+type FundCategory struct {
+	Code      string    `json:"code"`
+	Category  int       `json:"category"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type PlanExternalHolding struct {
 	AccountID        string `json:"account_id"`
 	AccountName      string `json:"account_name"`
@@ -81,6 +90,8 @@ type PlanExternalHolding struct {
 type PlanItemProgress struct {
 	Code             string                `json:"code"`
 	Name             string                `json:"name"`
+	Category         int                   `json:"category"`
+	CategoryName     string                `json:"category_name"`
 	TargetUnits      string                `json:"target_units"`
 	MyUnits          *string               `json:"my_units"`
 	MyUnitsNote      string                `json:"my_units_note,omitempty"`
@@ -158,6 +169,30 @@ const (
 	maxPlanNameRunes = 60
 	maxUnitNoteRunes = 500
 )
+
+// planCategoryNames is the fixed owner-defined order. The slice index plus one
+// is the stored category number.
+var planCategoryNames = [...]string{
+	"现金", "A 股", "境内债券", "海外新兴市场股票",
+	"海外债券", "海外成熟市场股票", "原油", "黄金",
+}
+
+const unclassifiedCategoryName = "未分类"
+
+func planCategoryName(category int) string {
+	if category >= 1 && category <= len(planCategoryNames) {
+		return planCategoryNames[category-1]
+	}
+	return unclassifiedCategoryName
+}
+
+// categorySortRank puts the eight known categories first, unclassified last.
+func categorySortRank(category int) int {
+	if category >= 1 && category <= len(planCategoryNames) {
+		return category
+	}
+	return len(planCategoryNames) + 1
+}
 
 var (
 	unitPattern     = regexp.MustCompile(`^\d{1,12}(?:\.\d{1,2})?$`)
@@ -337,6 +372,7 @@ type planContext struct {
 	links          map[string][]PlanHoldingLink
 	linksByHolding map[string][]PlanHoldingLink
 	linkTotals     map[string]*big.Rat
+	categories     map[string]int
 }
 
 func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
@@ -364,6 +400,10 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 	if err != nil {
 		return nil, err
 	}
+	categories, err := s.repo.ListFundCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
 	pc := &planContext{
 		accounts:       make(map[string]Account, len(accounts)),
 		snapshots:      make(map[string]*Snapshot, len(snapshots)),
@@ -374,6 +414,7 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 		links:          make(map[string][]PlanHoldingLink),
 		linksByHolding: make(map[string][]PlanHoldingLink, len(links)),
 		linkTotals:     make(map[string]*big.Rat, len(links)),
+		categories:     make(map[string]int, len(categories)),
 	}
 	for _, account := range accounts {
 		pc.accounts[account.ID] = account
@@ -406,6 +447,9 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 			pc.linkTotals[key] = new(big.Rat)
 		}
 		pc.linkTotals[key].Add(pc.linkTotals[key], storedUnits(link.Units))
+	}
+	for _, category := range categories {
+		pc.categories[category.Code] = category.Category
 	}
 	return pc, nil
 }
@@ -536,9 +580,12 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		if hasBaseline {
 			percent = percentOf(total, target)
 		}
+		category := pc.categories[code]
 		item := PlanItemProgress{
 			Code:             code,
 			Name:             name,
+			Category:         category,
+			CategoryName:     planCategoryName(category),
 			TargetUnits:      formatUnits(target),
 			MyUnits:          myUnitsText,
 			MyUnitsNote:      myNote,
@@ -560,17 +607,20 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		myTotal.Add(myTotal, myUnits)
 		externalTotal.Add(externalTotal, externalUnits)
 	}
-	// Current market value, largest first; funds without a positive value in
-	// the latest confirmed snapshot come last. Ties go by fund code.
+	// Categories follow the owner's fixed 1→8 order with unclassified last.
+	// Inside a category, larger target first, then larger total, then code.
 	sort.SliceStable(progress.Items, func(i, j int) bool {
 		a, b := progress.Items[i], progress.Items[j]
-		hasValueA := a.InSnapshot && a.MarketValueCents > 0
-		hasValueB := b.InSnapshot && b.MarketValueCents > 0
-		if hasValueA != hasValueB {
-			return hasValueA
+		if rankA, rankB := categorySortRank(a.Category), categorySortRank(b.Category); rankA != rankB {
+			return rankA < rankB
 		}
-		if a.MarketValueCents != b.MarketValueCents {
-			return a.MarketValueCents > b.MarketValueCents
+		targetA, targetB := storedUnits(a.TargetUnits), storedUnits(b.TargetUnits)
+		if cmp := targetA.Cmp(targetB); cmp != 0 {
+			return cmp > 0
+		}
+		totalA, totalB := storedUnits(a.TotalUnits), storedUnits(b.TotalUnits)
+		if cmp := totalA.Cmp(totalB); cmp != 0 {
+			return cmp > 0
 		}
 		return a.Code < b.Code
 	})
@@ -995,6 +1045,39 @@ func (s *Service) planCodeKnown(ctx context.Context, planAccountID, code string)
 		}
 	}
 	return false, nil
+}
+
+// SetFundCategory assigns one global category to a fund code. Category 0 clears
+// the classification so the code shows as unclassified; 1..8 use the owner's
+// fixed order.
+func (s *Service) SetFundCategory(ctx context.Context, code string, category int) (*FundCategory, error) {
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	if category < 0 || category > len(planCategoryNames) {
+		return nil, fmt.Errorf("类别须为 0（未分类）或 1-%d", len(planCategoryNames))
+	}
+	if category == 0 {
+		if _, err := s.repo.DeleteFundCategory(ctx, fundCode); err != nil {
+			return nil, err
+		}
+		return &FundCategory{Code: fundCode, Category: 0}, nil
+	}
+	now := s.now().UTC()
+	if err := s.repo.UpsertFundCategory(ctx, &FundCategory{
+		Code: fundCode, Category: category, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	saved, err := s.repo.GetFundCategory(ctx, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if saved == nil {
+		saved = &FundCategory{Code: fundCode, Category: category, CreatedAt: now, UpdatedAt: now}
+	}
+	return saved, nil
 }
 
 // LinkPlanHolding links one external account holding, matched by account and

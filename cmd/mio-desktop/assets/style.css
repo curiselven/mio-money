@@ -2036,6 +2036,27 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .plan-table .account-name > strong { display: block; }
 .plan-table .account-name .hint,
 .plan-table td.num .hint { display: block; margin-top: var(--space-0-5); }
+.plan-category-row td {
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-soft);
+  border-top: 1px solid var(--line);
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+.plan-category-name { margin-right: var(--space-2); color: var(--ink-strong); font-weight: 600; }
+.plan-category-sum { font-variant-numeric: tabular-nums; }
+.plan-category-select {
+  width: 100%;
+  max-width: 100%;
+  margin-top: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
 .plan-name-actions { margin-top: var(--space-1); }
 .plan-table .plan-inline { display: block; }
 .plan-table .plan-inline .in { width: 100%; }

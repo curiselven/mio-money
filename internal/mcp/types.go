@@ -165,6 +165,11 @@ type SetPlanUnitsInput struct {
 	Note     string `json:"note,omitempty" jsonschema:"optional note stored with the current count"`
 }
 
+type SetFundCategoryInput struct {
+	Code     string `json:"code" jsonschema:"fund code; the category is global across every plan account and external holding with this code"`
+	Category int    `json:"category" jsonschema:"1 现金, 2 A 股, 3 境内债券, 4 海外新兴市场股票, 5 海外债券, 6 海外成熟市场股票, 7 原油, 8 黄金; 0 clears the classification so the fund shows as 未分类"`
+}
+
 type LinkPlanHoldingInput struct {
 	PlanID    string `json:"plan_id,omitempty" jsonschema:"plan account id; marking it as a 长赢 plan account if it is not one yet"`
 	PlanName  string `json:"plan_name,omitempty" jsonschema:"exact plan account name; ignored when plan_id is given"`

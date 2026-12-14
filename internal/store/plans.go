@@ -9,10 +9,10 @@ import (
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-// PlansSchemaVersion is the migration that lets one external holding split its
-// 份 across several plan funds. A read-only server only exposes plan tools when
-// the database is at least this version.
-const PlansSchemaVersion = 19
+// PlansSchemaVersion is the migration that adds global fund categories used by
+// plan progress. A read-only server only exposes plan tools when the database
+// is at least this version.
+const PlansSchemaVersion = 20
 
 const selectPlanAccount = `SELECT account_id, base_units, unit_cents, created_at, updated_at FROM plan_accounts`
 const selectPlanTarget = `SELECT account_id, code, name, target_units, created_at, updated_at FROM plan_targets`

@@ -173,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != 19 {
+	if version != 20 {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -569,7 +569,7 @@ func TestPlanBaseUnitsMigrationKeepsRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) < 19 {
+	if len(files) < 20 {
 		t.Fatalf("migrations = %d", len(files))
 	}
 	for _, file := range files {
@@ -724,5 +724,87 @@ func TestPlanHoldingLinkMigrationKeepsRows(t *testing.T) {
 		(external_account_id, code, plan_account_id, plan_code, units, created_at, updated_at)
 		VALUES ('acc_snowball', '000001', 'acc_plan_150', '000001', '0.5', ?, ?)`, now, now); err == nil {
 		t.Fatal("duplicate four-column link was accepted")
+	}
+}
+
+// 0020 seeds the owner's initial fund-code categories and lets new codes be
+// added or cleared.
+func TestPlanFundCategoryMigrationSeedsCodes(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v19.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 19 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.Exec(`INSERT INTO schema_version(version, applied_at) VALUES (19, '` + now + `')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	categories, err := st.ListFundCategories(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(categories) != 47 {
+		t.Fatalf("seeded categories = %d, want 47", len(categories))
+	}
+	byCode := map[string]int{}
+	for _, category := range categories {
+		byCode[category.Code] = category.Category
+	}
+	for code, want := range map[string]int{
+		"000509": 1, "000051": 2, "000369": 6, "501018": 7, "000216": 8,
+	} {
+		if byCode[code] != want {
+			t.Fatalf("category %s = %d, want %d", code, byCode[code], want)
+		}
+	}
+	if categories[0].Category != 1 || categories[len(categories)-1].Category != 8 {
+		t.Fatalf("categories not ordered 1→8: first=%+v last=%+v", categories[0], categories[len(categories)-1])
+	}
+
+	saved := &domain.FundCategory{
+		Code: "999999", Category: 4, CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := st.UpsertFundCategory(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetFundCategory(ctx, "999999")
+	if err != nil || got == nil || got.Category != 4 {
+		t.Fatalf("new category = %+v, err = %v", got, err)
+	}
+	if removed, err := st.DeleteFundCategory(ctx, "999999"); err != nil || !removed {
+		t.Fatalf("delete category = %v, err = %v", removed, err)
+	}
+	if got, err := st.GetFundCategory(ctx, "999999"); err != nil || got != nil {
+		t.Fatalf("category after delete = %+v, err = %v", got, err)
 	}
 }

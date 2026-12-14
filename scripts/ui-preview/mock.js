@@ -771,13 +771,8 @@
       gap_units: "23.95", percent: 42.98,
       items: [
         {
-          code: "000003", name: "虚构稳健债券", target_units: "10", in_snapshot: true,
-          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
-          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
-          quantity: "68000", market_value_cents: w(820933.5), external: [],
-        },
-        {
-          code: "000001", name: "虚构成长混合", target_units: "20", in_snapshot: true,
+          code: "000001", name: "虚构成长混合", category: 2, category_name: "A 股",
+          target_units: "20", in_snapshot: true,
           my_units: "8.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
           quantity: "32000.50", market_value_cents: w(684205.5),
@@ -791,7 +786,15 @@
           ],
         },
         {
-          code: "000002", name: "虚构消费", target_units: "12", in_snapshot: true,
+          code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券",
+          target_units: "10", in_snapshot: true,
+          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
+          external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
+          quantity: "68000", market_value_cents: w(820933.5), external: [],
+        },
+        {
+          code: "000002", name: "虚构消费", category: 0, category_name: "未分类",
+          target_units: "12", in_snapshot: true,
           my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "0", total_units: "3", gap_units: "9", percent: 25,
           quantity: "12000", market_value_cents: w(120000), external: [],
@@ -804,7 +807,8 @@
       target_units: "2", my_units: "1.5", external_units: "0.55", total_units: "2.05",
       gap_units: "-0.05",
       items: [{
-        code: "510002", name: "虚构红利ETF", target_units: "2", in_snapshot: true,
+        code: "510002", name: "虚构红利ETF", category: 6, category_name: "海外成熟市场股票",
+        target_units: "2", in_snapshot: true,
         my_units: "1.5", external_units: "0.55", total_units: "2.05", gap_units: "-0.05",
         quantity: "188000", market_value_cents: w(612340.6),
         external: [{

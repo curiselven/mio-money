@@ -135,7 +135,7 @@ func TestGrantMigrationIsRepeatable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 19 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if _, err := st.CreateGrant(ctx, "grt_keep", "默认", store.GrantKindOther, "fictional-token-0123456789", time.Now().UTC()); err != nil {

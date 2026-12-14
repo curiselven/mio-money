@@ -12,26 +12,27 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 5
+const ExportFormatVersion = 6
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
 // deliberately absent. 长赢 plan accounts include their targets, manual 份 and
 // external holding links.
 type ExportDocument struct {
-	Format           string                   `json:"format"`
-	FormatVersion    int                      `json:"format_version"`
-	ExportedAt       string                   `json:"exported_at"`
-	SchemaVersion    int                      `json:"schema_version"`
-	Accounts         []domain.Account         `json:"accounts"`
-	Purposes         []domain.Purpose         `json:"purposes"`
-	Snapshots        []domain.Snapshot        `json:"snapshots"`
-	Loans            []domain.LoanTerms       `json:"loans"`
-	LoanHistories    []domain.LoanHistory     `json:"loan_histories"`
-	PlanAccounts     []domain.PlanAccount     `json:"plan_accounts"`
-	PlanTargets      []domain.PlanTarget      `json:"plan_targets"`
-	PlanUnits        []domain.PlanUnit        `json:"plan_units"`
-	PlanHoldingLinks []domain.PlanHoldingLink `json:"plan_holding_links"`
+	Format             string                   `json:"format"`
+	FormatVersion      int                      `json:"format_version"`
+	ExportedAt         string                   `json:"exported_at"`
+	SchemaVersion      int                      `json:"schema_version"`
+	Accounts           []domain.Account         `json:"accounts"`
+	Purposes           []domain.Purpose         `json:"purposes"`
+	Snapshots          []domain.Snapshot        `json:"snapshots"`
+	Loans              []domain.LoanTerms       `json:"loans"`
+	LoanHistories      []domain.LoanHistory     `json:"loan_histories"`
+	PlanAccounts       []domain.PlanAccount     `json:"plan_accounts"`
+	PlanTargets        []domain.PlanTarget      `json:"plan_targets"`
+	PlanUnits          []domain.PlanUnit        `json:"plan_units"`
+	PlanHoldingLinks   []domain.PlanHoldingLink `json:"plan_holding_links"`
+	PlanFundCategories []domain.FundCategory    `json:"plan_fund_categories"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -45,18 +46,19 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	defer tx.Rollback()
 
 	doc := &ExportDocument{
-		Format:           ExportFormat,
-		FormatVersion:    ExportFormatVersion,
-		ExportedAt:       time.Now().UTC().Format(time.RFC3339),
-		Accounts:         []domain.Account{},
-		Purposes:         []domain.Purpose{},
-		Snapshots:        []domain.Snapshot{},
-		Loans:            []domain.LoanTerms{},
-		LoanHistories:    []domain.LoanHistory{},
-		PlanAccounts:     []domain.PlanAccount{},
-		PlanTargets:      []domain.PlanTarget{},
-		PlanUnits:        []domain.PlanUnit{},
-		PlanHoldingLinks: []domain.PlanHoldingLink{},
+		Format:             ExportFormat,
+		FormatVersion:      ExportFormatVersion,
+		ExportedAt:         time.Now().UTC().Format(time.RFC3339),
+		Accounts:           []domain.Account{},
+		Purposes:           []domain.Purpose{},
+		Snapshots:          []domain.Snapshot{},
+		Loans:              []domain.LoanTerms{},
+		LoanHistories:      []domain.LoanHistory{},
+		PlanAccounts:       []domain.PlanAccount{},
+		PlanTargets:        []domain.PlanTarget{},
+		PlanUnits:          []domain.PlanUnit{},
+		PlanHoldingLinks:   []domain.PlanHoldingLink{},
+		PlanFundCategories: []domain.FundCategory{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -248,6 +250,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.PlanHoldingLinks = append(doc.PlanHoldingLinks, *link)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectFundCategory+` ORDER BY category, code`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		category, err := scanFundCategory(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.PlanFundCategories = append(doc.PlanFundCategories, *category)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

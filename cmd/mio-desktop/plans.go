@@ -46,6 +46,12 @@ func (s *PlanService) SetUnits(accountID, code, units, note string) (*domain.Pla
 	return s.svc.SetPlanUnits(context.Background(), accountID, code, units, note)
 }
 
+// SetCategory assigns the global category of one fund code. Category 0 clears
+// it so the fund shows as 未分类.
+func (s *PlanService) SetCategory(code string, category int) (*domain.FundCategory, error) {
+	return s.svc.SetFundCategory(context.Background(), code, category)
+}
+
 // Link adds or updates an external holding link. Empty units uses the cost or
 // market-value suggestion on the first link.
 func (s *PlanService) Link(planAccountID, planCode, accountID, code, units string) (*domain.PlanProgress, error) {

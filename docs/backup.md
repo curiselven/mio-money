@@ -75,9 +75,9 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
 ```json
 {
   "format": "mio-money-export",
-  "format_version": 5,
+  "format_version": 6,
   "exported_at": "RFC3339",
-  "schema_version": 19,
+  "schema_version": 20,
   "accounts": [],
   "purposes": [],
   "snapshots": [],
@@ -86,12 +86,13 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
   "plan_accounts": [],
   "plan_targets": [],
   "plan_units": [],
-  "plan_holding_links": []
+  "plan_holding_links": [],
+  "plan_fund_categories": []
 }
 ```
 
 - 包含全部账户（含已归档）和全部快照（含 pending / confirmed / rejected / undone）及其持仓明细。
-- 包含长赢计划账户标记、每个品种的目标份数、且慢手填份数和外部持仓关联；份数是十进制字符串。计划账户的 `base_units` 可以为 `null`，表示不设总份数上限。`plan_holding_links` 按 (外部账户, 基金代码, 计划账户, 品种代码) 唯一，同一笔外部持仓可以有多条拆份关联。
+- 包含长赢计划账户标记、每个品种的目标份数、且慢手填份数和外部持仓关联；份数是十进制字符串。计划账户的 `base_units` 可以为 `null`，表示不设总份数上限。`plan_holding_links` 按 (外部账户, 基金代码, 计划账户, 品种代码) 唯一，同一笔外部持仓可以有多条拆份关联。`plan_fund_categories` 按基金代码保存全局类别（1 现金、2 A 股、3 境内债券、4 海外新兴市场股票、5 海外债券、6 海外成熟市场股票、7 原油、8 黄金），同一个代码在所有计划账户和外部持仓里共用；没有记录的代码显示为未分类。
 - 金额是整数分，份额是十进制字符串，日期是 ISO 格式。
 - 所有表在同一个只读事务里读取，文档内部是一致的。
 - 不包含内容模块、`content_changes`、`module_settings`、偏好、`purpose_changes`、MCP 凭据和 `audit_log`。

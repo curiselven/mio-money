@@ -352,7 +352,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_plan_progress",
-		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by current market value, largest first, with funds that lack a positive value in the latest confirmed snapshot last. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored outside snapshots; each link is keyed by external account + fund code + plan fund, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
+		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, its category (category and category_name), the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by category 1→8 with 未分类 last, then by target 份 largest first, then total 份 largest first, then fund code. Categories are global by fund code and can be changed with set_fund_category. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored outside snapshots; each link is keyed by external account + fund code + plan fund, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PlanProgressInput) (*sdk.CallToolResult, PlanProgressOutput, error) {
 		if in.PlanID != "" || in.PlanName != "" {
 			plan, err := svc.ResolvePlanAccount(ctx, in.PlanID, in.PlanName)
@@ -429,5 +429,16 @@ func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 			return nil, domain.PlanProgress{}, err
 		}
 		return nil, *progress, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_fund_category",
+		Description: "Assign a global category to a fund code. Categories are 1 现金, 2 A 股, 3 境内债券, 4 海外新兴市场股票, 5 海外债券, 6 海外成熟市场股票, 7 原油, 8 黄金; 0 clears the classification so the fund shows as 未分类. The category is shared by every plan account and external holding with that code, and get_plan_progress orders funds by category then target 份 descending.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetFundCategoryInput) (*sdk.CallToolResult, domain.FundCategory, error) {
+		saved, err := svc.SetFundCategory(ctx, in.Code, in.Category)
+		if err != nil {
+			return nil, domain.FundCategory{}, err
+		}
+		return nil, *saved, nil
 	})
 }

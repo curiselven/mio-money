@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  completion, eligiblePlanAccounts, formatHundredths, formatUnits,
-  gapState, linkedPlanLabel, planAccountInput, planChangeSummary, planChangeValue,
-  planLinkFor, planSetupState, remainingUnits, sameCodeCandidates, sortPlanItems,
+  completion, eligiblePlanAccounts, formatHundredths, formatUnits, groupPlanItems,
+  gapState, linkedPlanLabel, planAccountInput, planCategoryOptions, planChangeSummary,
+  planChangeValue, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
   suggestedUnits, unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
@@ -43,16 +43,30 @@ test("completion keeps the actual percent and clamps the bar", () => {
   assert.equal(completion("0", "0"), null);
 });
 
-test("sorts by current market value, largest first, with missing amounts last", () => {
-  const sorted = sortPlanItems([
-    { code: "000003", in_snapshot: true, market_value_cents: 120000 },
-    { code: "000001", in_snapshot: true, market_value_cents: 500 },
-    { code: "000002", in_snapshot: true, market_value_cents: 120000 },
-    { code: "000004", in_snapshot: false, market_value_cents: 0 },
-    { code: "000005", in_snapshot: true, market_value_cents: 0 },
+test("lists categories 1→8 after 未分类", () => {
+  assert.deepEqual(planCategoryOptions().map(option => option.label), [
+    "未分类", "现金", "A 股", "境内债券", "海外新兴市场股票",
+    "海外债券", "海外成熟市场股票", "原油", "黄金",
   ]);
-  assert.deepEqual(sorted.map(item => item.code),
-    ["000002", "000003", "000001", "000004", "000005"]);
+});
+
+test("groups by category 1→8, then target 份 and total 份 descending, then code", () => {
+  const groups = groupPlanItems([
+    { code: "000010", category: 0, target_units: "99", total_units: "99" },
+    { code: "000005", category: 3, target_units: "10", total_units: "20" },
+    { code: "000002", category: 2, target_units: "20", total_units: "5" },
+    { code: "000001", category: 2, target_units: "20", total_units: "8" },
+    { code: "000003", category: 2, target_units: "5", total_units: "50" },
+    { code: "000004", category: 2, target_units: "20", total_units: "8" },
+  ]);
+  assert.deepEqual(groups.map(group => group.name), ["A 股", "境内债券", "未分类"]);
+  assert.deepEqual(groups[0].items.map(item => item.code), ["000001", "000004", "000002", "000003"]);
+  assert.equal(groups[0].target_units, "65");
+  assert.equal(groups[0].total_units, "71");
+  assert.equal(groups[1].target_units, "10");
+  assert.equal(groups[1].total_units, "20");
+  assert.equal(groups[2].target_units, "99");
+  assert.equal(groups[2].total_units, "99");
 });
 
 test("summarizes and validates staged plan edits", () => {

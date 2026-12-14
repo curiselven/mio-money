@@ -51,22 +51,75 @@ export function completion(totalText, targetText) {
   return { percent, value: Math.min(100, Math.max(0, percent)) };
 }
 
-// 品种对比默认按当前持仓金额（最新已确认快照的市值）从大到小；没有持仓或金额
-// 不为正的排最后，同金额按基金代码排。后端 get_plan_progress 用同一规则。
-export function sortPlanItems(items) {
-  const hasAmount = item => item?.in_snapshot === true &&
-    Number.isFinite(item.market_value_cents) && item.market_value_cents > 0;
-  return [...(items || [])].sort((a, b) => {
-    const hasA = hasAmount(a);
-    const hasB = hasAmount(b);
-    if (hasA !== hasB) return hasA ? -1 : 1;
-    const amountA = hasA ? a.market_value_cents : 0;
-    const amountB = hasB ? b.market_value_cents : 0;
-    if (amountA !== amountB) return amountB - amountA;
-    const codeA = String(a.code ?? "");
-    const codeB = String(b.code ?? "");
+// 长赢品种的固定类别顺序，编号与后端、迁移 0020 一致。
+export const planCategories = [
+  { value: 1, label: "现金" },
+  { value: 2, label: "A 股" },
+  { value: 3, label: "境内债券" },
+  { value: 4, label: "海外新兴市场股票" },
+  { value: 5, label: "海外债券" },
+  { value: 6, label: "海外成熟市场股票" },
+  { value: 7, label: "原油" },
+  { value: 8, label: "黄金" },
+];
+
+// 未分类（0）排在固定类别之后，仍然可选。
+export function planCategoryOptions() {
+  return [{ value: 0, label: "未分类" }, ...planCategories];
+}
+
+export function planCategoryLabel(category) {
+  return planCategories.find(entry => entry.value === Number(category))?.label ?? "未分类";
+}
+
+function categoryRank(category) {
+  const value = Number(category);
+  return Number.isInteger(value) && value >= 1 && value <= planCategories.length
+    ? value
+    : planCategories.length + 1;
+}
+
+// 按类别 1→8 分组，未分类最后；组内目标份数从大到小，目标相同再按合计份数、
+// 再按基金代码。后端 get_plan_progress 用同一规则，分组函数只负责展示和合计。
+export function groupPlanItems(items) {
+  const sorted = [...(items || [])].sort((a, b) => {
+    const rankA = categoryRank(a?.category);
+    const rankB = categoryRank(b?.category);
+    if (rankA !== rankB) return rankA - rankB;
+    const targetA = unitsHundredths(a?.target_units) ?? 0;
+    const targetB = unitsHundredths(b?.target_units) ?? 0;
+    if (targetA !== targetB) return targetB - targetA;
+    const totalA = unitsHundredths(a?.total_units) ?? 0;
+    const totalB = unitsHundredths(b?.total_units) ?? 0;
+    if (totalA !== totalB) return totalB - totalA;
+    const codeA = String(a?.code ?? "");
+    const codeB = String(b?.code ?? "");
     return codeA < codeB ? -1 : codeA > codeB ? 1 : 0;
   });
+  const groups = [];
+  for (const item of sorted) {
+    const category = categoryRank(item?.category) <= planCategories.length
+      ? Number(item.category)
+      : 0;
+    let group = groups[groups.length - 1];
+    if (!group || group.category !== category) {
+      group = {
+        category, name: category ? planCategoryLabel(category) : "未分类",
+        items: [], targetHundredths: 0, totalHundredths: 0,
+      };
+      groups.push(group);
+    }
+    group.items.push(item);
+    group.targetHundredths += unitsHundredths(item?.target_units) ?? 0;
+    group.totalHundredths += unitsHundredths(item?.total_units) ?? 0;
+  }
+  return groups.map(group => ({
+    category: group.category,
+    name: group.name,
+    items: group.items,
+    target_units: formatHundredths(group.targetHundredths),
+    total_units: formatHundredths(group.totalHundredths),
+  }));
 }
 
 // 保存条按字段汇总未保存改动。

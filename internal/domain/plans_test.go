@@ -164,40 +164,54 @@ func TestPlanProgressCountsEachSourceSeparately(t *testing.T) {
 		progress.TargetUnits != "32" || progress.GapUnits != "21.5" {
 		t.Fatalf("plan totals = %+v", progress)
 	}
-	// 当前持仓金额大的品种排在最前。
+	// 未分类时按目标份数倒序：000001 目标 20，排在目标 12 的 000002 前面。
 	if len(progress.Items) != 2 || progress.Items[0].Code != "000001" || progress.Items[1].Code != "000002" {
 		t.Fatalf("items = %+v", progress.Items)
 	}
 }
 
-// 品种对比按当前持仓金额倒序；没有持仓或金额缺失的排最后，同金额按基金代码。
-func TestPlanProgressOrdersByMarketValue(t *testing.T) {
+// 品种对比按类别 1→8 分组，未分类最后；组内目标份数倒序，相同再按合计份数、
+// 再按基金代码。
+func TestPlanProgressGroupsByCategory(t *testing.T) {
 	svc := newTestService(t)
 	ctx := context.Background()
 	plan := newFundAccount(t, svc, "虚构长赢排序")
-	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{
-		{Name: "虚构甲", Code: "000001", MarketValueCents: 100_000},
-		{Name: "虚构乙", Code: "000002", MarketValueCents: 300_000},
-		{Name: "虚构丙", Code: "000003", MarketValueCents: 100_000},
-		{Name: "虚构丁", Code: "000004", MarketValueCents: 0},
-	})
 	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, nil, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{
-		{Code: "000001", TargetUnits: "1"},
-		{Code: "000002", TargetUnits: "1"},
-		{Code: "000003", TargetUnits: "1"},
-		{Code: "000004", TargetUnits: "1"},
-		{Code: "000005", TargetUnits: "1"},
-	}}); err != nil {
+	targets := []domain.PlanTarget{
+		{Code: "000010", TargetUnits: "99"},
+		{Code: "000005", TargetUnits: "10"},
+		{Code: "000002", TargetUnits: "20"},
+		{Code: "000001", TargetUnits: "20"},
+		{Code: "000003", TargetUnits: "5"},
+		{Code: "000004", TargetUnits: "20"},
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: targets}); err != nil {
 		t.Fatal(err)
+	}
+	units := map[string]string{
+		"000010": "99", "000005": "20", "000002": "5",
+		"000001": "8", "000003": "50", "000004": "8",
+	}
+	for code, value := range units {
+		if _, err := svc.SetPlanUnits(ctx, plan.ID, code, value, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	categories := map[string]int{
+		"000010": 0, "000005": 3, "000002": 2, "000001": 2, "000003": 2, "000004": 2,
+	}
+	for code, category := range categories {
+		if _, err := svc.SetFundCategory(ctx, code, category); err != nil {
+			t.Fatal(err)
+		}
 	}
 	progress, err := svc.PlanProgress(ctx, plan.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"000002", "000001", "000003", "000004", "000005"}
+	want := []string{"000001", "000004", "000002", "000003", "000005", "000010"}
 	if len(progress.Items) != len(want) {
 		t.Fatalf("items = %+v", progress.Items)
 	}
@@ -205,6 +219,62 @@ func TestPlanProgressOrdersByMarketValue(t *testing.T) {
 		if progress.Items[i].Code != code {
 			t.Fatalf("items[%d] = %s, want %s (%+v)", i, progress.Items[i].Code, code, progress.Items)
 		}
+	}
+	if got := progress.Items[0]; got.Category != 2 || got.CategoryName != "A 股" {
+		t.Fatalf("category fields = %+v", got)
+	}
+	if got := progress.Items[4]; got.Category != 3 || got.CategoryName != "境内债券" {
+		t.Fatalf("category fields = %+v", got)
+	}
+	if got := progress.Items[5]; got.Category != 0 || got.CategoryName != "未分类" {
+		t.Fatalf("unclassified fields = %+v", got)
+	}
+}
+
+// 类别按基金代码全局保存：另一个计划账户看到同一类别；传 0 清除分类。
+func TestFundCategoryIsGlobalAndClearable(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	first := newFundAccount(t, svc, "虚构长赢-150")
+	second := newFundAccount(t, svc, "虚构长赢-S")
+	for _, account := range []*domain.Account{first, second} {
+		if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: account.ID, Items: []domain.PlanTarget{{
+			Code: "000001", Name: "虚构医疗", TargetUnits: "10",
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := svc.SetFundCategory(ctx, "000001", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.Category != 4 || saved.Code != "000001" {
+		t.Fatalf("saved category = %+v", saved)
+	}
+	for _, account := range []*domain.Account{first, second} {
+		progress, err := svc.PlanProgress(ctx, account.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := progressItem(t, progress, "000001"); got.Category != 4 || got.CategoryName != "海外新兴市场股票" {
+			t.Fatalf("plan category = %+v", got)
+		}
+	}
+	if _, err := svc.SetFundCategory(ctx, "000001", 0); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := svc.PlanProgress(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := progressItem(t, progress, "000001"); got.Category != 0 || got.CategoryName != "未分类" {
+		t.Fatalf("cleared category = %+v", got)
+	}
+	if _, err := svc.SetFundCategory(ctx, "000001", 9); err == nil {
+		t.Fatal("category 9 was accepted")
+	}
+	if _, err := svc.SetFundCategory(ctx, "bad code!", 1); err == nil {
+		t.Fatal("invalid fund code was accepted")
 	}
 }
 
