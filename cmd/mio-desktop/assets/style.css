@@ -2439,3 +2439,37 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   .member-asset-row .member-account-count { grid-column: 1 / -1; text-align: left; }
   .family-member-add { align-items: stretch; flex-direction: column; }
 }
+
+/* 指数页：行情只读，按 3 年 PE 百分位排序 */
+#indexes-view > .panel { margin-top: var(--space-3); }
+.index-table { table-layout: fixed; min-width: 0; }
+.index-table th { white-space: normal; }
+.index-table td { vertical-align: middle; }
+.index-col-name { width: 18%; }
+.index-col-point { width: 13%; }
+.index-col-change { width: 10%; }
+.index-col-valuation { width: 10%; }
+.index-col-percentile { width: 19%; }
+.index-col-holding { width: 20%; }
+.index-name-cell strong { display: block; color: var(--ink-strong); }
+.index-name-cell .hint,
+.index-holding-cell .hint { display: block; margin-top: var(--space-0-5); color: var(--faint); }
+.index-holding-cell { white-space: normal; text-align: right; }
+.index-holding-cell strong {
+  display: block;
+  color: var(--ink-strong);
+  font-variant-numeric: tabular-nums;
+}
+.index-percentile-cell { white-space: nowrap; }
+.index-percentile-label { margin-right: var(--space-2); }
+.index-percentile-bar {
+  display: inline-block;
+  width: calc(var(--account-action-col) / 2);
+  height: var(--space-2);
+  vertical-align: middle;
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.index-percentile-bar i { display: block; height: 100%; background: var(--gold); }
+#indexes-view .empty { display: grid; gap: var(--space-1); padding: var(--space-7) var(--space-4); text-align: center; }

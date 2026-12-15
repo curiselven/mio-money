@@ -47,6 +47,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
 		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding", "set_fund_category", "set_fund_index",
+		"submit_index_quotes", "get_index_quotes",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))

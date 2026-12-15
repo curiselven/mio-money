@@ -82,7 +82,8 @@ func ServeReadOnly(ctx context.Context, ln net.Listener, dbPath, token string, r
 		cfg.Auth = legacyToken(token)
 	}
 	return serveMCP(ctx, ln, dbPath,
-		mcp.NewReadOnlyServer(domain.NewService(st, 0), st, recorder, version >= store.PlansSchemaVersion),
+		mcp.NewReadOnlyServer(domain.NewService(st, 0), st, recorder,
+			version >= store.PlansSchemaVersion, version >= store.IndexQuotesSchemaVersion),
 		cfg, readOnlyProof, ready)
 }
 

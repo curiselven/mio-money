@@ -184,3 +184,26 @@ type LinkPlanHoldingInput struct {
 	Units     string `json:"units,omitempty" jsonschema:"owner-declared 份 for this plan fund; omit on the first link to use a cost or market-value suggestion, required once the holding is linked elsewhere"`
 	Unlink    bool   `json:"unlink,omitempty" jsonschema:"remove only this plan fund's link instead of adding one"`
 }
+
+type IndexQuoteInput struct {
+	IndexName      string   `json:"index_name" jsonschema:"index name matching plan_fund_indexes.index_name, e.g. 沪深300"`
+	AsOf           string   `json:"as_of" jsonschema:"data date, YYYY-MM-DD"`
+	Close          *float64 `json:"close,omitempty" jsonschema:"latest index point; omit when unavailable"`
+	ChangePct      *float64 `json:"change_pct,omitempty" jsonschema:"daily change in percent, e.g. -0.17; omit when unavailable"`
+	PETTM          *float64 `json:"pe_ttm,omitempty" jsonschema:"PE(TTM); omit for indices without valuation, such as bond or commodity indices"`
+	PB             *float64 `json:"pb,omitempty" jsonschema:"PB; omit when unavailable"`
+	PEPercentile3Y *float64 `json:"pe_percentile_3y,omitempty" jsonschema:"3-year PE historical percentile, 0-100; omit when unavailable"`
+}
+
+type SubmitIndexQuotesInput struct {
+	Source string            `json:"source" jsonschema:"data source, e.g. 妙想（东方财富）"`
+	Items  []IndexQuoteInput `json:"items" jsonschema:"quotes to upsert; each (index_name, as_of) replaces the stored row"`
+}
+
+type GetIndexQuotesInput struct {
+	IndexName string `json:"index_name,omitempty" jsonschema:"optional index name; when given, returns that index's history ordered by as_of instead of the latest quote per index"`
+}
+
+type IndexQuotesOutput struct {
+	Quotes []domain.IndexQuote `json:"quotes"`
+}

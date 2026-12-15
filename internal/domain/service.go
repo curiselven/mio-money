@@ -46,6 +46,9 @@ type Repo interface {
 	GetFundIndex(context.Context, string) (*FundIndex, error)
 	UpsertFundIndex(context.Context, *FundIndex) error
 	DeleteFundIndex(context.Context, string) (bool, error)
+	UpsertIndexQuotes(context.Context, []IndexQuote) error
+	LatestIndexQuotes(context.Context) ([]IndexQuote, error)
+	ListIndexQuotes(context.Context, string) ([]IndexQuote, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error

@@ -171,12 +171,15 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 
 // NewReadOnlyServer exposes read tools over a read-only connection. plans is
 // false for databases older than the investment-plan migration, where the
-// plan tables do not exist yet.
-func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans bool) *sdk.Server {
+// plan tables do not exist yet; quotes is false before index_quotes exists.
+func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans, quotes bool) *sdk.Server {
 	server := queryServer(svc, recorder)
 	bindContentTools(server, st, false)
 	if plans {
 		bindPlanReadTool(server, svc)
+	}
+	if quotes {
+		bindIndexQuoteReadTool(server, svc)
 	}
 	return server
 }
@@ -373,8 +376,43 @@ func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
 	})
 }
 
+// bindIndexQuoteReadTool is shared by the writable and migrated read-only
+// servers.
+func bindIndexQuoteReadTool(server *sdk.Server, svc *domain.Service) {
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "get_index_quotes",
+		Description: "Read stored index market data. Without index_name it returns the latest quote per index (point, daily change, PE(TTM), PB, 3-year PE percentile, source, as_of, fetched_at), metrics omitted when the index has none. With index_name it returns that index's rows ordered by as_of, so an Agent can see the accumulated history before writing today's quote.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in GetIndexQuotesInput) (*sdk.CallToolResult, IndexQuotesOutput, error) {
+		quotes, err := svc.IndexQuotes(ctx, in.IndexName)
+		if err != nil {
+			return nil, IndexQuotesOutput{}, err
+		}
+		return nil, IndexQuotesOutput{Quotes: quotes}, nil
+	})
+}
+
 func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 	bindPlanReadTool(server, svc)
+	bindIndexQuoteReadTool(server, svc)
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "submit_index_quotes",
+		Description: "Store index market data collected by an Agent, e.g. 最新点位, 日涨跌, PE(TTM), PB and the 3-year PE historical percentile for 沪深300, 恒生科技 or 纳斯达克100. Each (index_name, as_of) replaces the stored row, so re-running the daily collector is idempotent. Metrics are optional: a bond, 原油 or 黄金 index may carry only close and change_pct, or nothing. pe_percentile_3y must be 0-100. Index names must match the strings in plan_fund_indexes; get_plan_progress reports them as index_name and index_groups. Returns the latest quote per index after the write.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SubmitIndexQuotesInput) (*sdk.CallToolResult, IndexQuotesOutput, error) {
+		items := make([]domain.IndexQuoteInput, len(in.Items))
+		for i, item := range in.Items {
+			items[i] = domain.IndexQuoteInput{
+				IndexName: item.IndexName, AsOf: item.AsOf, Close: item.Close,
+				ChangePct: item.ChangePct, PETTM: item.PETTM, PB: item.PB,
+				PEPercentile3Y: item.PEPercentile3Y,
+			}
+		}
+		quotes, err := svc.SubmitIndexQuotes(ctx, domain.SubmitIndexQuotesInput{Source: in.Source, Items: items})
+		if err != nil {
+			return nil, IndexQuotesOutput{}, err
+		}
+		return nil, IndexQuotesOutput{Quotes: quotes}, nil
+	})
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "set_plan_targets",

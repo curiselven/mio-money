@@ -18,6 +18,7 @@ import { bindDataBackup } from "./data_backup.mjs";
 import { bindMCPSettings } from "./mcp_settings.mjs";
 import { bindGrants, grantNodeIDs } from "./grants_view.mjs";
 import { bindPlans, planNodeIDs } from "./plans_view.mjs";
+import { bindIndexBoard, indexNodeIDs } from "./index_view.mjs";
 import { unitsInput } from "./plans.mjs";
 import { centsToYuan, prepaymentError, prepaymentFields, readPrepayments } from "./loan_form.mjs";
 
@@ -28,6 +29,7 @@ const loanView = document.getElementById("loan-view");
 const efundView = document.getElementById("efund-view");
 const accountsView = document.getElementById("accounts-view");
 const plansView = document.getElementById("plans-view");
+const indexesView = document.getElementById("indexes-view");
 const navLoan = document.getElementById("nav-loan");
 const navItems = [...document.querySelectorAll(".nav-item")];
 const statusBox = document.getElementById("status");
@@ -3901,6 +3903,7 @@ async function showView(view, successMessage = "") {
   accountsView.hidden = view !== "accounts";
   purposesView.hidden = view !== "purposes";
   plansView.hidden = view !== "plans";
+  indexesView.hidden = view !== "indexes";
   hideStatus();
   try {
     if (!isPending) refreshContentPending().catch(error => showStatus(errorText(error), "error"));
@@ -3917,6 +3920,7 @@ async function showView(view, successMessage = "") {
     } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
     else if (view === "plans") await loadPlans();
+    else if (view === "indexes") await loadIndexes();
     else if (view === "efund" && efundPreview) renderEfund(efundPreview);
     if (successMessage && currentView === view) showStatus(successMessage);
   } catch (error) {
@@ -3932,7 +3936,7 @@ refresh.addEventListener("click", () => {
   if (currentView === "overview") showView("overview");
   else if (!pendingView.hidden) showView(currentView);
   else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
-  else if (currentView === "accounts" || currentView === "purposes" || currentView === "plans") showView(currentView);
+  else if (currentView === "accounts" || currentView === "purposes" || currentView === "plans" || currentView === "indexes") showView(currentView);
   else if (currentView === "settings") showView("settings");
   else previewLoanForm();
 });
@@ -3954,6 +3958,7 @@ const loadMCPSettings = bindMCPSettings({
 
 const loadGrants = bindGrants(grantNodeIDs(), call, showStatus, errorText);
 const loadPlans = bindPlans(planNodeIDs(), call, showStatus, errorText, money);
+const loadIndexes = bindIndexBoard(indexNodeIDs(), call, showStatus, errorText);
 
 function refreshOverviewAtMidnight() {
   const midnight = new Date();

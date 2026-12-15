@@ -15,6 +15,7 @@
         <button class="nav-item active" type="button" data-view="overview" aria-current="page">总览</button>
         <button class="nav-item" type="button" data-view="purposes">用途</button>
         <button class="nav-item" type="button" data-view="plans">长赢份数</button>
+        <button class="nav-item" type="button" data-view="indexes">指数</button>
         <button class="nav-item" type="button" data-view="pending">
           待确认<span id="pending-count" class="count" hidden></span>
         </button>
@@ -286,6 +287,50 @@
         <span id="plan-savebar-text"></span>
         <button id="plan-save" class="btn pri small" type="button">保存</button>
       </div>
+    </section>
+
+    <section id="indexes-view" class="view" hidden>
+      <header class="page-head">
+        <div>
+          <p class="eyebrow">长赢</p>
+          <h1>指数</h1>
+          <p class="page-sub">列出长赢品种跟踪的每个指数，按 3 年市盈率历史百分位从低到高排列；点位和估值由 Agent 每天采集后经 MCP 写入，Mio 只负责存和显示。</p>
+        </div>
+        <div class="ph-actions">
+          <span id="index-meta" class="page-note"></span>
+        </div>
+      </header>
+
+      <section class="panel">
+        <div class="ph">
+          <div class="ph-copy">
+            <h2>指数情况</h2>
+            <span>点位、涨跌与估值 · 持有份数含外部关联</span>
+          </div>
+        </div>
+        <div id="index-body" class="table-wrap" hidden>
+          <table class="accounts-table index-table">
+            <thead>
+              <tr>
+                <th class="l index-col-name">指数</th>
+                <th class="index-col-point">最新点位</th>
+                <th class="index-col-change">日涨跌</th>
+                <th class="index-col-valuation">PE(TTM)</th>
+                <th class="index-col-valuation">PB</th>
+                <th class="index-col-percentile">3年PE百分位</th>
+                <th class="index-col-holding">我的持有</th>
+              </tr>
+            </thead>
+            <tbody id="index-rows"></tbody>
+          </table>
+        </div>
+        <div id="index-empty" class="empty" hidden>
+          <strong id="index-empty-title"></strong>
+          <span id="index-empty-hint"></span>
+        </div>
+      </section>
+
+      <p class="hint">估值缺失的指数（债券、原油、黄金等）显示「暂无数据」，不影响点位和持有份数。百分位只是历史位置，不构成买卖建议。</p>
     </section>
 
     <section id="content-view" class="view" hidden>

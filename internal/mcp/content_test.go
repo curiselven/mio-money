@@ -63,7 +63,7 @@ func TestContentModuleInLiveSession(t *testing.T) {
 
 	for _, mode := range []string{"writable", "read-only"} {
 		t.Run(mode, func(t *testing.T) {
-			server := mioserver.NewReadOnlyServer(domain.NewService(reader, 0), reader, nil, true)
+			server := mioserver.NewReadOnlyServer(domain.NewService(reader, 0), reader, nil, true, true)
 			if mode == "writable" {
 				server = mioserver.NewServer(svc, st)
 			}

@@ -134,6 +134,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `link_plan_holding(plan_id? 或 plan_name + code, account_id, plan_code?, units?, unlink?)` | 关联或解除外部账户持仓；`plan_code` 默认等于 `code`；同一外部持仓可拆份关联到多个计划品种，已关联其他品种时必须填 `units`，重复关联同一品种会被拒绝；首次省略 `units` 时用成本或市值建议值 |
 | `set_fund_category(code, category)` | 设置基金代码的全局类别：1 现金、2 A 股、3 境内债券、4 海外新兴市场股票、5 海外债券、6 海外成熟市场股票、7 原油、8 黄金；传 0 清除分类，恢复为未分类。类别由所有计划账户和外部持仓按代码共用 |
 | `set_fund_index(code, index_name)` | 设置基金代码的全局跟踪指数（如 沪深300、中证500）；传空字符串清除登记，恢复为无指数（主动基金、货币基金、主动债券等）。指数由所有计划账户按代码共用；`get_plan_progress` 返回每个品种的 `index_name` 和按指数汇总的 `index_groups` |
+| `submit_index_quotes(source, items)` | 写入 Agent 采集的指数行情，`items` 每项为 `{index_name, as_of, close?, change_pct?, pe_ttm?, pb?, pe_percentile_3y?}`；同一 (指数名称, 数据日期) 覆盖原行，重复执行不产生重复数据。返回写入后每个指数的最新行情 |
 
 #### 确认与拒绝的幂等语义
 
@@ -167,6 +168,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
+| `get_index_quotes(index_name?)` | 省略 `index_name` 返回每个指数的最新一条行情；给出 `index_name` 返回该指数的全部历史，按 `as_of` 升序 |
 | `get_plan_progress(plan_id?, plan_name?)` | 每个长赢账户的品种对比：类别（`category` / `category_name`）、跟踪指数（`index_name`，空表示无指数）、目标、且慢手填、外部关联（按账户分列）、合计、差额、当前持仓份额和金额；有基准份数时还返回完成度。按类别 1→8 分组、未分类最后，组内按目标份数从大到小、目标相同再按合计份数、再按基金代码；另返回按指数汇总的 `index_groups`，按目标份数从大到小、目标相同再按合计份数、再按指数名称，无指数最后。省略参数返回全部计划账户 |
 
 ### 数据新鲜度
@@ -227,7 +229,39 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
+
+### 指数行情
+
+指数行情是 Agent 采集、Mio 存储和展示的数据，不由 Mio 联网抓取。表 `index_quotes` 按 (指数名称, 数据日期) 唯一，每个指数每天一行，历史自然累积；重复写入同一天会覆盖该行。`index_name` 必须与 `plan_fund_indexes.index_name` 的字符串一致，但两表之间没有外键：`set_fund_index` 可以随时改跟踪指数，行情是按名称保存的全局数据。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| index_name | string | 指数名称，去除首尾空格后非空，最多 60 字 |
+| as_of | date | 数据日期 `YYYY-MM-DD`，不是抓取时间 |
+| close | number \| null | 最新点位，非负；债券、原油、黄金等可以没有 |
+| change_pct | number \| null | 日涨跌百分比，如 `-0.17` 表示 -0.17% |
+| pe_ttm | number \| null | 市盈率 PE(TTM) |
+| pb | number \| null | 市净率 PB |
+| pe_percentile_3y | number \| null | 3 年市盈率历史百分位，0–100 |
+| source | string | 数据来源，由 `submit_index_quotes` 统一写入，如 `妙想（东方财富）` |
+| fetched_at | datetime | Mio 收到这条行情的时间，由服务写入 |
+
+所有指标都可省略或为 `null`。一批 `items` 在第一次写入前整体校验：指数名称、日期、有限数字、`close` 非负、百分位 0–100、同一批不能出现重复的 (名称, 日期)。任一项不合法时整批拒绝，错误信息以 `items[i]` 指出位置。
+
+写入示例：
+
+```json
+{"source": "妙想（东方财富）", "items": [
+  {"index_name": "沪深300", "as_of": "2026-12-15", "close": 4012.34, "change_pct": -0.17,
+   "pe_ttm": 12.6, "pb": 1.35, "pe_percentile_3y": 48.2},
+  {"index_name": "中债1-3年国开债", "as_of": "2026-12-15", "close": 101.24, "change_pct": 0.03}
+]}
+```
+
+`submit_index_quotes` 返回 `{"quotes": [...]}`，是写入后每个指数的最新一条，字段同上表。`get_index_quotes` 使用同样的 `quotes` 结构：省略 `index_name` 时每个指数一条最新行情，给出名称时返回该指数的完整历史。
+
+桌面端「指数」页只读：它把长赢计划里正在使用的指数（`index_groups` 中非空的 `index_name`）与最新行情、各计划的持有份数合在一起，按 3 年 PE 百分位从低到高排列，没有百分位的指数排在最后再按名称；没有行情的指数照样列出并显示「暂无数据」。行情还没写入时，页面显示空状态说明 Agent 每天同步后自动出现。
 
 ## V1 不做
 

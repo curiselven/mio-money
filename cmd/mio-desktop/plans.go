@@ -25,6 +25,12 @@ func (s *PlanService) Candidates() ([]domain.PlanHoldingCandidate, error) {
 	return s.svc.PlanHoldingCandidates(context.Background())
 }
 
+// IndexBoard returns every index used by the plan mappings with its latest
+// stored quote and the owner's 长赢 份, for the read-only 指数 page.
+func (s *PlanService) IndexBoard() (*domain.IndexBoard, error) {
+	return s.svc.IndexBoard(context.Background())
+}
+
 // SetAccount marks or unmarks an existing account as a 长赢 plan account.
 // Unmarking removes its targets, manual 份 and external links.
 func (s *PlanService) SetAccount(accountID string, enabled bool, baseUnits string, unitCents int64) (*domain.PlanProgress, error) {

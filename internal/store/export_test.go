@@ -125,6 +125,17 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	close, change, pe, pb, percentile := 4012.34, -0.17, 12.6, 1.35, 23.4
+	if err := st.UpsertIndexQuotes(ctx, []domain.IndexQuote{{
+		IndexName: "沪深300", AsOf: "2026-11-20", Close: &close, ChangePct: &change,
+		PETTM: &pe, PB: &pb, PEPercentile3Y: &percentile,
+		Source: "虚构行情源", FetchedAt: now,
+	}, {
+		IndexName: "中债1-3年国开债", AsOf: "2026-11-20",
+		Source: "虚构行情源", FetchedAt: now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
 
 	mustExec(`INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at)
 		VALUES ('confirm', 'acc_active', 'snp_confirmed', '审计哨兵', '2026-11-01T00:00:00Z')`)
@@ -247,6 +258,11 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if len(doc.PlanFundIndexes) < 33 || !foundIndex {
 		t.Fatalf("plan fund indexes = %+v", doc.PlanFundIndexes)
 	}
+	if len(doc.IndexQuotes) != 2 || doc.IndexQuotes[0].IndexName != "中债1-3年国开债" ||
+		doc.IndexQuotes[0].Close != nil || doc.IndexQuotes[1].PEPercentile3Y == nil ||
+		*doc.IndexQuotes[1].PEPercentile3Y != percentile || doc.IndexQuotes[1].Source != "虚构行情源" {
+		t.Fatalf("index quotes = %+v", doc.IndexQuotes)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -256,7 +272,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "loan_histories", "loans",
+	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "index_quotes", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
 		"plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))

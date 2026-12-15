@@ -16,8 +16,8 @@ const ExportFormatVersion = 8
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
-// deliberately absent. 长赢 plan accounts include their targets, manual 份 and
-// external holding links.
+// deliberately absent. 长赢 plan accounts include their targets, manual 份,
+// external holding links and the stored index quotes.
 type ExportDocument struct {
 	Format             string                   `json:"format"`
 	FormatVersion      int                      `json:"format_version"`
@@ -35,6 +35,7 @@ type ExportDocument struct {
 	PlanHoldingLinks   []domain.PlanHoldingLink `json:"plan_holding_links"`
 	PlanFundCategories []domain.FundCategory    `json:"plan_fund_categories"`
 	PlanFundIndexes    []domain.FundIndex       `json:"plan_fund_indexes"`
+	IndexQuotes        []domain.IndexQuote      `json:"index_quotes"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -63,6 +64,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		PlanHoldingLinks:   []domain.PlanHoldingLink{},
 		PlanFundCategories: []domain.FundCategory{},
 		PlanFundIndexes:    []domain.FundIndex{},
+		IndexQuotes:        []domain.IndexQuote{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -308,6 +310,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.PlanFundIndexes = append(doc.PlanFundIndexes, *index)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectIndexQuote+` ORDER BY index_name, as_of`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		quote, err := scanIndexQuote(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.IndexQuotes = append(doc.IndexQuotes, *quote)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

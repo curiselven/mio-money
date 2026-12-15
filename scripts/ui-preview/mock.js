@@ -981,14 +981,20 @@
           ],
         },
         {
-          code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券", index_name: "",
+          code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券", index_name: "中债1-3年国开债",
           target_units: "10", in_snapshot: true,
           my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
           external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
           quantity: "68000", market_value_cents: w(820933.5), external: [],
         },
         {
-          code: "000002", name: "虚构消费", category: 0, category_name: "未分类", index_name: "沪深300",
+          code: "012348", name: "虚构恒生科技", category: 6, category_name: "海外成熟市场股票", index_name: "恒生科技",
+          target_units: "6", in_snapshot: true,
+          my_units: "1.2", external_units: "0", total_units: "1.2", gap_units: "4.8", percent: 20,
+          quantity: "4200", market_value_cents: w(38200), external: [],
+        },
+        {
+          code: "000002", name: "虚构消费", category: 0, category_name: "未分类", index_name: "中证医疗",
           target_units: "12", in_snapshot: true,
           my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "0", total_units: "3", gap_units: "9", percent: 25,
@@ -1018,6 +1024,60 @@
       }],
     },
   ];
+  // 指数看板按后端同一规则组装：只取计划映射里的指数，行情缺失的照样列出，
+  // 按 3 年 PE 百分位从低到高、没有百分位的排最后、再按名称。
+  const indexQuotes = [
+    { index_name: "沪深300", as_of: "2026-10-18", close: 4012.34, change_pct: 0.62,
+      pe_ttm: 12.6, pb: 1.35, pe_percentile_3y: 48.2, source: "妙想（东方财富）",
+      fetched_at: "2026-10-18T08:30:00Z" },
+    { index_name: "中证红利", as_of: "2026-10-18", close: 5123.4, change_pct: -0.17,
+      pe_ttm: 7.4, pb: 0.82, pe_percentile_3y: 12.9, source: "妙想（东方财富）",
+      fetched_at: "2026-10-18T08:30:00Z" },
+    { index_name: "中证医疗", as_of: "2026-10-18", close: 8123.4, change_pct: -1.24,
+      pe_ttm: 31.8, pb: 3.1, pe_percentile_3y: 8.6, source: "妙想（东方财富）",
+      fetched_at: "2026-10-18T08:30:00Z" },
+    { index_name: "中债1-3年国开债", as_of: "2026-10-18", close: 101.24, change_pct: 0.03,
+      source: "妙想（东方财富）", fetched_at: "2026-10-18T08:30:00Z" },
+  ];
+  function indexBoard() {
+    const buckets = new Map();
+    for (const plan of planProgress) {
+      for (const group of plan.index_groups || []) {
+        const name = String(group.index_name || "").trim();
+        if (!name) continue;
+        if (!buckets.has(name)) {
+          buckets.set(name, {
+            index_name: name, target_units: "0", my_units: "0", external_units: "0",
+            total_units: "0", market_value_cents: 0, holdings: [],
+          });
+        }
+        const row = buckets.get(name);
+        row.target_units = mockFormatUnits(mockUnits(row.target_units) + mockUnits(group.target_units));
+        row.my_units = mockFormatUnits(mockUnits(row.my_units) + mockUnits(group.my_units));
+        row.external_units = mockFormatUnits(mockUnits(row.external_units) + mockUnits(group.external_units));
+        row.total_units = mockFormatUnits(mockUnits(row.my_units) + mockUnits(row.external_units));
+        row.market_value_cents += Number(group.market_value_cents) || 0;
+        row.holdings.push({
+          plan_account_id: plan.account_id, plan_name: plan.name,
+          target_units: group.target_units, my_units: group.my_units,
+          external_units: group.external_units, total_units: group.total_units,
+        });
+      }
+    }
+    const quotes = new Map(indexQuotes.map(quote => [quote.index_name, quote]));
+    const rows = [...buckets.values()].map(row => ({ ...row, quote: quotes.get(row.index_name) || null }));
+    const percentile = row => (row.quote && Number.isFinite(row.quote.pe_percentile_3y)
+      ? row.quote.pe_percentile_3y : null);
+    rows.sort((a, b) => {
+      const pa = percentile(a);
+      const pb = percentile(b);
+      if ((pa == null) !== (pb == null)) return pa == null ? 1 : -1;
+      if (pa != null && pa !== pb) return pa - pb;
+      return a.index_name < b.index_name ? -1 : a.index_name > b.index_name ? 1 : 0;
+    });
+    const asOf = indexQuotes.reduce((latest, quote) => (quote.as_of > latest ? quote.as_of : latest), "");
+    return { as_of: asOf, sources: ["妙想（东方财富）"], rows };
+  }
   for (const plan of planProgress) recomputeIndexGroups(plan);
   const planCandidates = [
     { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
@@ -1298,6 +1358,10 @@
           }
           case "PlanService.Plans":
             return planProgress;
+          case "PlanService.IndexBoard":
+            return page === "indexes-empty"
+              ? { as_of: "", sources: [], rows: [] }
+              : indexBoard();
           case "PlanService.Candidates":
             return planCandidates;
           case "PlanService.SetAccount": {
@@ -1476,6 +1540,9 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
+      } else if (page === "indexes" || page === "indexes-empty") {
+        await openPage("indexes");
+        await waitFor(() => document.querySelector("#indexes-view:not([hidden]) #index-empty:not([hidden]), #indexes-view:not([hidden]) #index-rows tr"));
       } else if (page === "plans-index") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
