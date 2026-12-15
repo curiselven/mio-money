@@ -134,6 +134,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `link_plan_holding(plan_id? 或 plan_name + code, account_id, plan_code?, units?, unlink?)` | 关联或解除外部账户持仓；`plan_code` 默认等于 `code`；同一外部持仓可拆份关联到多个计划品种，已关联其他品种时必须填 `units`，重复关联同一品种会被拒绝；首次省略 `units` 时用成本或市值建议值 |
 | `set_fund_category(code, category)` | 设置基金代码的全局类别：1 现金、2 A 股、3 境内债券、4 海外新兴市场股票、5 海外债券、6 海外成熟市场股票、7 原油、8 黄金；传 0 清除分类，恢复为未分类。类别由所有计划账户和外部持仓按代码共用 |
 | `set_fund_index(code, index_name)` | 设置基金代码的全局跟踪指数（如 沪深300、中证500）；传空字符串清除登记，恢复为无指数（主动基金、货币基金、主动债券等）。指数由所有计划账户按代码共用；`get_plan_progress` 返回每个品种的 `index_name` 和按指数汇总的 `index_groups` |
+| `set_index_code(index_name, code)` | 设置指数在桌面「指数」页名称旁显示的代码（如 `{"index_name":"沪深300","code":"000300"}`、`{"index_name":"恒生科技","code":"HSTECH"}`）；传空字符串清除映射，该指数不再显示代码。代码去除首尾空格后最多 32 字且不含空白或控制字符；指数名称为空报错。映射按指数名称全局保存，与行情和历史日线无外键；返回 `index_name` 和 `code`（清除后 `code` 为空字符串） |
 | `submit_index_quotes(source, items)` | 写入 Agent 采集的指数行情，`items` 每项为 `{index_name, as_of, close?, change_pct?, pe_ttm?, pb?, pe_percentile_3y?}`；同一 (指数名称, 数据日期) 覆盖原行，重复执行不产生重复数据。返回写入后每个指数的最新行情 |
 | `submit_index_history(source, items)` | 写入 Agent 采集的指数历史日线，`items` 每项为 `{index_name, trade_date, close}`；一次可提交多个指数和多天，整批校验通过后才写入，同一 (指数名称, 交易日) 覆盖原行。返回 `{"written": n}` |
 
@@ -231,7 +232,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0026 的数据库（0026 新增 `index_codes`），`set_index_code` 只在可写服务中提供。
 
 ### 指数行情
 
@@ -289,7 +290,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `submit_index_history` 返回 `{"written": 3}`。`get_index_history` 返回 `{"rows": [...]}`，每行字段同上表，按 `trade_date` 升序；`index_name` 必填，`from`/`to` 可选，`limit` 省略时默认 500，超过 2000 按 2000 截断，行数超出时保留最新行。
 
-桌面端「指数」页只读：它把长赢计划里正在使用的指数（`index_groups` 中非空的 `index_name`）与最新行情、各计划的持有份数合在一起，按 3 年 PE 百分位从低到高排列，没有百分位的指数排在最后再按名称；没有行情的指数照样列出并显示「暂无数据」。行情还没写入时，页面显示空状态说明 Agent 每天同步后自动出现。
+桌面端「指数」页只读：它把长赢计划里正在使用的指数（`index_groups` 中非空的 `index_name`）与最新行情、各计划的 E 大目标份数和持有份数合在一起，默认按 3 年 PE 百分位从低到高排列，没有百分位的指数排在最后再按名称；没有行情的指数照样列出并显示「暂无数据」。点击表头可切换排序，再点同一列表头切换升/降序：最新点位、日涨跌、PE(TTM)、PB、3 年 PE 百分位、近 5 年回撤、近 5 年区间位置、近 5 年低点（按 `from_low_pct`，越低越接近低点）、E 大计划目标（`target_units`）和我的持有（`total_units`，按数值）都可排序，指数名称也可按名称排序。某列没有数据的行无论升序降序都排在最后，同值按后端默认顺序（3 年 PE 百分位升序、再按指数名称）稳定排列；排序只在前端对 `rows` 完成，刷新数据后保持当前列和方向。每行还带 `index_code`（没有登记代码时省略），在指数名称旁显示；`target_units` 是各计划目标份数合计，`holdings[].target_units` 用于按计划拆分。行情还没写入时，页面显示空状态说明 Agent 每天同步后自动出现。
 
 每个指数行还带 `history_stats`，基于该指数 `index_daily` 中的收盘点位计算，窗口从该指数最新交易日往前 5 个日历年（含最新交易日）：
 
@@ -307,6 +308,17 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | near_low | boolean | 当前点位距 `low_5y` 不超过 10%（后端常量）时为 `true`，表示低点区域 |
 
 历史不足 5 年时用全部现有历史计算，`full_5y` 为 `false`。完全没有历史日线的指数不返回 `history_stats`，界面显示「暂无数据」，不影响点位、估值和持有份数。`history_stats` 的当前点位取最新日线收盘，与 `index_quotes` 的最新行情相互独立。
+
+#### 指数代码
+
+表 `index_codes` 按指数名称唯一保存桌面端显示代码，与其他指数表一样全局按名称保存、不设外键。迁移 0026 预置 17 个已知映射：沪深300=000300、中证500=000905、上证50=000016、中证A500=000510、中证主要消费=000932、中证红利=000922、中证红利低波动=H30269、中证红利低波动100=930955、中证医疗=399989、中证全指医药卫生=000991、中证养老产业=399812、中证海外中国互联网50=H30533、中证海外中国互联网=H11137、恒生指数=HSI、恒生科技=HSTECH、纳斯达克100=NDX、标普500=SPX。债券、原油、黄金等未登记代码的指数不显示代码（不显示占位符），结构上预留以后用 `set_index_code` 登记。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| index_name | string | 指数名称，去除首尾空格后非空，最多 60 字 |
+| code | string | 指数代码，去除首尾空格后 1–32 字，不含空白或控制字符 |
+
+`set_index_code` 示例：设置 `{"index_name":"原油","code":"CL"}`，清除 `{"index_name":"原油","code":""}`。清除只删除映射，已保存的行情和历史日线不受影响。
 
 ## V1 不做
 

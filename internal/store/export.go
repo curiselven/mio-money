@@ -12,12 +12,12 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 8
+const ExportFormatVersion = 9
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
 // deliberately absent. 长赢 plan accounts include their targets, manual 份,
-// external holding links and the stored index quotes.
+// external holding links, the stored index quotes and the index display codes.
 type ExportDocument struct {
 	Format             string                   `json:"format"`
 	FormatVersion      int                      `json:"format_version"`
@@ -36,6 +36,7 @@ type ExportDocument struct {
 	PlanFundCategories []domain.FundCategory    `json:"plan_fund_categories"`
 	PlanFundIndexes    []domain.FundIndex       `json:"plan_fund_indexes"`
 	IndexQuotes        []domain.IndexQuote      `json:"index_quotes"`
+	IndexCodes         []domain.IndexCode       `json:"index_codes"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -65,6 +66,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		PlanFundCategories: []domain.FundCategory{},
 		PlanFundIndexes:    []domain.FundIndex{},
 		IndexQuotes:        []domain.IndexQuote{},
+		IndexCodes:         []domain.IndexCode{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -328,6 +330,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.IndexQuotes = append(doc.IndexQuotes, *quote)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectIndexCode+` ORDER BY index_name`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var code domain.IndexCode
+		if err := rows.Scan(&code.IndexName, &code.Code); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.IndexCodes = append(doc.IndexCodes, code)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

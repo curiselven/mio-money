@@ -1,7 +1,8 @@
 import {
-  formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange, indexDrawdown,
-  indexFromLow, indexHistoryCoverage, indexHoldingTotal, indexHoldingsLabel, indexLowZone,
-  indexPercentile,
+  DEFAULT_INDEX_SORT, formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange,
+  indexDrawdown, indexFromLow, indexHistoryCoverage, indexHoldingTotal, indexHoldingsLabel,
+  indexLowZone, indexPercentile, indexSortHeaders, indexTargetLabel, indexTargetTotal,
+  nextIndexSort, normalizeIndexSort, sortIndexRows,
 } from "./index_board.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -76,6 +77,14 @@ function quoteCells(row) {
   ];
 }
 
+function targetCell(row) {
+  const cell = node("td", "index-target-cell");
+  cell.append(node("strong", "num", indexTargetTotal(row)));
+  const detail = indexTargetLabel(row);
+  if (detail) cell.append(node("span", "hint", detail));
+  return cell;
+}
+
 function holdingCell(row) {
   const cell = node("td", "index-holding-cell");
   cell.append(node("strong", "num", indexHoldingTotal(row)));
@@ -84,11 +93,28 @@ function holdingCell(row) {
   return cell;
 }
 
-export function renderIndexBoard(board, nodes) {
-  const rows = board?.rows || [];
+function renderSortHeaders(nodes, sort) {
+  const headers = indexSortHeaders(sort);
+  for (const header of nodes.sortHeaders || []) {
+    const state = headers[header.key];
+    if (!state) continue;
+    if (header.th) header.th.setAttribute("aria-sort", state.ariaSort);
+    if (header.button) {
+      header.button.setAttribute("aria-label", state.ariaLabel);
+      header.button.classList.toggle("is-active", state.active);
+    }
+    if (header.mark) header.mark.textContent = state.indicator;
+  }
+}
+
+export function renderIndexBoard(board, nodes, sort = DEFAULT_INDEX_SORT) {
+  const current = normalizeIndexSort(sort);
+  const allRows = board?.rows || [];
+  const rows = sortIndexRows(allRows, current);
+  renderSortHeaders(nodes, current);
   nodes.meta.textContent = indexBoardMeta(board);
-  nodes.empty.hidden = rows.length > 0;
-  nodes.body.hidden = rows.length === 0;
+  nodes.empty.hidden = allRows.length > 0;
+  nodes.body.hidden = allRows.length === 0;
   const empty = indexBoardEmpty(board);
   if (empty) {
     nodes.emptyTitle.textContent = empty.title;
@@ -98,10 +124,13 @@ export function renderIndexBoard(board, nodes) {
   for (const row of rows) {
     const tr = node("tr");
     const nameCell = node("td", "l index-name-cell");
-    nameCell.append(node("strong", "", row.index_name));
+    const nameLine = node("div", "index-name-line");
+    nameLine.append(node("strong", "", row.index_name));
+    if (row.index_code) nameLine.append(node("span", "index-code", row.index_code));
+    nameCell.append(nameLine);
     const tracked = (row.holdings || []).length;
     nameCell.append(node("span", "hint", tracked ? `${tracked} 个计划在跟踪` : "计划里暂无持有"));
-    tr.append(nameCell, ...quoteCells(row), holdingCell(row));
+    tr.append(nameCell, ...quoteCells(row), targetCell(row), holdingCell(row));
     nodes.rows.append(tr);
   }
 }
@@ -115,14 +144,31 @@ export function indexNodeIDs() {
     emptyHint: byID("index-empty-hint"),
     body: byID("index-body"),
     rows: byID("index-rows"),
+    sortHeaders: [...document.querySelectorAll("#indexes-view th[data-sort-header]")].map(th => ({
+      key: th.dataset.sortHeader,
+      th,
+      button: th.querySelector(".index-sort-button"),
+      mark: th.querySelector(".index-sort-mark"),
+    })),
   };
 }
 
-// 页面是只读的，刷新就是重新拉一次看板。
+// 页面是只读的，刷新就是重新拉一次看板；当前排序方式在多次刷新之间保留。
 export function bindIndexBoard(nodes, call, showStatus, errorText) {
+  let board = null;
+  let sort = DEFAULT_INDEX_SORT;
+  const render = () => renderIndexBoard(board, nodes, sort);
+  for (const header of nodes.sortHeaders || []) {
+    if (!header.button) continue;
+    header.button.addEventListener("click", () => {
+      sort = nextIndexSort(sort, header.key);
+      if (board) render();
+    });
+  }
   return async () => {
     try {
-      renderIndexBoard(await call("PlanService.IndexBoard"), nodes);
+      board = await call("PlanService.IndexBoard");
+      render();
     } catch (error) {
       showStatus(errorText(error), "error");
     }

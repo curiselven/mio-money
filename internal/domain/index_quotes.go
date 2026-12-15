@@ -63,6 +63,7 @@ type IndexBoardHolding struct {
 // the owner's holdings across every plan account.
 type IndexBoardRow struct {
 	IndexName        string              `json:"index_name"`
+	IndexCode        string              `json:"index_code,omitempty"`
 	Quote            *IndexQuote         `json:"quote,omitempty"`
 	HistoryStats     *IndexHistoryStats  `json:"history_stats,omitempty"`
 	TargetUnits      string              `json:"target_units"`
@@ -211,6 +212,14 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 			statsByIndex[series.IndexName] = stats
 		}
 	}
+	indexCodes, err := s.repo.ListIndexCodes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	codeByIndex := make(map[string]string, len(indexCodes))
+	for _, code := range indexCodes {
+		codeByIndex[code.IndexName] = code.Code
+	}
 	type bucket struct {
 		target, my, external *big.Rat
 		marketValueCents     int64
@@ -253,7 +262,7 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 	for _, name := range order {
 		entry := buckets[name]
 		row := IndexBoardRow{
-			IndexName: name, TargetUnits: formatUnits(entry.target),
+			IndexName: name, IndexCode: codeByIndex[name], TargetUnits: formatUnits(entry.target),
 			MyUnits: formatUnits(entry.my), ExternalUnits: formatUnits(entry.external),
 			TotalUnits:       formatUnits(new(big.Rat).Add(entry.my, entry.external)),
 			MarketValueCents: entry.marketValueCents,

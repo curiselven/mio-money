@@ -168,7 +168,10 @@
 - 区间位置进度条与「3 年 PE 百分位」共用 `.index-percentile-cell` / `.index-percentile-bar`，填充用 `--gold`，越界值只夹宽度、不改标签数字。
 - 近 5 年低点单元格依次显示最低点位、`距低点 +x.xx%`，历史不足 5 年时补充「基于 X.X 年历史」；没有历史日线时整格显示「暂无数据」并使用 `.muted`。
 - 低点区域标签 `.index-low-tag` 使用 `--amber-bg` 底和 `--amber-ink` 字，胶囊圆角 `--radius-pill`，只在后端判定 `near_low`（距近 5 年最低收盘 ≤10%）时出现。
-- 指数表固定列宽并设置 `min-width`，窄屏由 `.table-wrap` 横向滚动，不挤压数字和进度条。
+- 指数表固定列宽并设置 `min-width`（当前 1000px），窄屏由 `.table-wrap` 横向滚动，不挤压数字和进度条。
+- 表头是可点击按钮 `.index-sort-button`：沿用表头 `--text-xs` / `--muted` 字号与颜色，无边框透明底，内联弹性排列；悬停或当前排序列文字转为 `--ink-strong`，焦点用 `2px solid var(--clay)` 外框。排序指示 `.index-sort-mark` 当前升序显示 `▲`、降序显示 `▼`（`--clay`），其他列显示淡色 `⇅`；`th` 带 `aria-sort`（`ascending` / `descending` / `none`），按钮 `aria-label` 说明当前方向和点击后的方向，「近5年低点」并注明按距低点涨幅排序、越低越接近低点。
+- 指数名称行 `.index-name-line` 把名称和 `.index-code` 排在同一行，代码用 `--faint`、`--font-mono`、`--text-xs`；没有登记代码的指数不渲染占位符。
+- 「E大计划目标」列与「我的持有」相邻，单元格 `.index-target-cell` 复用持有列排版：粗体 `.num` 显示合计份数，下方 `.hint` 按计划拆分只列出目标份数非 0 的计划；合计为 0 时显示「0 份」且不显示拆分。
 
 ### 首页账户表
 

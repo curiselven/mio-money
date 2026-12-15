@@ -110,3 +110,15 @@ func TestLiveReadOnlySeesLaterCommitsAndRejectsWrites(t *testing.T) {
 		t.Fatal("read-only connection accepted a write")
 	}
 }
+
+// 只读 CLI 接受含 index_codes 的最新迁移 0026。
+func TestReadOnlyAcceptsIndexCodesSchema(t *testing.T) {
+	st, err := OpenReadOnly(writeSchemaDB(t, IndexCodesSchemaVersion, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}

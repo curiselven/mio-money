@@ -529,4 +529,15 @@ func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 		}
 		return nil, *saved, nil
 	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_index_code",
+		Description: "Set or clear the display code of an index shown beside its name on the desktop 指数 page, e.g. 沪深300 → 000300 or 恒生科技 → HSTECH. The mapping is global by index name and has no foreign key to quotes or daily history. An empty code deletes the mapping so the index shows no code (bonds, 原油 and 黄金 are left blank until registered). Returns the saved index_name and code, or an empty code after clearing.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetIndexCodeInput) (*sdk.CallToolResult, domain.IndexCode, error) {
+		saved, err := svc.SetIndexCode(ctx, in.IndexName, in.Code)
+		if err != nil {
+			return nil, domain.IndexCode{}, err
+		}
+		return nil, *saved, nil
+	})
 }

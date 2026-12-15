@@ -38,9 +38,12 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
 - `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
-- `?page=indexes`（指数情况：点位、涨跌、近 5 年回撤、区间位置、低点区域、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值和历史日线；加 `&colors=green_up` 切换为绿涨红跌）
+- `?page=indexes`（指数情况：点位、涨跌、近 5 年回撤、区间位置、低点区域、PE/PB、3 年 PE 百分位、E大计划目标和我的持有，名称旁显示指数代码；其中债券指数没有估值、历史日线和代码；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=indexes-no-history`（有行情但没有任何历史日线时的「暂无数据」状态）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）
+- `?page=indexes-sort-pe-asc`、`?page=indexes-sort-pe-desc`（点击「PE(TTM)」表头升序 / 降序，降序时无数据行仍在最后）
+- `?page=indexes-sort-low-asc`（点击「近5年低点」按距低点涨幅升序，越低越接近低点）
+- `?page=indexes-sort-target-desc`（点击「E大计划目标」降序）
 - `?page=pending`
 - `?page=purposes`
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）

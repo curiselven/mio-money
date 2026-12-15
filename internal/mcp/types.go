@@ -175,6 +175,11 @@ type SetFundIndexInput struct {
 	IndexName string `json:"index_name" jsonschema:"name of the index the fund tracks, e.g. 沪深300; an empty string clears it so the fund shows as 无指数"`
 }
 
+type SetIndexCodeInput struct {
+	IndexName string `json:"index_name" jsonschema:"index name, e.g. 沪深300 or 恒生科技"`
+	Code      string `json:"code" jsonschema:"display code for the index, e.g. 000300 or HSTECH; an empty string clears the mapping so the index shows no code"`
+}
+
 type LinkPlanHoldingInput struct {
 	PlanID    string `json:"plan_id,omitempty" jsonschema:"plan account id; marking it as a 长赢 plan account if it is not one yet"`
 	PlanName  string `json:"plan_name,omitempty" jsonschema:"exact plan account name; ignored when plan_id is given"`

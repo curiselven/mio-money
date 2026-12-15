@@ -1006,8 +1006,8 @@
     {
       account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: null, unit_cents: w(1000),
       created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
-      target_units: "2", my_units: "1.5", external_units: "0.55", total_units: "2.05",
-      gap_units: "-0.05",
+      target_units: "8", my_units: "3.5", external_units: "0.55", total_units: "4.05",
+      gap_units: "3.95",
       items: [{
         code: "510002", name: "虚构红利ETF", category: 6, category_name: "海外成熟市场股票", index_name: "中证红利",
         target_units: "2", in_snapshot: true,
@@ -1022,6 +1022,11 @@
           name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
           units: "0.25", linked_total_units: "3.5", suggested_units: "3.9", suggested_basis: "cost",
         }],
+      }, {
+        code: "000051", name: "虚构沪深300", category: 2, category_name: "A 股", index_name: "沪深300",
+        target_units: "6", in_snapshot: true,
+        my_units: "2", external_units: "0", total_units: "2", gap_units: "4",
+        quantity: "10000", market_value_cents: w(40000), external: [],
       }],
     },
   ];
@@ -1040,6 +1045,14 @@
     { index_name: "中债1-3年国开债", as_of: "2026-10-18", close: 101.24, change_pct: 0.03,
       source: "妙想（东方财富）", fetched_at: "2026-10-18T08:30:00Z" },
   ];
+  // 预置指数代码；没有映射的指数（中债、原油、黄金等）不显示代码。
+  const indexCodes = {
+    "沪深300": "000300", "中证500": "000905", "上证50": "000016", "中证A500": "000510",
+    "中证主要消费": "000932", "中证红利": "000922", "中证红利低波动": "H30269",
+    "中证红利低波动100": "930955", "中证医疗": "399989", "中证全指医药卫生": "000991",
+    "中证养老产业": "399812", "中证海外中国互联网50": "H30533", "中证海外中国互联网": "H11137",
+    "恒生指数": "HSI", "恒生科技": "HSTECH", "纳斯达克100": "NDX", "标普500": "SPX",
+  };
   // 假历史日线汇总：覆盖满 5 年、不足 5 年、低点区域和无历史四种展示。
   const indexHistoryStats = {
     "沪深300": {
@@ -1086,6 +1099,7 @@
     const quotes = new Map(indexQuotes.map(quote => [quote.index_name, quote]));
     const rows = [...buckets.values()].map(row => ({
       ...row,
+      ...(indexCodes[row.index_name] ? { index_code: indexCodes[row.index_name] } : {}),
       quote: quotes.get(row.index_name) || null,
       ...(history && indexHistoryStats[row.index_name] ? { history_stats: indexHistoryStats[row.index_name] } : {}),
     }));
@@ -1586,9 +1600,22 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
-      } else if (page === "indexes" || page === "indexes-empty" || page === "indexes-no-history") {
+      } else if (page === "indexes" || page.startsWith("indexes-")) {
         await openPage("indexes");
         await waitFor(() => document.querySelector("#indexes-view:not([hidden]) #index-empty:not([hidden]), #indexes-view:not([hidden]) #index-rows tr"));
+        const sortActions = {
+          "indexes-sort-pe-asc": ["pe_ttm", 1, "ascending"],
+          "indexes-sort-pe-desc": ["pe_ttm", 2, "descending"],
+          "indexes-sort-low-asc": ["from_low_pct", 1, "ascending"],
+          "indexes-sort-target-desc": ["target_units", 2, "descending"],
+        };
+        const action = sortActions[page];
+        if (action) {
+          const [key, clicks, want] = action;
+          const button = document.querySelector(`[data-index-sort="${key}"]`);
+          for (let i = 0; i < clicks; i += 1) button.click();
+          await waitFor(() => document.querySelector(`th[data-sort-header="${key}"]`).getAttribute("aria-sort") === want);
+        }
       } else if (page === "plans-index") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));

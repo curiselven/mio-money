@@ -263,6 +263,15 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		*doc.IndexQuotes[1].PEPercentile3Y != percentile || doc.IndexQuotes[1].Source != "虚构行情源" {
 		t.Fatalf("index quotes = %+v", doc.IndexQuotes)
 	}
+	foundCode := false
+	for _, code := range doc.IndexCodes {
+		if code.IndexName == "沪深300" && code.Code == "000300" {
+			foundCode = true
+		}
+	}
+	if len(doc.IndexCodes) < 17 || !foundCode {
+		t.Fatalf("index codes = %+v", doc.IndexCodes)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -272,7 +281,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "index_quotes", "loan_histories", "loans",
+	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "index_codes", "index_quotes", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
 		"plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))

@@ -2423,26 +2423,53 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   .member-asset-row .member-account-count { grid-column: 1 / -1; text-align: left; }
 }
 
-/* 指数页：行情只读，按 3 年 PE 百分位排序 */
+/* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换 */
 #indexes-view > .panel { margin-top: var(--space-3); }
 .index-table { table-layout: fixed; min-width: 1000px; }
 .index-table th { white-space: normal; }
 .index-table td { vertical-align: middle; }
-.index-col-name { width: 13.5%; }
-.index-col-point { width: 8.5%; }
-.index-col-change { width: 7%; }
-.index-col-drawdown { width: 8.5%; }
-.index-col-range { width: 12%; }
-.index-col-low { width: 13%; }
+.index-table th,
+.index-table td { padding-left: var(--space-2); padding-right: var(--space-2); }
+.index-col-name { width: 11.5%; }
+.index-col-point { width: 7%; }
+.index-col-change { width: 6%; }
+.index-col-drawdown { width: 7%; }
+.index-col-range { width: 11%; }
+.index-col-low { width: 12%; }
 .index-col-valuation { width: 6.5%; }
-.index-col-pb { width: 6%; }
-.index-col-percentile { width: 12%; }
-.index-col-holding { width: 13%; }
-.index-name-cell strong { display: block; color: var(--ink-strong); }
+.index-col-pb { width: 5%; }
+.index-col-percentile { width: 11.5%; }
+.index-col-target { width: 11.5%; }
+.index-col-holding { width: 11%; }
+.index-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  border-radius: var(--space-1);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
+.index-sort-button:hover,
+.index-sort-button.is-active { color: var(--ink-strong); }
+.index-sort-button:focus-visible { outline: 2px solid var(--clay); outline-offset: var(--space-0-5); }
+.index-sort-mark { font-size: 9px; line-height: 1; color: var(--faint); }
+.index-sort-button:hover .index-sort-mark { color: var(--muted); }
+.index-sort-button.is-active .index-sort-mark { color: var(--clay); }
+.index-name-line { display: flex; align-items: baseline; gap: var(--space-1-5); flex-wrap: wrap; }
+.index-name-cell strong { color: var(--ink-strong); }
+.index-code { color: var(--faint); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.2px; }
 .index-name-cell .hint,
-.index-holding-cell .hint { display: block; margin-top: var(--space-0-5); color: var(--faint); }
-.index-table td.index-holding-cell { white-space: normal; text-align: right; }
-.index-holding-cell strong {
+.index-holding-cell .hint,
+.index-target-cell .hint { display: block; margin-top: var(--space-0-5); color: var(--faint); }
+.index-table td.index-holding-cell,
+.index-table td.index-target-cell { white-space: normal; text-align: right; }
+.index-holding-cell strong,
+.index-target-cell strong {
   display: block;
   color: var(--ink-strong);
   font-variant-numeric: tabular-nums;
