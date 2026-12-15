@@ -239,7 +239,7 @@ func TestLoanHistorySaveReplacesAnchor(t *testing.T) {
 		t.Fatalf("desktop history audit missing: %+v", audit)
 	}
 
-	overview, err := NewOverviewService(svc).Get()
+	overview, err := NewOverviewService(svc).Get("")
 	if err != nil {
 		t.Fatal(err)
 	}

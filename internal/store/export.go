@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 7
+const ExportFormatVersion = 8
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -24,6 +24,7 @@ type ExportDocument struct {
 	ExportedAt         string                   `json:"exported_at"`
 	SchemaVersion      int                      `json:"schema_version"`
 	Accounts           []domain.Account         `json:"accounts"`
+	FamilyMembers      []domain.FamilyMember    `json:"family_members"`
 	Purposes           []domain.Purpose         `json:"purposes"`
 	Snapshots          []domain.Snapshot        `json:"snapshots"`
 	Loans              []domain.LoanTerms       `json:"loans"`
@@ -51,6 +52,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		FormatVersion:      ExportFormatVersion,
 		ExportedAt:         time.Now().UTC().Format(time.RFC3339),
 		Accounts:           []domain.Account{},
+		FamilyMembers:      []domain.FamilyMember{},
 		Purposes:           []domain.Purpose{},
 		Snapshots:          []domain.Snapshot{},
 		Loans:              []domain.LoanTerms{},
@@ -78,6 +80,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.Accounts = append(doc.Accounts, *account)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectFamilyMember+` ORDER BY position, created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		member, err := scanFamilyMember(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.FamilyMembers = append(doc.FamilyMembers, *member)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

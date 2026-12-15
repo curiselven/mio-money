@@ -167,6 +167,13 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if archived == nil || !archived.Archived {
 		t.Fatalf("archived account = %+v", archived)
 	}
+	memberNames := make([]string, len(doc.FamilyMembers))
+	for i, member := range doc.FamilyMembers {
+		memberNames[i] = member.Name
+	}
+	if strings.Join(memberNames, ",") != "我,示例成员A" {
+		t.Fatalf("family members = %+v", doc.FamilyMembers)
+	}
 
 	if len(doc.Purposes) != 7 {
 		t.Fatalf("purposes = %+v", doc.Purposes)
@@ -249,7 +256,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans",
+	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
 		"plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))

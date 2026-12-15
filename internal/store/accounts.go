@@ -23,7 +23,12 @@ func (s *Store) GetAccount(ctx context.Context, id string) (*domain.Account, err
 }
 
 func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
-	_, err := s.db.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, purpose_id, classification, archived, created_at, updated_at)
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	_, err = tx.ExecContext(ctx, `INSERT INTO accounts(id, name, platform, type, currency, owner, parent_id, purpose_id, classification, archived, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			name = excluded.name,
@@ -37,13 +42,25 @@ func (s *Store) UpsertAccount(ctx context.Context, a *domain.Account) error {
 			updated_at = excluded.updated_at`,
 		a.ID, a.Name, a.Platform, a.Type, a.Currency, a.Owner, nullableText(a.ParentID), a.Classification, a.Archived,
 		formatTime(a.CreatedAt), formatTime(a.UpdatedAt))
-	if err != nil && strings.Contains(err.Error(), "accounts_sibling_name_unique") {
-		if a.ParentID == "" {
-			return errors.New("同名账户已存在，请换一个名称")
+	if err != nil {
+		if strings.Contains(err.Error(), "accounts_sibling_name_unique") {
+			if a.ParentID == "" {
+				return errors.New("同名账户已存在，请换一个名称")
+			}
+			return errors.New("该账户下已有同名组合，请换一个名称")
 		}
-		return errors.New("该账户下已有同名组合，请换一个名称")
+		return err
 	}
-	return err
+	if owner := strings.TrimSpace(a.Owner); owner != "" {
+		now := nowString()
+		if _, err := tx.ExecContext(ctx, `INSERT INTO family_members(id, name, position, created_at, updated_at)
+			SELECT 'mem_' || lower(hex(randomblob(8))), ?, COALESCE((SELECT MAX(position) + 1 FROM family_members), 0), ?, ?
+			WHERE NOT EXISTS (SELECT 1 FROM family_members WHERE name = ? COLLATE NOCASE)`,
+			owner, now, now, owner); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) ListAccounts(ctx context.Context) ([]domain.Account, error) {

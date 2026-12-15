@@ -39,6 +39,11 @@ export function accountPortfolioView(account, portfolios) {
   return { items, count, showCount: count > 0 };
 }
 
+export function defaultAccountOwner(members = []) {
+  const names = (members || []).map((member) => member?.name).filter(Boolean);
+  return names.includes("我") ? "我" : (names[0] || "");
+}
+
 export function accountDetailChanges(item, values) {
   const name = values.name.trim();
   if (!name) throw new Error("名称不能为空");

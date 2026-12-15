@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 
 // 防止空输入生成零金额快照，也防止金额舍入或负数被放行；正负号由后端按账户类型决定。
 assert.equal(amountCents(" "), null);
@@ -46,6 +46,11 @@ assert.equal(accountOwnerNote({ parent_id: "acc_parent" }, accounts), "归属：
 assert.equal(accountOwnerNote({ parent_id: "acc_empty" }, accounts), "归属：跟随账户（未归属）");
 assert.equal(accountOwnerNote({ parent_id: "acc_missing" }, accounts), "归属：跟随账户（未归属）");
 assert.equal(accountOwnerNote({ owner: "示例成员A" }, accounts), "");
+
+// 默认归属优先「我」，成员列表里没有「我」时退回第一位成员。
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "我" }]), "我");
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "示例成员B" }]), "示例成员A");
+assert.equal(defaultAccountOwner([]), "");
 
 const portfolios = [
   { id: "p1", parent_id: "acc_a" },

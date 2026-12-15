@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/curiselven/mio-money/internal/domain"
@@ -41,6 +42,12 @@ type AccountTree struct {
 	Accounts   []AccountManageItem `json:"accounts"`
 	Portfolios []AccountManageItem `json:"portfolios"`
 	Owners     []string            `json:"owners"`
+	Members    []FamilyMemberItem  `json:"members"`
+}
+
+type FamilyMemberItem struct {
+	domain.FamilyMember
+	AccountCount int `json:"account_count"`
 }
 
 type AccountFormInput struct {
@@ -120,8 +127,12 @@ func (s *AccountService) List() (*AccountTree, error) {
 		}
 	}
 	owners := map[string]bool{}
-	out := &AccountTree{Accounts: []AccountManageItem{}, Portfolios: []AccountManageItem{}, Owners: []string{}}
+	out := &AccountTree{Accounts: []AccountManageItem{}, Portfolios: []AccountManageItem{}, Owners: []string{}, Members: []FamilyMemberItem{}}
 	out.Purposes, err = s.st.ListPurposes(ctx)
+	if err != nil {
+		return nil, err
+	}
+	members, err := s.st.ListFamilyMembers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -189,9 +200,30 @@ func (s *AccountService) List() (*AccountTree, error) {
 		out.Owners = append(out.Owners, owner)
 	}
 	sort.Slice(out.Owners, func(i, j int) bool { return out.Owners[i] < out.Owners[j] })
+	for _, member := range members {
+		count := 0
+		for _, account := range accounts {
+			if strings.EqualFold(strings.TrimSpace(account.Owner), strings.TrimSpace(member.Name)) {
+				count++
+			}
+		}
+		out.Members = append(out.Members, FamilyMemberItem{FamilyMember: member, AccountCount: count})
+	}
 	sort.Slice(out.Accounts, func(i, j int) bool { return out.Accounts[i].Name < out.Accounts[j].Name })
 	sort.Slice(out.Portfolios, func(i, j int) bool { return out.Portfolios[i].Name < out.Portfolios[j].Name })
 	return out, nil
+}
+
+func (s *AccountService) AddFamilyMember(name string) (*domain.FamilyMember, error) {
+	return s.st.AddFamilyMember(context.Background(), name)
+}
+
+func (s *AccountService) RenameFamilyMember(id, name string) (*domain.FamilyMember, error) {
+	return s.st.RenameFamilyMember(context.Background(), id, name)
+}
+
+func (s *AccountService) DeleteFamilyMember(id string) error {
+	return s.st.DeleteFamilyMember(context.Background(), id)
 }
 
 func (s *AccountService) SaveAccount(in AccountFormInput) (*domain.Account, error) {

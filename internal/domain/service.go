@@ -51,6 +51,7 @@ type Repo interface {
 	UpsertAccount(ctx context.Context, a *Account) error
 	ListAccounts(ctx context.Context) ([]Account, error)
 	LastConfirmedDates(ctx context.Context) (map[string]string, error)
+	ListFamilyMembers(ctx context.Context) ([]FamilyMember, error)
 
 	InsertSnapshot(ctx context.Context, s *Snapshot) error
 	GetSnapshot(ctx context.Context, id string) (*Snapshot, error)
@@ -449,7 +450,7 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 		}
 		owner := ""
 		if in.Owner != nil {
-			owner = *in.Owner
+			owner = strings.TrimSpace(*in.Owner)
 		}
 		account := &Account{
 			ID:              newID("acc"),
@@ -541,7 +542,7 @@ func (s *Service) UpsertAccount(ctx context.Context, in UpsertAccountInput) (*Ac
 	}
 	ownerChanged := in.Owner != nil && account.ParentID == ""
 	if ownerChanged {
-		account.Owner = *in.Owner
+		account.Owner = strings.TrimSpace(*in.Owner)
 	}
 	if in.ParentID != "" && in.ParentID != account.ParentID {
 		return nil, errors.New("不支持修改上级账户")

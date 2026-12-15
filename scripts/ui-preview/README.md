@@ -29,7 +29,8 @@ python3 -m http.server 8765 --directory "$site"
 
 然后访问 `http://127.0.0.1:8765/?page=import`。可用页面：
 
-- `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地）
+- `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地；顶部可切换「全家」与成员）
+- `?page=home-member`（直接打开成员视图；也可用 `&scope=示例成员B` 或 `&scope=__unowned__` 指定范围）
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）

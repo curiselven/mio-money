@@ -2,13 +2,15 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
-// OverviewService exposes a read-only snapshot of the whole portfolio to the
-// desktop UI. Every confirmation change is visible on the next Get call.
+// OverviewService exposes a read-only snapshot of the portfolio to the desktop
+// UI. Every confirmation change is visible on the next Get call.
 type OverviewService struct {
 	svc *domain.Service
 }
@@ -36,8 +38,22 @@ type OverviewAccount struct {
 	HasChildren     bool                     `json:"has_children"`
 }
 
+// OverviewMember is one row of the family switcher and the 全家 breakdown.
+type OverviewMember struct {
+	ID               string `json:"id,omitempty"`
+	Name             string `json:"name"`
+	Scope            string `json:"scope"`
+	Unowned          bool   `json:"unowned,omitempty"`
+	NetCents         int64  `json:"net_cents"`
+	AssetsCents      int64  `json:"assets_cents"`
+	LiabilitiesCents int64  `json:"liabilities_cents"`
+	AccountCount     int    `json:"account_count"`
+}
+
 type Overview struct {
 	IncludeRealEstate bool                        `json:"include_real_estate"`
+	Scope             string                      `json:"scope"`
+	Members           []OverviewMember            `json:"members"`
 	AsOf              string                      `json:"as_of,omitempty"`
 	NetCents          int64                       `json:"net_cents"`
 	AssetsCents       int64                       `json:"assets_cents"`
@@ -52,8 +68,32 @@ type Overview struct {
 	Empty             bool                        `json:"empty"`
 }
 
-func (s *OverviewService) Get() (*Overview, error) {
+func resolveOverviewScope(value string, members []domain.FamilyMember) (domain.MemberScope, string, error) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return domain.MemberScope{}, "", nil
+	}
+	if value == domain.UnownedScope {
+		return domain.MemberScope{Unowned: true}, domain.UnownedScope, nil
+	}
+	for _, member := range members {
+		if strings.EqualFold(strings.TrimSpace(member.Name), value) {
+			return domain.MemberScope{Member: member.Name}, member.Name, nil
+		}
+	}
+	return domain.MemberScope{}, "", fmt.Errorf("成员不存在：%s", value)
+}
+
+func (s *OverviewService) Get(member string) (*Overview, error) {
 	ctx := context.Background()
+	members, err := s.svc.FamilyMembers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	scope, scopeValue, err := resolveOverviewScope(member, members)
+	if err != nil {
+		return nil, err
+	}
 	accounts, err := s.svc.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -62,15 +102,15 @@ func (s *OverviewService) Get() (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
-	netWorth, err := s.svc.NetWorthIncludingRealEstate(ctx, "", prefs.IncludeRealEstate)
+	netWorth, err := s.svc.NetWorthInScope(ctx, "", prefs.IncludeRealEstate, scope)
 	if err != nil {
 		return nil, err
 	}
-	history, err := s.svc.HistoryIncludingRealEstate(ctx, "", "", "", prefs.IncludeRealEstate)
+	history, err := s.svc.HistoryInScope(ctx, "", "", "", prefs.IncludeRealEstate, scope)
 	if err != nil {
 		return nil, err
 	}
-	holdings, err := s.svc.Holdings(ctx, "")
+	holdings, err := s.svc.HoldingsInScope(ctx, "", scope)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +130,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 	if err != nil {
 		return nil, err
 	}
-	assetClasses, err := s.svc.AssetClassBreakdown(ctx)
+	assetClasses, err := s.svc.AssetClassBreakdownInScope(ctx, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -105,18 +145,30 @@ func (s *OverviewService) Get() (*Overview, error) {
 			active = append(active, account)
 		}
 	}
+	scopedActive := make([]domain.AccountSummary, 0, len(active))
+	for _, account := range active {
+		if scope.Matches(account.Owner) {
+			scopedActive = append(scopedActive, account)
+		}
+	}
+	memberRows, err := s.overviewMembers(ctx, members, active, prefs.IncludeRealEstate)
+	if err != nil {
+		return nil, err
+	}
 
 	out := &Overview{
 		IncludeRealEstate: prefs.IncludeRealEstate,
+		Scope:             scopeValue,
+		Members:           memberRows,
 		NetCents:          netWorth.NetCents,
 		AssetsCents:       netWorth.AssetsCents,
 		LiabilitiesCents:  netWorth.LiabilitiesCents,
-		Accounts:          make([]OverviewAccount, 0, len(active)),
+		Accounts:          make([]OverviewAccount, 0, len(scopedActive)),
 		AssetClasses:      assetClasses,
 		History:           history.Points,
 		PendingCount:      len(pending) + len(purposeChanges),
 		StaleAfterDays:    domain.DefaultStaleAfterDays,
-		Empty:             len(active) == 0 && len(history.Points) == 0,
+		Empty:             len(scopedActive) == 0 && len(history.Points) == 0,
 	}
 	if len(history.Points) > 0 {
 		out.AsOf = history.Points[len(history.Points)-1].AsOf
@@ -132,7 +184,7 @@ func (s *OverviewService) Get() (*Overview, error) {
 		}
 	}
 
-	for _, account := range active {
+	for _, account := range scopedActive {
 		h := byAccount[account.ID]
 		value := h.TotalCents
 		share := 0.0
@@ -211,6 +263,47 @@ func (s *OverviewService) Get() (*Overview, error) {
 		}
 	}
 	out.Accounts = ordered
+	return out, nil
+}
+
+func (s *OverviewService) overviewMembers(ctx context.Context, members []domain.FamilyMember, active []domain.AccountSummary, includeRealEstate bool) ([]OverviewMember, error) {
+	out := make([]OverviewMember, 0, len(members)+1)
+	for _, member := range members {
+		scope := domain.MemberScope{Member: member.Name}
+		nw, err := s.svc.NetWorthInScope(ctx, "", includeRealEstate, scope)
+		if err != nil {
+			return nil, err
+		}
+		count := 0
+		for _, account := range active {
+			if scope.Matches(account.Owner) {
+				count++
+			}
+		}
+		out = append(out, OverviewMember{
+			ID: member.ID, Name: member.Name, Scope: member.Name,
+			NetCents: nw.NetCents, AssetsCents: nw.AssetsCents, LiabilitiesCents: nw.LiabilitiesCents,
+			AccountCount: count,
+		})
+	}
+	unowned := domain.MemberScope{Unowned: true}
+	unownedCount := 0
+	for _, account := range active {
+		if unowned.Matches(account.Owner) {
+			unownedCount++
+		}
+	}
+	if unownedCount > 0 {
+		nw, err := s.svc.NetWorthInScope(ctx, "", includeRealEstate, unowned)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, OverviewMember{
+			Name: "未归属", Scope: domain.UnownedScope, Unowned: true,
+			NetCents: nw.NetCents, AssetsCents: nw.AssetsCents, LiabilitiesCents: nw.LiabilitiesCents,
+			AccountCount: unownedCount,
+		})
+	}
 	return out, nil
 }
 

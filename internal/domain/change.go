@@ -60,6 +60,10 @@ type ChangeExplanation struct {
 // ExplainChange compares the effective balances on two dates, using the same
 // confirmed snapshots and scheduled loan balances as get_net_worth.
 func (s *Service) ExplainChange(ctx context.Context, from, to string, excludeRealEstate bool) (*ChangeExplanation, error) {
+	return s.ExplainChangeInScope(ctx, from, to, excludeRealEstate, MemberScope{})
+}
+
+func (s *Service) ExplainChangeInScope(ctx context.Context, from, to string, excludeRealEstate bool, scope MemberScope) (*ChangeExplanation, error) {
 	if from == "" {
 		return nil, errors.New("from is required (YYYY-MM-DD)")
 	}
@@ -80,7 +84,7 @@ func (s *Service) ExplainChange(ctx context.Context, from, to string, excludeRea
 	if err != nil {
 		return nil, err
 	}
-	included := includedAccounts(accounts, !excludeRealEstate)
+	included := includedAccounts(accounts, !excludeRealEstate, scope)
 	fromSnaps, err := s.currentBalances(ctx, "", from)
 	if err != nil {
 		return nil, err

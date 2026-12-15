@@ -1,7 +1,8 @@
 if (window.location.protocol === "wails:" || window.location.hostname === "wails.localhost") {
   await import("/wails/runtime.js");
 }
-import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { overviewEmptyText, overviewScopeTabs, memberBreakdownRows, memberBreakdownVisible, resolveOverviewScope } from "./overview_scope.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { ASSET_CLASS_COLORS, assetClassPercent, assetClassSlices, donutSlicePath, selectedAssetClass, selectedAssetClassData } from "./asset_classes.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
@@ -32,7 +33,12 @@ const navItems = [...document.querySelectorAll(".nav-item")];
 const statusBox = document.getElementById("status");
 const refresh = document.getElementById("refresh");
 const overviewEmpty = document.getElementById("overview-empty");
+const overviewEmptyTitle = document.getElementById("overview-empty-title");
+const overviewEmptyBody = document.getElementById("overview-empty-body");
+const overviewScopeHost = document.getElementById("overview-scope");
 const overviewBody = document.getElementById("overview-body");
+const memberBreakdown = document.getElementById("member-breakdown");
+const memberBreakdownBody = document.getElementById("member-breakdown-body");
 const manageSort = document.getElementById("manage-sort");
 const accountSort = document.getElementById("account-sort");
 const accountsBody = document.getElementById("accounts");
@@ -82,7 +88,13 @@ const portfolioCreateForm = document.getElementById("portfolio-create");
 const accountEditForm = document.getElementById("account-edit");
 const accountEditSelect = document.getElementById("account-edit-select");
 const editError = document.getElementById("account-edit-error");
-const ownerOptions = document.getElementById("owner-options");
+const familyMembersHost = document.getElementById("family-members");
+const familyMembersNote = document.getElementById("family-members-note");
+const familyMemberAddForm = document.getElementById("family-member-add");
+const familyMemberError = document.getElementById("family-member-error");
+const familyMemberPanel = document.getElementById("family-member-panel");
+const familyMemberRenameForm = document.getElementById("family-member-rename");
+const familyMemberRenameError = document.getElementById("family-member-rename-error");
 
 const sourceLabels = { mcp: "Agent 提交", screenshot: "截图", statement: "对账单", manual: "手动", efund_import: "基金E账户" };
 const typeLabels = { cash: "现金", fund: "基金", stock: "股票", mixed: "混合", liability: "负债", other: "其他" };
@@ -97,6 +109,7 @@ const moneyFormat = new Intl.NumberFormat("zh-CN", {
 });
 
 let currentView = "overview";
+let overviewScope = "";
 let busy = false;
 const expandedAccounts = new Set();
 let accountList = [];
@@ -195,14 +208,83 @@ function localToday() {
 
 /* ---------- overview ---------- */
 
+function renderScopeTabs(overview) {
+  const active = overview.scope || "";
+  overviewScopeHost.replaceChildren(...overviewScopeTabs(overview.members || []).map((tab) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `scope-tab${tab.scope === active ? " on" : ""}`;
+    button.dataset.scope = tab.scope;
+    button.textContent = tab.label;
+    button.setAttribute("aria-pressed", String(tab.scope === active));
+    button.addEventListener("click", () => {
+      if (overviewScope === tab.scope) return;
+      overviewScope = tab.scope;
+      selectedAssetClassCategory = null;
+      reloadOverview().catch((error) => showStatus(errorText(error), "error"));
+    });
+    return button;
+  }));
+}
+
+function renderMemberBreakdown(overview) {
+  const visible = (overview.scope || "") === "" && memberBreakdownVisible(overview.members || []);
+  memberBreakdown.hidden = !visible;
+  memberBreakdownBody.replaceChildren();
+  if (!visible) return;
+  const head = document.createElement("div");
+  head.className = "member-breakdown-head";
+  for (const label of ["成员", "净资产", "资产", "负债", "账户"]) {
+    const span = document.createElement("span");
+    span.textContent = label;
+    head.append(span);
+  }
+  memberBreakdownBody.append(head);
+  for (const row of memberBreakdownRows(overview.members || [])) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "member-asset-row";
+    button.dataset.scope = row.scope;
+    button.setAttribute("aria-label", `查看${row.label}的资产`);
+    const name = document.createElement("strong");
+    name.textContent = row.label;
+    const net = document.createElement("span");
+    net.className = "num";
+    net.textContent = money(row.net_cents);
+    const assetsCell = document.createElement("span");
+    assetsCell.className = "num";
+    assetsCell.textContent = money(row.assets_cents);
+    const liabilitiesCell = document.createElement("span");
+    liabilitiesCell.className = `num${row.liabilities_cents > 0 ? " neg" : ""}`;
+    liabilitiesCell.textContent = money(row.liabilities_cents);
+    const count = document.createElement("span");
+    count.className = "num member-account-count";
+    count.textContent = String(row.account_count);
+    button.append(name, net, assetsCell, liabilitiesCell, count);
+    button.addEventListener("click", () => {
+      overviewScope = row.scope;
+      selectedAssetClassCategory = null;
+      reloadOverview().catch((error) => showStatus(errorText(error), "error"));
+    });
+    memberBreakdownBody.append(button);
+  }
+}
+
 function renderOverview(overview) {
+  overviewScope = overview.scope || "";
   setPendingCount(overview.pending_count);
+  renderScopeTabs(overview);
+  const emptyText = overviewEmptyText(overviewScope, overview.members || []);
+  overviewEmptyTitle.textContent = emptyText.title;
+  overviewEmptyBody.textContent = emptyText.body;
   overviewEmpty.hidden = !overview.empty;
   overviewBody.hidden = overview.empty;
   if (overview.empty) {
     staleCount.hidden = true;
+    renderMemberBreakdown(overview);
     return;
   }
+  renderMemberBreakdown(overview);
   staleAfterDays = overview.stale_after_days || 30;
 
   includeRealEstate.checked = overview.include_real_estate;
@@ -326,7 +408,7 @@ async function openChangeDialog() {
   changeButton.disabled = true;
   changeDialog.showModal();
   try {
-    const explanation = await call("ChangeService.Explain", from, to, includeRealEstate.checked);
+    const explanation = await call("ChangeService.Explain", from, to, includeRealEstate.checked, overviewScope);
     renderChangeDialog(explanation);
   } catch (error) {
     changeError.textContent = errorText(error);
@@ -2943,6 +3025,156 @@ efundParse.addEventListener("click", parseEfundFile);
 
 /* ---------- account management ---------- */
 
+let renamingMemberID = "";
+let deletingMemberID = "";
+let familyBusy = false;
+
+function showFamilyError(element, message) {
+  element.textContent = message;
+  element.hidden = false;
+}
+
+function hideFamilyError(element) {
+  element.textContent = "";
+  element.hidden = true;
+}
+
+function renderFamilyMembers(tree) {
+  const members = tree?.members || [];
+  familyMembersHost.replaceChildren();
+  familyMembersNote.textContent = `${members.length} 位成员`;
+  for (const member of members) {
+    const row = efundNode("div", "family-member-row");
+    row.dataset.memberId = member.id;
+    const name = efundNode("strong", "family-member-name", member.name);
+    const count = member.account_count || 0;
+    const meta = efundNode("span", "family-member-meta", count > 0 ? `${count} 个账户 · 先改归属` : "未使用");
+    const actions = efundNode("div", "family-member-actions");
+    const rename = efundNode("button", "btn small", "重命名");
+    rename.type = "button";
+    rename.dataset.renameMember = member.id;
+    rename.setAttribute("aria-label", `重命名${member.name}`);
+    rename.addEventListener("click", () => openMemberRename(member));
+    const remove = efundNode("button", `btn small${deletingMemberID === member.id ? " danger" : ""}`,
+      deletingMemberID === member.id ? "再点一次确认删除" : "删除");
+    remove.type = "button";
+    remove.dataset.deleteMember = member.id;
+    remove.setAttribute("aria-label", `删除${member.name}`);
+    remove.disabled = count > 0;
+    remove.title = count > 0 ? `该成员名下还有 ${count} 个账户，请先改归属` : "";
+    remove.addEventListener("click", () => deleteMember(member));
+    actions.append(rename, remove);
+    row.append(name, meta, actions);
+    familyMembersHost.append(row);
+  }
+}
+
+function openMemberRename(member) {
+  if (familyBusy) return;
+  renamingMemberID = member.id;
+  deletingMemberID = "";
+  familyMemberRenameForm.reset();
+  familyMemberRenameForm.elements.name.value = member.name;
+  hideFamilyError(familyMemberRenameError);
+  familyMemberPanel.showModal();
+  familyMemberRenameForm.elements.name.focus();
+  familyMemberRenameForm.elements.name.select();
+}
+
+async function deleteMember(member) {
+  if (familyBusy || member.account_count > 0) return;
+  if (deletingMemberID !== member.id) {
+    deletingMemberID = member.id;
+    renderFamilyMembers(accountTree);
+    return;
+  }
+  familyBusy = true;
+  hideFamilyError(familyMemberError);
+  try {
+    await call("AccountService.DeleteFamilyMember", member.id);
+    if (overviewScope === member.name) overviewScope = "";
+    deletingMemberID = "";
+    await reloadAccounts();
+    showStatus(`已删除成员 ${member.name}`);
+  } catch (error) {
+    deletingMemberID = "";
+    renderFamilyMembers(accountTree);
+    showFamilyError(familyMemberError, errorText(error));
+  } finally {
+    familyBusy = false;
+  }
+}
+
+familyMemberAddForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (familyBusy) return;
+  const input = familyMemberAddForm.elements.name;
+  const name = input.value.trim();
+  if (!name) {
+    showFamilyError(familyMemberError, "成员名称不能为空");
+    return;
+  }
+  familyBusy = true;
+  deletingMemberID = "";
+  hideFamilyError(familyMemberError);
+  try {
+    await call("AccountService.AddFamilyMember", name);
+    input.value = "";
+    await reloadAccounts();
+    showStatus(`已添加成员 ${name}`);
+  } catch (error) {
+    showFamilyError(familyMemberError, errorText(error));
+  } finally {
+    familyBusy = false;
+  }
+});
+
+familyMemberRenameForm.querySelector(".edit-close").addEventListener("click", () => familyMemberPanel.close());
+familyMemberRenameForm.querySelector(".family-member-cancel").addEventListener("click", () => familyMemberPanel.close());
+familyMemberPanel.addEventListener("cancel", (event) => {
+  if (familyBusy) event.preventDefault();
+});
+familyMemberPanel.addEventListener("click", (event) => {
+  if (event.target === familyMemberPanel && !familyBusy) familyMemberPanel.close();
+});
+familyMemberPanel.addEventListener("close", () => {
+  const trigger = renamingMemberID && familyMembersHost.querySelector(`[data-rename-member="${CSS.escape(renamingMemberID)}"]`);
+  renamingMemberID = "";
+  (trigger || document.getElementById("account-create-open"))?.focus();
+});
+
+familyMemberRenameForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (familyBusy) return;
+  const member = (accountTree?.members || []).find((item) => item.id === renamingMemberID);
+  const name = familyMemberRenameForm.elements.name.value.trim();
+  if (!member) {
+    familyMemberPanel.close();
+    return;
+  }
+  if (!name) {
+    showFamilyError(familyMemberRenameError, "成员名称不能为空");
+    return;
+  }
+  if (name === member.name) {
+    familyMemberPanel.close();
+    return;
+  }
+  familyBusy = true;
+  hideFamilyError(familyMemberRenameError);
+  try {
+    await call("AccountService.RenameFamilyMember", member.id, name);
+    if (overviewScope === member.name) overviewScope = name;
+    await reloadAccounts();
+    familyMemberPanel.close();
+    showStatus("成员已重命名");
+  } catch (error) {
+    showFamilyError(familyMemberRenameError, errorText(error));
+  } finally {
+    familyBusy = false;
+  }
+});
+
 function accountItem(id) {
   if (!accountTree) return null;
   return [...accountTree.accounts, ...accountTree.portfolios].find((item) => item.id === id) || null;
@@ -3076,13 +3308,17 @@ function renderAccountTree(tree) {
   }
 }
 
+function fillOwnerSelect(selected = "") {
+  const select = accountEditForm.elements.owner;
+  const names = (accountTree?.members || []).map((member) => member.name);
+  const options = [new Option("未归属", "")];
+  for (const name of names) options.push(new Option(name, name));
+  if (selected && !names.includes(selected)) options.push(new Option(selected, selected));
+  select.replaceChildren(...options);
+  select.value = selected || "";
+}
+
 function fillAccountOptions(tree) {
-  ownerOptions.replaceChildren();
-  for (const owner of tree.owners) {
-    const option = document.createElement("option");
-    option.value = owner;
-    ownerOptions.append(option);
-  }
   const parent = portfolioCreateForm.elements.parent_id;
   parent.replaceChildren();
   for (const top of tree.accounts.filter((item) => item.type !== "liability" && !item.archived && !item.has_snapshots)) {
@@ -3102,6 +3338,7 @@ function fillAccountOptions(tree) {
     accountEditSelect.append(option);
   }
   accountEditSelect.value = selected;
+  if (accountEditPanel.open) fillOwnerSelect(accountEditForm.elements.owner.value);
 }
 
 function syncAccountTypeFields() {
@@ -3147,7 +3384,7 @@ function syncAccountEdit() {
     classification.value = values.classification;
     classification.disabled = values.isPortfolio;
     accountEditForm.elements.currency.value = values.currency;
-    accountEditForm.elements.owner.value = values.owner;
+    fillOwnerSelect(values.owner);
     const archive = accountEditForm.querySelector(".account-archive");
     archive.textContent = "归档";
     archive.classList.remove("danger");
@@ -3183,7 +3420,7 @@ function openAccountEditor(id = "") {
     text("#account-edit-title", "新建账户");
     document.getElementById("account-owner-note").hidden = true;
     accountEditForm.elements.type.value = defaultAccountType;
-    accountEditForm.elements.owner.value = "我";
+    fillOwnerSelect(defaultAccountOwner(accountTree?.members || []));
     const purpose = accountEditForm.elements.purpose;
     purpose.replaceChildren(...(accountTree?.purposes || []).map(p => new Option(p.name, p.id)));
     purpose.value = "unclassified";
@@ -3220,11 +3457,12 @@ function showEditError(message) {
 
 async function reloadAccounts() {
   const [tree, overview, prefs] = await Promise.all([
-    call("AccountService.List"), call("OverviewService.Get"), call("PreferencesService.Get"), loadAccountLayout(),
+    call("AccountService.List"), call("OverviewService.Get", ""), call("PreferencesService.Get"), loadAccountLayout(),
   ]);
   text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
   setPendingCount(overview.pending_count);
   accountTree = { ...tree, overviewAccounts: overview.accounts };
+  renderFamilyMembers(accountTree);
   renderAccountTree(accountTree);
   fillAccountOptions(accountTree);
   if (efundPreview && !efundBusy) {
@@ -3612,7 +3850,20 @@ async function loadAccountLayout() {
 
 async function reloadOverview() {
   await loadAccountLayout();
-  renderOverview(await call("OverviewService.Get"));
+  let overview;
+  try {
+    overview = await call("OverviewService.Get", overviewScope);
+  } catch (error) {
+    if (!overviewScope) throw error;
+    overviewScope = "";
+    overview = await call("OverviewService.Get", "");
+  }
+  const nextScope = resolveOverviewScope(overviewScope, overview.members || []);
+  if (nextScope !== overviewScope) {
+    overviewScope = nextScope;
+    overview = await call("OverviewService.Get", overviewScope);
+  }
+  renderOverview(overview);
 }
 
 const content = bindContent(call, efundNode, errorText, showStatus, showView, modules => {

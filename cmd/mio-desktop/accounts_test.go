@@ -702,3 +702,50 @@ func TestAccountTreeReflectsConfirmedPurpose(t *testing.T) {
 	}
 	check("education")
 }
+
+func TestAccountServiceFamilyMembers(t *testing.T) {
+	accounts := newAccountTest(t)
+	tree, err := accounts.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Members) != 1 || tree.Members[0].Name != "我" {
+		t.Fatalf("initial members = %+v", tree.Members)
+	}
+	member, err := accounts.AddFamilyMember("示例成员A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := accounts.SaveAccount(AccountFormInput{
+		Name: "示例账户", Type: domain.AccountFund, Owner: ownerp("示例成员A"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tree, err = accounts.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tree.Members) != 2 || tree.Members[1].Name != "示例成员A" || tree.Members[1].AccountCount != 1 {
+		t.Fatalf("members = %+v", tree.Members)
+	}
+	if err := accounts.DeleteFamilyMember(member.ID); err == nil || !strings.Contains(err.Error(), "账户") {
+		t.Fatalf("delete member with accounts = %v", err)
+	}
+	if _, err := accounts.RenameFamilyMember(member.ID, "示例成员C"); err != nil {
+		t.Fatal(err)
+	}
+	tree, err = accounts.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tree.Members[1].Name != "示例成员C" || tree.Accounts[0].Owner != "示例成员C" {
+		t.Fatalf("renamed member = %+v / %+v", tree.Members[1], tree.Accounts[0])
+	}
+	empty, err := accounts.AddFamilyMember("示例成员空")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.DeleteFamilyMember(empty.ID); err != nil {
+		t.Fatal(err)
+	}
+}

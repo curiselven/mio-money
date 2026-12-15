@@ -173,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != 21 {
+	if version != 22 {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -872,7 +872,7 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != 21 {
+	if err != nil || version != 22 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	indexes, err := st.ListFundIndexes(ctx)
@@ -938,5 +938,82 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	if got, err := st.GetFundIndex(ctx, "999999"); err != nil || got != nil {
 		t.Fatalf("index after delete = %+v, err = %v", got, err)
+	}
+}
+
+// 0022 seeds existing account owners first in stable order, dedupes names
+// case-insensitively, appends 我, and leaves existing account owners untouched.
+func TestFamilyMemberMigrationSeedsExistingOwners(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v21.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 21 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (21, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, currency, owner, created_at, updated_at) VALUES
+			('acc_b', '示例B账户', 'fund', 'CNY', '示例成员B', '2026-01-02T00:00:00Z', '` + now + `'),
+			('acc_a', '示例A账户', 'fund', 'CNY', '示例成员A', '2026-01-01T00:00:00Z', '` + now + `'),
+			('acc_a2', '示例A账户二', 'fund', 'CNY', ' 示例成员a ', '2026-01-03T00:00:00Z', '` + now + `'),
+			('acc_empty', '示例无主账户', 'cash', 'CNY', '', '` + now + `', '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 22 {
+		t.Fatalf("version = %d, err = %v", version, err)
+	}
+	members, err := st.ListFamilyMembers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(members))
+	for i, member := range members {
+		names[i] = member.Name
+		if member.Position != i {
+			t.Fatalf("member %d position = %d", i, member.Position)
+		}
+	}
+	if strings.Join(names, ",") != "示例成员A,示例成员B,我" {
+		t.Fatalf("members = %+v", names)
+	}
+	stored, err := st.GetAccount(ctx, "acc_a2")
+	if err != nil || stored.Owner != " 示例成员a " {
+		t.Fatalf("existing owner changed: %+v, %v", stored, err)
+	}
+	if _, err := st.AddFamilyMember(ctx, "示例成员a"); err == nil || !strings.Contains(err.Error(), "已存在") {
+		t.Fatalf("case-insensitive duplicate accepted: %v", err)
 	}
 }

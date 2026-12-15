@@ -47,6 +47,10 @@ type Holdings struct {
 }
 
 func (s *Service) Holdings(ctx context.Context, accountID string) ([]Holdings, error) {
+	return s.HoldingsInScope(ctx, accountID, MemberScope{})
+}
+
+func (s *Service) HoldingsInScope(ctx context.Context, accountID string, scope MemberScope) ([]Holdings, error) {
 	accounts, err := s.repo.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
@@ -67,6 +71,9 @@ func (s *Service) Holdings(ctx context.Context, accountID string) ([]Holdings, e
 	out := make([]Holdings, 0, len(snaps))
 	for _, sn := range snaps {
 		a := byID[sn.AccountID]
+		if !accountMatchesScope(a, byID, scope) {
+			continue
+		}
 		out = append(out, Holdings{
 			AccountID:  sn.AccountID,
 			Name:       a.Name,
@@ -108,6 +115,10 @@ func (s *Service) NetWorth(ctx context.Context, asOf string) (*NetWorth, error) 
 }
 
 func (s *Service) NetWorthIncludingRealEstate(ctx context.Context, asOf string, include bool) (*NetWorth, error) {
+	return s.NetWorthInScope(ctx, asOf, include, MemberScope{})
+}
+
+func (s *Service) NetWorthInScope(ctx context.Context, asOf string, include bool, scope MemberScope) (*NetWorth, error) {
 	if asOf != "" {
 		if err := validDate(asOf); err != nil {
 			return nil, err
@@ -121,10 +132,10 @@ func (s *Service) NetWorthIncludingRealEstate(ctx context.Context, asOf string, 
 	if err != nil {
 		return nil, err
 	}
-	return calculateNetWorth(asOf, accounts, snaps, include), nil
+	return calculateNetWorth(asOf, accounts, snaps, include, scope), nil
 }
 
-func includedAccounts(accounts []Account, includeRealEstate bool) map[string]Account {
+func includedAccounts(accounts []Account, includeRealEstate bool, scope MemberScope) map[string]Account {
 	byID := make(map[string]Account, len(accounts))
 	for _, a := range accounts {
 		byID[a.ID] = a
@@ -135,13 +146,16 @@ func includedAccounts(accounts []Account, includeRealEstate bool) map[string]Acc
 		if a.Archived || parent.Archived || !includeRealEstate && (a.Classification == ClassificationRealEstate || parent.Classification == ClassificationRealEstate) {
 			continue
 		}
+		if !accountMatchesScope(a, byID, scope) {
+			continue
+		}
 		included[a.ID] = a
 	}
 	return included
 }
 
-func calculateNetWorth(asOf string, accounts []Account, snaps []*Snapshot, includeRealEstate bool) *NetWorth {
-	byID := includedAccounts(accounts, includeRealEstate)
+func calculateNetWorth(asOf string, accounts []Account, snaps []*Snapshot, includeRealEstate bool, scope MemberScope) *NetWorth {
+	byID := includedAccounts(accounts, includeRealEstate, scope)
 	out := &NetWorth{AsOf: asOf, ByType: []TypeTotal{}, ByAccount: []AccountValue{}}
 	typeTotals := map[AccountType]*TypeTotal{}
 	for _, sn := range snaps {
@@ -193,6 +207,10 @@ func (s *Service) History(ctx context.Context, accountID, from, to string) (*His
 }
 
 func (s *Service) HistoryIncludingRealEstate(ctx context.Context, accountID, from, to string, include bool) (*History, error) {
+	return s.HistoryInScope(ctx, accountID, from, to, include, MemberScope{})
+}
+
+func (s *Service) HistoryInScope(ctx context.Context, accountID, from, to string, include bool, scope MemberScope) (*History, error) {
 	if from != "" {
 		if err := validDate(from); err != nil {
 			return nil, err
@@ -211,12 +229,12 @@ func (s *Service) HistoryIncludingRealEstate(ctx context.Context, accountID, fro
 	if err != nil {
 		return nil, err
 	}
-	included := includedAccounts(accounts, include)
+	included := includedAccounts(accounts, include, scope)
 	out := &History{AccountID: accountID, Points: []HistoryPoint{}}
 	last := map[string]int64{}
 	var total int64
 	for _, sn := range snaps {
-		if accountID == "" {
+		if accountID == "" || scope.restricted() {
 			if _, ok := included[sn.AccountID]; !ok {
 				continue
 			}

@@ -46,12 +46,17 @@
       <button id="refresh" class="btn small" type="button">刷新</button>
     </div>
     <section id="overview-view" class="view" hidden>
+      <div id="overview-scope" class="scope-bar" role="group" aria-label="资产范围"></div>
       <section id="overview-empty" class="panel guide" hidden>
-        <h2>还没有资产数据</h2>
-        <p>让 Agent 通过 MCP 的 <code>submit_snapshot</code> 写入第一份快照。默认直接生效，可在设置里开启大额变动确认。</p>
+        <h2 id="overview-empty-title">还没有资产数据</h2>
+        <p id="overview-empty-body">让 Agent 通过 MCP 的 <code>submit_snapshot</code> 写入第一份快照。默认直接生效，可在设置里开启大额变动确认。</p>
       </section>
 
       <div id="overview-body">
+        <section id="member-breakdown" class="panel member-breakdown" hidden>
+          <div class="ph"><h2>成员资产</h2><span>点击查看单个成员</span></div>
+          <div id="member-breakdown-body" class="member-breakdown-body"></div>
+        </section>
         <div class="kpis">
           <section class="panel kpi hero-kpi">
             <div class="lab net-worth-heading">
@@ -479,6 +484,19 @@
         </div>
       </header>
 
+      <section class="panel family-members-panel">
+        <div class="ph">
+          <h2>家庭成员</h2>
+          <span id="family-members-note"></span>
+        </div>
+        <div id="family-members" class="family-members"></div>
+        <form id="family-member-add" class="family-member-add" novalidate>
+          <label>添加成员<input name="name" maxlength="30" placeholder="成员名称"></label>
+          <button class="btn pri" type="submit">添加成员</button>
+        </form>
+        <p id="family-member-error" class="efund-issue family-member-error" role="alert" hidden></p>
+      </section>
+
       <div class="manage-toolbar">
         <div id="manage-sort" class="seg" role="group" aria-label="组内账户顺序">
           <button type="button" data-seg="manual" disabled>手动顺序</button>
@@ -537,7 +555,7 @@
           <label>用途<select name="purpose" aria-describedby="purpose-help"></select>
             <small id="purpose-help"></small>
           </label>
-          <label class="account-only field-wide">归属成员<input name="owner" list="owner-options"></label>
+          <label class="account-only field-wide">归属成员<select name="owner"></select></label>
           <p id="account-owner-note" class="account-owner-note field-wide" hidden></p>
           <details id="edit-currency" class="field-wide">
             <summary>币种</summary>
@@ -572,7 +590,22 @@
           </footer>
         </form>
       </dialog>
-      <datalist id="owner-options"></datalist>
+      <dialog id="family-member-panel" class="panel" aria-labelledby="family-member-title">
+        <form id="family-member-rename" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="family-member-title">重命名成员</h2>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label class="field-wide">成员名称<input name="name" maxlength="30" required></label>
+          <p id="family-member-rename-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn family-member-cancel" type="button">取消</button>
+            <button class="btn pri" type="submit">保存</button>
+          </footer>
+        </form>
+      </dialog>
     </section>
 
     <section id="loan-view" class="view" hidden>

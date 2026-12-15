@@ -3,6 +3,8 @@
 
   const params = new URLSearchParams(window.location.search);
   const page = params.get("page") || "home";
+  const forcedScope = params.get("scope") || (page === "home-member" ? "示例成员A" : "");
+  let initialScopeUsed = false;
   const w = (yuan) => Math.round(yuan * 100);
 
   // Fixtures are dated 2026-10-18. Freeze the browser clock there so relative
@@ -278,6 +280,11 @@
     ],
   };
 
+  const familyMembers = [
+    { id: "mem_preview_a", name: "示例成员A", position: 0, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+    { id: "mem_preview_b", name: "示例成员B", position: 1, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
+  ];
+
   function effectiveAccountTree() {
     const parents = new Map(accountTree.accounts.map(account => [account.id, account]));
     const portfolios = accountTree.portfolios.map((portfolio) => ({
@@ -296,11 +303,20 @@
         latest_as_of: children.reduce((latest, portfolio) => portfolio.latest_as_of > latest ? portfolio.latest_as_of : latest, ""),
       };
     });
+    const items = [...accounts, ...portfolios];
+    const members = familyMembers
+      .slice()
+      .sort((a, b) => a.position - b.position)
+      .map(member => ({
+        ...member,
+        account_count: items.filter(item => (item.owner || "") === member.name).length,
+      }));
     return {
       ...accountTree,
       purposes,
       accounts,
       portfolios,
+      members,
     };
   }
 
@@ -325,25 +341,114 @@
     }
   }
 
-  function currentOverview() {
-    const tree = effectiveAccountTree();
-    const items = [...tree.accounts, ...tree.portfolios];
-    const accounts = overview.accounts.map(a => {
-      const item = items.find(i => i.id === a.account_id);
-      return { ...a, name: item.name, type: item.type, classification: item.classification, archived: item.archived,
-        excluded: !overview.include_real_estate && item.classification === "real_estate" };
-    }).filter(a => !a.archived);
-    const totals = new Map(accounts.filter(a => !a.parent_id).map(a => [a.account_id, a.value_cents]));
-    for (const a of accounts.filter(a => a.parent_id)) totals.set(a.parent_id, totals.get(a.parent_id) + a.value_cents);
-    const amount = a => totals.get(a.account_id) ?? a.value_cents;
-    accounts.sort((a, b) => amount(b) - amount(a) || a.name.localeCompare(b.name));
+  function overviewTotals(accounts) {
     const included = accounts.filter(a => !a.excluded);
     const assets = included.reduce((sum, a) => sum + Math.max(0, a.value_cents), 0);
     const debt = included.reduce((sum, a) => sum - Math.min(0, a.value_cents), 0);
-    for (const a of accounts) a.share_percent = a.excluded || !assets ? 0 : a.value_cents / assets * 100;
-    const history = overview.history.map(point => ({ ...point, value_cents: point.value_cents + assets - debt - overview.net_cents }));
-    return { ...overview, accounts, history, change_percent: overview.change_cents / history.at(-2).value_cents * 100, assets_cents: assets, liabilities_cents: debt, net_cents: assets - debt,
-      pending_count: pending.length + purposeChanges.length };
+    return { assets_cents: assets, liabilities_cents: debt, net_cents: assets - debt };
+  }
+
+  function currentOverview(scope = "") {
+    const tree = effectiveAccountTree();
+    const items = [...tree.accounts, ...tree.portfolios];
+    const ownerOf = (id) => {
+      const item = items.find(i => i.id === id);
+      return item ? (item.owner || "") : "";
+    };
+    const accounts = overview.accounts.map(a => {
+      const item = items.find(i => i.id === a.account_id);
+      return {
+        ...a,
+        name: item?.name || a.name,
+        type: item?.type || a.type,
+        classification: item?.classification,
+        archived: item?.archived,
+        excluded: !overview.include_real_estate && item?.classification === "real_estate",
+        owner: ownerOf(a.account_id),
+      };
+    }).filter(a => !a.archived);
+    const inScope = (a, target) => {
+      if (!target) return true;
+      if (target === "__unowned__") return !a.owner;
+      return a.owner === target;
+    };
+    const wholeTotals = overviewTotals(accounts);
+    const scoped = accounts.filter(a => inScope(a, scope)).map(a => ({ ...a }));
+    const totals = overviewTotals(scoped);
+    const totalsByOwner = (target) => overviewTotals(accounts.filter(a => inScope(a, target)));
+    const subtotals = new Map(scoped.filter(a => !a.parent_id).map(a => [a.account_id, a.value_cents]));
+    for (const a of scoped.filter(a => a.parent_id)) {
+      subtotals.set(a.parent_id, (subtotals.get(a.parent_id) ?? 0) + a.value_cents);
+    }
+    const amount = a => subtotals.get(a.account_id) ?? a.value_cents;
+    scoped.sort((a, b) => amount(b) - amount(a) || a.name.localeCompare(b.name));
+    for (const a of scoped) {
+      a.share_percent = a.excluded || !totals.assets_cents ? 0 : a.value_cents / totals.assets_cents * 100;
+    }
+    const wholeNet = wholeTotals.net_cents;
+    const baseHistory = overview.history.map(point => ({
+      ...point,
+      value_cents: point.value_cents + wholeNet - overview.net_cents,
+    }));
+    let history = baseHistory;
+    if (scope) {
+      const scale = wholeNet ? totals.net_cents / wholeNet : 0;
+      history = baseHistory.map(point => ({ ...point, value_cents: Math.round(point.value_cents * scale) }));
+    }
+    const change = history.length >= 2 ? history.at(-1).value_cents - history.at(-2).value_cents : null;
+    const previous = history.length >= 2 ? history.at(-2).value_cents : 0;
+    const changePercent = change == null || !previous ? null : change / previous * 100;
+
+    let assetClasses = overview.asset_classes;
+    if (scope) {
+      const classes = [];
+      let classTotal = 0;
+      for (const cls of overview.asset_classes.classes || []) {
+        const classItems = (cls.items || []).filter(item => {
+          const owner = ownerOf(item.account_id);
+          return scope === "__unowned__" ? !owner : owner === scope;
+        });
+        const classAmount = classItems.reduce((sum, item) => sum + item.amount_cents, 0);
+        if (classAmount > 0) {
+          classes.push({ ...cls, amount_cents: classAmount, items: classItems });
+          classTotal += classAmount;
+        }
+      }
+      assetClasses = { total_cents: classTotal, classes };
+    }
+
+    const members = tree.members.map(member => {
+      const part = totalsByOwner(member.name);
+      return {
+        id: member.id, name: member.name, scope: member.name,
+        net_cents: part.net_cents, assets_cents: part.assets_cents, liabilities_cents: part.liabilities_cents,
+        account_count: accounts.filter(a => a.owner === member.name).length,
+      };
+    });
+    const unownedAccounts = accounts.filter(a => !a.owner);
+    if (unownedAccounts.length > 0) {
+      const part = totalsByOwner("__unowned__");
+      members.push({
+        name: "未归属", scope: "__unowned__", unowned: true,
+        net_cents: part.net_cents, assets_cents: part.assets_cents, liabilities_cents: part.liabilities_cents,
+        account_count: unownedAccounts.length,
+      });
+    }
+    return {
+      ...overview,
+      scope,
+      members,
+      accounts: scoped,
+      history,
+      asset_classes: assetClasses,
+      assets_cents: totals.assets_cents,
+      liabilities_cents: totals.liabilities_cents,
+      net_cents: totals.net_cents,
+      change_cents: change,
+      change_percent: changePercent,
+      pending_count: pending.length + purposeChanges.length,
+      empty: scoped.length === 0,
+    };
   }
 
   const emptyDiff = {
@@ -1042,17 +1147,74 @@
           case "MCPService.SetAutoStart":
             mcpAutoStart = args[0];
             return null;
-          case "OverviewService.Get":
-            return currentOverview();
-          case "ChangeService.Explain":
-            return { ...changeExplanation, from: args[0], to: args[1] };
+          case "OverviewService.Get": {
+            const requested = args[0] || "";
+            const scope = !initialScopeUsed && forcedScope ? forcedScope : requested;
+            initialScopeUsed = true;
+            return currentOverview(scope);
+          }
+          case "ChangeService.Explain": {
+            const scope = args[3] || "";
+            const items = [...effectiveAccountTree().accounts, ...effectiveAccountTree().portfolios];
+            const ownerOf = (id) => items.find(item => item.id === id)?.owner || "";
+            const accounts = !scope ? changeExplanation.accounts : changeExplanation.accounts.filter((account) => {
+              const owner = ownerOf(account.account_id);
+              return scope === "__unowned__" ? !owner : owner === scope;
+            });
+            return { ...changeExplanation, from: args[0], to: args[1], accounts };
+          }
           case "AccountService.List":
             return effectiveAccountTree();
+          case "AccountService.AddFamilyMember": {
+            const raw = String(args[0] || "").trim();
+            if (!raw) throw new Error("成员名称不能为空");
+            if ([...raw].length > 30) throw new Error("成员名称不能超过 30 个字");
+            if (familyMembers.some(member => member.name.toLowerCase() === raw.toLowerCase())) throw new Error("成员名称已存在");
+            const member = {
+              id: crypto.randomUUID(), name: raw,
+              position: familyMembers.reduce((max, item) => Math.max(max, item.position), -1) + 1,
+              created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+            };
+            familyMembers.push(member);
+            return member;
+          }
+          case "AccountService.RenameFamilyMember": {
+            const [id, rawName] = args;
+            const member = familyMembers.find(item => item.id === id);
+            if (!member) throw new Error("成员不存在");
+            const next = String(rawName || "").trim();
+            if (!next) throw new Error("成员名称不能为空");
+            if ([...next].length > 30) throw new Error("成员名称不能超过 30 个字");
+            if (familyMembers.some(item => item.id !== id && item.name.toLowerCase() === next.toLowerCase())) throw new Error("成员名称已存在");
+            const old = member.name;
+            member.name = next;
+            member.updated_at = new Date().toISOString();
+            for (const item of [...accountTree.accounts, ...accountTree.portfolios]) {
+              if ((item.owner || "").trim().toLowerCase() === old.trim().toLowerCase()) item.owner = next;
+            }
+            return member;
+          }
+          case "AccountService.DeleteFamilyMember": {
+            const member = familyMembers.find(item => item.id === args[0]);
+            if (!member) throw new Error("成员不存在");
+            const tree = effectiveAccountTree();
+            const count = [...tree.accounts, ...tree.portfolios].filter(item => (item.owner || "") === member.name).length;
+            if (count > 0) throw new Error(`该成员名下还有 ${count} 个账户，请先改归属后再删除`);
+            familyMembers.splice(familyMembers.indexOf(member), 1);
+            return null;
+          }
           case "AccountService.SavePortfolio":
           case "AccountService.SaveAccount": {
             const input = args[0];
             if (name === "AccountService.SaveAccount" && !input.id) {
               if (accountTree.accounts.some(a => !a.archived && a.name === input.name)) throw new Error("同名账户已存在");
+              if (input.owner && !familyMembers.some(member => member.name.toLowerCase() === input.owner.toLowerCase())) {
+                familyMembers.push({
+                  id: crypto.randomUUID(), name: input.owner,
+                  position: familyMembers.reduce((max, item) => Math.max(max, item.position), -1) + 1,
+                  created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+                });
+              }
               const item = { ...input, id: crypto.randomUUID() };
               accountTree.accounts.push(item);
               overview.accounts.push({ account_id: item.id, value_cents: 0, items: [] });
@@ -1060,6 +1222,13 @@
             }
             const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === input.id);
             if (item) Object.assign(item, input);
+            if (input.owner && !familyMembers.some(member => member.name.toLowerCase() === input.owner.toLowerCase())) {
+              familyMembers.push({
+                id: crypto.randomUUID(), name: input.owner,
+                position: familyMembers.reduce((max, item) => Math.max(max, item.position), -1) + 1,
+                created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+              });
+            }
             return item;
           }
           case "AccountService.SubmitOpeningBalance": {

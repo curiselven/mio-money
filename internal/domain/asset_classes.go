@@ -37,11 +37,15 @@ type AssetClassBreakdown struct {
 // cash, stock and fund account. Property, liability, other and mixed accounts
 // stay out, and a global fund_categories row wins over the name and code rules.
 func (s *Service) AssetClassBreakdown(ctx context.Context) (*AssetClassBreakdown, error) {
+	return s.AssetClassBreakdownInScope(ctx, MemberScope{})
+}
+
+func (s *Service) AssetClassBreakdownInScope(ctx context.Context, scope MemberScope) (*AssetClassBreakdown, error) {
 	accounts, err := s.repo.ListAccounts(ctx)
 	if err != nil {
 		return nil, err
 	}
-	holdings, err := s.Holdings(ctx, "")
+	holdings, err := s.HoldingsInScope(ctx, "", scope)
 	if err != nil {
 		return nil, err
 	}

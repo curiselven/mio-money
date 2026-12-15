@@ -67,7 +67,7 @@ func submitCashConfirmed(t *testing.T, svc *domain.Service, accountID, asOf stri
 
 func TestOverviewEmpty(t *testing.T) {
 	overview, _ := newOverview(t)
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestOverviewIgnoresUnconfirmedSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestOverviewAccountShares(t *testing.T) {
 	submitConfirmed(t, svc, fund.ID, "2020-02-01", 700_000)
 	submitCashConfirmed(t, svc, liability.ID, "2020-02-01", -200_000)
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestOverviewPortfolioSharesUseAssetsOnce(t *testing.T) {
 	submitConfirmed(t, svc, first.ID, "2026-02-01", 300_000)
 	submitConfirmed(t, svc, second.ID, "2026-03-01", 700_000)
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +244,7 @@ func TestOverviewSkipsArchivedAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestOverviewShowsLoanBriefing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -308,7 +308,7 @@ func TestOverviewLiabilityWithoutLoanHasNoBriefing(t *testing.T) {
 	}
 	submitCashConfirmed(t, svc, card.ID, "2026-01-01", -200_000)
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestOverviewNestsPortfoliosUnderAccounts(t *testing.T) {
 	}
 	submitConfirmed(t, svc, portfolio.ID, "2026-11-17", 100_000)
 
-	got, err := overview.Get()
+	got, err := overview.Get("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,5 +341,156 @@ func TestOverviewNestsPortfoliosUnderAccounts(t *testing.T) {
 		got.Accounts[1].AccountID != portfolio.ID || got.Accounts[1].Depth != 1 ||
 		got.Accounts[1].ParentID != top.ID {
 		t.Fatalf("accounts = %+v", got.Accounts)
+	}
+}
+
+func TestOverviewMemberScopeAndSummary(t *testing.T) {
+	ctx := context.Background()
+	overview, svc, st := newOverviewWithStore(t)
+	if _, err := st.AddFamilyMember(ctx, "示例成员A"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddFamilyMember(ctx, "示例成员B"); err != nil {
+		t.Fatal(err)
+	}
+
+	aTop, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例成员A账户", Type: domain.AccountFund, Owner: ownerp("示例成员A")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	aChild, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例成员A组合", ParentID: aTop.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bCash, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例成员B现金", Type: domain.AccountCash, Owner: ownerp("示例成员B")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bCard, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例成员B信用卡", Type: domain.AccountLiability, Owner: ownerp("示例成员B")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uCash, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例未归属现金", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitCashConfirmed(t, svc, aChild.ID, "2026-01-01", 100_000)
+	submitCashConfirmed(t, svc, aChild.ID, "2026-02-01", 110_000)
+	submitCashConfirmed(t, svc, bCash.ID, "2026-01-01", 50_000)
+	submitCashConfirmed(t, svc, bCash.ID, "2026-02-01", 55_000)
+	submitCashConfirmed(t, svc, bCard.ID, "2026-01-01", -20_000)
+	submitCashConfirmed(t, svc, bCard.ID, "2026-02-01", -22_000)
+	submitCashConfirmed(t, svc, uCash.ID, "2026-01-01", 5_000)
+	submitCashConfirmed(t, svc, uCash.ID, "2026-02-01", 5_500)
+
+	whole, err := overview.Get("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if whole.Scope != "" || whole.NetCents != 148_500 || whole.AssetsCents != 170_500 || whole.LiabilitiesCents != 22_000 {
+		t.Fatalf("whole overview = %+v", whole)
+	}
+	if len(whole.Accounts) != 5 || len(whole.Members) != 4 {
+		t.Fatalf("whole accounts/members = %d/%d", len(whole.Accounts), len(whole.Members))
+	}
+	names := make([]string, len(whole.Members))
+	var netSum, assetSum, liabilitySum int64
+	var countSum int
+	for i, member := range whole.Members {
+		names[i] = member.Name
+		netSum += member.NetCents
+		assetSum += member.AssetsCents
+		liabilitySum += member.LiabilitiesCents
+		countSum += member.AccountCount
+	}
+	if names[0] != "我" || names[1] != "示例成员A" || names[2] != "示例成员B" || names[3] != "未归属" || !whole.Members[3].Unowned {
+		t.Fatalf("member order = %+v", whole.Members)
+	}
+	if netSum != whole.NetCents || assetSum != whole.AssetsCents || liabilitySum != whole.LiabilitiesCents || countSum != len(whole.Accounts) {
+		t.Fatalf("member summary sums = %d/%d/%d/%d, whole = %+v", netSum, assetSum, liabilitySum, countSum, whole)
+	}
+	if whole.Members[1].NetCents != 110_000 || whole.Members[1].AccountCount != 2 ||
+		whole.Members[2].NetCents != 33_000 || whole.Members[2].AssetsCents != 55_000 ||
+		whole.Members[2].LiabilitiesCents != 22_000 || whole.Members[2].AccountCount != 2 ||
+		whole.Members[3].NetCents != 5_500 || whole.Members[3].AccountCount != 1 {
+		t.Fatalf("member summaries = %+v", whole.Members)
+	}
+
+	memberView, err := overview.Get("示例成员A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if memberView.Scope != "示例成员A" || memberView.NetCents != 110_000 || memberView.AssetsCents != 110_000 || memberView.LiabilitiesCents != 0 {
+		t.Fatalf("member A overview = %+v", memberView)
+	}
+	if len(memberView.Accounts) != 2 || memberView.Accounts[0].AccountID != aTop.ID || memberView.Accounts[1].AccountID != aChild.ID {
+		t.Fatalf("member A accounts = %+v", memberView.Accounts)
+	}
+	if len(memberView.History) != 2 || memberView.History[0].ValueCents != 100_000 || memberView.History[1].ValueCents != 110_000 {
+		t.Fatalf("member A history = %+v", memberView.History)
+	}
+	if memberView.ChangeCents == nil || *memberView.ChangeCents != 10_000 {
+		t.Fatalf("member A change = %v", memberView.ChangeCents)
+	}
+	if memberView.AssetClasses == nil || memberView.AssetClasses.TotalCents != 110_000 {
+		t.Fatalf("member A asset classes = %+v", memberView.AssetClasses)
+	}
+
+	bView, err := overview.Get("示例成员B")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bView.NetCents != 33_000 || bView.AssetsCents != 55_000 || bView.LiabilitiesCents != 22_000 || len(bView.Accounts) != 2 {
+		t.Fatalf("member B overview = %+v", bView)
+	}
+	if len(bView.History) != 2 || bView.History[0].ValueCents != 30_000 || bView.History[1].ValueCents != 33_000 {
+		t.Fatalf("member B history = %+v", bView.History)
+	}
+	if bView.AssetClasses == nil || bView.AssetClasses.TotalCents != 55_000 {
+		t.Fatalf("member B asset classes = %+v", bView.AssetClasses)
+	}
+
+	unownedView, err := overview.Get(domain.UnownedScope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unownedView.Scope != domain.UnownedScope || unownedView.NetCents != 5_500 || len(unownedView.Accounts) != 1 || unownedView.Accounts[0].AccountID != uCash.ID {
+		t.Fatalf("unowned overview = %+v", unownedView)
+	}
+	if _, err := overview.Get("不存在的成员"); err == nil {
+		t.Fatal("unknown member scope accepted")
+	}
+
+	change, err := NewChangeService(svc).Explain("2026-01-01", "2026-02-01", true, "示例成员A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change.ChangeCents != 10_000 || len(change.Accounts) != 1 || change.Accounts[0].AccountID != aChild.ID {
+		t.Fatalf("member A change = %+v", change)
+	}
+}
+
+func TestOverviewOmitsUnownedBucketWhenNoUnownedAccounts(t *testing.T) {
+	ctx := context.Background()
+	overview, svc, st := newOverviewWithStore(t)
+	if _, err := st.AddFamilyMember(ctx, "示例成员A"); err != nil {
+		t.Fatal(err)
+	}
+	account, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例成员A账户", Type: domain.AccountCash, Owner: ownerp("示例成员A")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitCashConfirmed(t, svc, account.ID, "2026-01-01", 10_000)
+	got, err := overview.Get("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Members) != 2 || got.Members[0].Name != "我" || got.Members[1].Name != "示例成员A" {
+		t.Fatalf("members = %+v", got.Members)
+	}
+	for _, member := range got.Members {
+		if member.Unowned {
+			t.Fatalf("unexpected unowned bucket: %+v", got.Members)
+		}
 	}
 }
