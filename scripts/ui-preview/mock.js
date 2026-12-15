@@ -2083,6 +2083,19 @@
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
         // 截图窗口固定 1280 宽，这里把工作区收窄到 700px，模拟窄窗口下的容器查询和卡片内横向滚动。
         document.querySelector(".workspace").style.width = "700px";
+      } else if (page === "plans-scrolled") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        const wrap = document.querySelector(".plan-table-wrap");
+        wrap.scrollTop = wrap.scrollHeight;
+        await waitFor(() => wrap.scrollTop > 0);
+      } else if (page === "plans-savebar") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        const input = document.querySelector("#plan-item-rows input");
+        input.value = String(Number(input.value || 0) + 1);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await waitFor(() => !document.getElementById("plan-savebar").hidden);
       } else if (page.startsWith("accounts")) {
         await openPage("accounts");
         await waitFor(() => document.querySelector("#accounts-scope .scope-tab"));

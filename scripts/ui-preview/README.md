@@ -60,6 +60,8 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=plans-external`（展开「华宝医疗ETF联接C」的多账户外部关联明细）
 - `?page=plans-index-external`（按指数分组并展开第一行的外部关联）
 - `?page=plans-narrow`（把工作区收窄到 700px，预览窄窗口下卡片内横向滚动）
+- `?page=plans-scrolled`（品种对比表滚到底部，确认表头仍吸顶、最后一行可见且页面外层不滚动）
+- `?page=plans-savebar`（改一处目标份数，确认底部悬浮保存条正常显示）
 - `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度）
 - `?page=plans-link`（关联外部持仓弹窗）
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
@@ -70,5 +72,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
 
 截图默认 1280×900；`indexes-narrow` 用 900×900（脚本里的 `shot_size`）。
+
+查长赢份数页滚动布局时，脚本默认的 `--hide-scrollbars` 会隐藏滚动条，可手动启动预览后不带该参数打开 Chrome，在 1410×1198、1280×900、900×900 等窗口下打开 `?page=plans`。页面外层 `document.scrollingElement` 不应出现纵向溢出，唯一的纵向滚动容器应是 `.plan-table-wrap`，且 `?page=plans-scrolled` 能滚到最后一行、`?page=plans-savebar` 的保存条保持在视口内。
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

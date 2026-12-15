@@ -2161,9 +2161,52 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .plan-gap.plan-gap-missing { color: var(--amber-deep); }
 .plan-gap.plan-gap-over { color: var(--green); }
 .plan-gap.plan-gap-even { color: var(--muted); }
-#plans-view { padding-bottom: calc(var(--space-7) + var(--space-7)); }
+/* 长赢份数页占满视口高度：页面本身不滚动，只有品种对比表在卡片内纵向滚动，
+   表头 sticky 吸顶；避免页面与表格同时出现两个竖向滚动条。 */
+body:has(#plans-view:not([hidden])) {
+  height: 100vh;
+  overflow: hidden;
+}
+body:has(#plans-view:not([hidden])) .workspace {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body:has(#plans-view:not([hidden])) .wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+#plans-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: calc(var(--space-7) + var(--space-7));
+}
+#plans-view > .page-head,
+#plans-view > #plan-setup,
+#plans-view > #plan-tabs,
+#plans-view > #plan-summary,
+#plans-view > .hint { flex: none; }
+#plans-view > #plan-items-panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#plan-items-panel > .ph,
+#plan-items-panel > #plan-items-empty { flex: none; }
+/* 添加计划账户面板展开时，顶部变高：改由本视图滚动，表格按自然高度展开，避免被压成 0 高或出现双滚动条。 */
+#plans-view:has(#plan-setup:not([hidden])) { overflow-y: auto; }
+#plans-view:has(#plan-setup:not([hidden])) > #plan-items-panel { flex: 0 0 auto; }
+#plans-view:has(#plan-setup:not([hidden])) .plan-table-wrap { flex: 0 0 auto; }
 .plan-table-wrap {
-  max-height: calc(100vh - 180px);
+  flex: 1 1 auto;
+  min-height: 0;
   overflow: auto;
 }
 .plan-table { table-layout: fixed; min-width: 900px; }
