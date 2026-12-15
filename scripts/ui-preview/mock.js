@@ -963,28 +963,82 @@
     {
       account_id: "acc_fund_core", name: "示例组合C · 长赢-150", base_units: "150", unit_cents: w(1000),
       created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
-      target_units: "42", my_units: "14", external_units: "4.05", total_units: "18.05",
-      gap_units: "23.95", percent: 42.98,
+      target_units: "93", my_units: "51", external_units: "11", total_units: "62",
+      gap_units: "31", percent: 66.67,
       items: [
         {
-          code: "000001", name: "虚构成长混合", category: 2, category_name: "A 股", index_name: "沪深300",
-          target_units: "20", in_snapshot: true,
-          my_units: "8.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
-          external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
-          quantity: "32000.50", market_value_cents: w(684205.5),
+          code: "022424", name: "广发中证A500ETF联接A", category: 2, category_name: "A 股", index_name: "中证A500",
+          target_units: "5", in_snapshot: true,
+          my_units: "5", my_units_note: "", my_units_updated_at: "2026-10-17T23:04:00Z",
+          external_units: "0", total_units: "5", gap_units: "0", percent: 100,
+          quantity: "3642.42", market_value_cents: w(3769.54),
+          external: [],
+        },
+        {
+          code: "001180", name: "广发医药卫生联接A", category: 2, category_name: "A 股", index_name: "中证全指医药卫生",
+          target_units: "5", in_snapshot: true,
+          my_units: "3", my_units_note: "", my_units_updated_at: "2026-10-17T22:48:00Z",
+          external_units: "1", total_units: "4", gap_units: "1", percent: 80,
+          quantity: "2928.39", market_value_cents: w(2329.53),
           external: [
-            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", plan_code: "000001",
-              name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900),
-              units: "3.25", linked_total_units: "3.5", suggested_units: "3.9", suggested_basis: "cost" },
-            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", plan_code: "000001",
-              name: "虚构成长混合", as_of: "2026-10-18", market_value_cents: w(1500), units: "0.8",
-              linked_total_units: "0.8", suggested_units: "1.5", suggested_basis: "market_value" },
+            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "001180", plan_code: "001180",
+              name: "广发医药卫生联接A", as_of: "2026-10-18", market_value_cents: w(1020), cost_cents: w(980),
+              units: "1", linked_total_units: "1", suggested_units: "0.98", suggested_basis: "cost" },
           ],
+        },
+        {
+          code: "100032", name: "富国中证红利指数增强A", category: 2, category_name: "A 股", index_name: "中证红利",
+          target_units: "5", in_snapshot: false,
+          my_units: "0", external_units: "0", total_units: "0", gap_units: "5", percent: 0,
+          external: [],
+        },
+        {
+          code: "012323", name: "华宝医疗ETF联接C", category: 2, category_name: "A 股", index_name: "中证医疗",
+          target_units: "4", in_snapshot: true,
+          my_units: "1", my_units_note: "", my_units_updated_at: "2026-10-17T22:49:00Z",
+          external_units: "3", total_units: "4", gap_units: "0", percent: 100,
+          quantity: "1606.94", market_value_cents: w(937.01),
+          external: [
+            { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "012323", plan_code: "012323",
+              name: "华宝医疗ETF联接C", as_of: "2026-10-18", market_value_cents: w(2100), cost_cents: w(2000),
+              units: "2", linked_total_units: "2", suggested_units: "2", suggested_basis: "cost" },
+            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "012323", plan_code: "012323",
+              name: "华宝医疗ETF联接C", as_of: "2026-10-18", market_value_cents: w(980), units: "1",
+              linked_total_units: "1", suggested_units: "0.98", suggested_basis: "market_value" },
+          ],
+        },
+        {
+          code: "021550", name: "博时中证红利低波100联接A", category: 2, category_name: "A 股", index_name: "中证红利低波动100",
+          target_units: "4", in_snapshot: true,
+          my_units: "4", my_units_note: "", my_units_updated_at: "2026-10-17T22:48:00Z",
+          external_units: "0", total_units: "4", gap_units: "0", percent: 100,
+          quantity: "3740.12", market_value_cents: w(4303.01),
+          external: [],
+        },
+        {
+          code: "162412", name: "华宝医疗ETF联接A", category: 2, category_name: "A 股", index_name: "中证医疗",
+          target_units: "4", in_snapshot: true,
+          my_units: "1", my_units_note: "", my_units_updated_at: "2026-10-17T22:49:00Z",
+          external_units: "3", total_units: "4", gap_units: "0", percent: 100,
+          quantity: "1765.6", market_value_cents: w(1040.82),
+          external: [
+            { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "162412", plan_code: "162412",
+              name: "华宝医疗ETF联接A", as_of: "2026-10-18", market_value_cents: w(3100), units: "3",
+              linked_total_units: "3", suggested_units: "3.1", suggested_basis: "market_value" },
+          ],
+        },
+        {
+          code: "020602", name: "易方达中证红利低波动联接A", category: 2, category_name: "A 股", index_name: "中证红利低波动",
+          target_units: "3", in_snapshot: true,
+          my_units: "3", my_units_note: "", my_units_updated_at: "2026-10-17T22:48:00Z",
+          external_units: "0", total_units: "3", gap_units: "0", percent: 100,
+          quantity: "2919.47", market_value_cents: w(3254.04),
+          external: [],
         },
         {
           code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券", index_name: "中债1-3年国开债",
           target_units: "10", in_snapshot: true,
-          my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
+          my_units: "2.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-16T08:00:00Z",
           external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
           quantity: "68000", market_value_cents: w(820933.5), external: [],
         },
@@ -1327,16 +1381,22 @@
   }
   for (const plan of planProgress) recomputeIndexGroups(plan);
   const planCandidates = [
-    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
-      as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), linked_units: "3.5",
-      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "000001",
-        item_name: "虚构成长混合", units: "3.25" },
-      { plan_account_id: "acc_dividend", plan_name: "示例组合B · 长赢-S", plan_code: "510002",
-        item_name: "虚构红利ETF", units: "0.25" }] },
-    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000001", name: "虚构成长混合",
-      as_of: "2026-10-18", market_value_cents: w(1500), linked_units: "0.8",
-      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "000001",
-        item_name: "虚构成长混合", units: "0.8" }] },
+    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "001180", name: "广发医药卫生联接A",
+      as_of: "2026-10-18", market_value_cents: w(1020), cost_cents: w(980), linked_units: "1",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "001180",
+        item_name: "广发医药卫生联接A", units: "1" }] },
+    { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "012323", name: "华宝医疗ETF联接C",
+      as_of: "2026-10-18", market_value_cents: w(2100), cost_cents: w(2000), linked_units: "2",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "012323",
+        item_name: "华宝医疗ETF联接C", units: "2" }] },
+    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "012323", name: "华宝医疗ETF联接C",
+      as_of: "2026-10-18", market_value_cents: w(980), linked_units: "1",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "012323",
+        item_name: "华宝医疗ETF联接C", units: "1" }] },
+    { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "162412", name: "华宝医疗ETF联接A",
+      as_of: "2026-10-18", market_value_cents: w(3100), linked_units: "3",
+      links: [{ plan_account_id: "acc_fund_core", plan_name: "示例组合C · 长赢-150", plan_code: "162412",
+        item_name: "华宝医疗ETF联接A", units: "3" }] },
     { account_id: "acc_alipay", account_name: "虚构支付宝账户", code: "000002", name: "虚构消费",
       as_of: "2026-10-18", market_value_cents: w(2200), linked_units: "0.3",
       links: [{ plan_account_id: "acc_dividend", plan_name: "示例组合B · 长赢-S", plan_code: "510002",
@@ -1836,6 +1896,24 @@
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
         document.querySelector('#plan-view-toggle [data-view-mode="index"]').click();
         await waitFor(() => document.querySelector(".plan-index-row"));
+      } else if (page === "plans-external") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows .plan-external-toggle"));
+        const toggle = [...document.querySelectorAll("#plan-item-rows .plan-external-toggle")]
+          .find(button => button.closest("tr").textContent.includes("华宝医疗ETF联接C"));
+        if (!toggle) throw new Error("找不到外部关联展开按钮");
+        const target = toggle.dataset.externalToggle;
+        toggle.click();
+        await waitFor(() => !document.getElementById(`${target}-details`).hidden);
+      } else if (page === "plans-index-external") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        document.querySelector('#plan-view-toggle [data-view-mode="index"]').click();
+        await waitFor(() => document.querySelector(".plan-index-row"));
+        const toggle = document.querySelector("#plan-item-rows .plan-external-toggle");
+        const target = toggle.dataset.externalToggle;
+        toggle.click();
+        await waitFor(() => !document.getElementById(`${target}-details`).hidden);
       } else if (page === "plans-nobase") {
         await openPage("plans");
         await waitFor(() => document.querySelector('[data-plan="acc_dividend"]'));
@@ -1854,6 +1932,11 @@
           .find(row => row.textContent.includes("虚构消费"));
         consumer.querySelector('[data-action="link"]').click();
         await waitFor(() => document.getElementById("plan-link-dialog").open);
+      } else if (page === "plans-narrow") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        // 截图窗口固定 1280 宽，这里把工作区收窄到 700px，模拟窄窗口下的容器查询和卡片内横向滚动。
+        document.querySelector(".workspace").style.width = "700px";
       } else if (page.startsWith("accounts")) {
         await openPage("accounts");
         await waitFor(() => document.querySelector("#accounts-scope .scope-tab"));

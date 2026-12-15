@@ -34,15 +34,16 @@ function numCell(value, extra = "") {
 }
 
 function actionButton(label, action, code) {
-  const button = node("button", "btn text small", label);
+  const button = node("button", "btn text small plan-link-btn", label);
   button.type = "button";
   button.dataset.action = action;
   button.dataset.code = code;
   return button;
 }
 
-// 输入框只暂存改动，保存由页面底部的悬浮条统一提交。
-function inlineForm(kind, value, original, code, name, ariaLabel, planID) {
+// 输入框只暂存改动，保存由页面底部的悬浮条统一提交。说明文字放进 title，
+// 不占行高；aria-label 仍是完整字段名。
+function inlineForm(kind, value, original, code, name, ariaLabel, planID, hint = "") {
   const form = node("form", "plan-inline");
   form.dataset.kind = kind;
   form.dataset.plan = planID;
@@ -53,6 +54,7 @@ function inlineForm(kind, value, original, code, name, ariaLabel, planID) {
   input.inputMode = "decimal";
   input.value = value ?? "";
   input.setAttribute("aria-label", ariaLabel);
+  if (hint) input.title = hint;
   form.append(input);
   return form;
 }
@@ -67,6 +69,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   let unmarkArmed = false;
   let setupOpen = false;
   let viewMode = "category";
+  // 外部关联明细按品种代码记住展开状态，保存后重新渲染不收起。
+  const openExternal = new Set();
   // 未保存的编辑按「计划账户 + 字段 + 品种代码 + 外部账户」暂存，切换页签后仍保留。
   const dirty = new Map();
 
@@ -246,16 +250,13 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     }
   }
 
-  function externalDetails(item, planID) {
-    const details = node("details", "efund-details plan-external");
-    details.append(node("summary", "",
-      `${formatUnits(item.external_units)} 份 · ${item.external.length} 个`));
+  function externalList(item, planID) {
     const list = node("div", "plan-external-list");
     for (const holding of item.external) {
       const block = node("div", "plan-external-item");
       const info = node("div", "plan-external-info");
       const planCode = holding.plan_code || item.code;
-      info.append(node("span", "", holding.account_name || holding.account_id));
+      info.append(node("span", "plan-external-account", holding.account_name || holding.account_id));
       info.append(node("span", "num", money(holding.market_value_cents)));
       if (planCode !== holding.code) info.append(node("small", "hint", `计划代码 ${planCode}`));
       info.append(node("small", "hint", holding.as_of ? `快照 ${holding.as_of}` : "无已确认快照"));
@@ -295,8 +296,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       block.append(hint);
       list.append(block);
     }
-    details.append(list);
-    return details;
+    return list;
   }
 
   function categorySelect(item) {
@@ -329,21 +329,24 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   }
 
   function nameCell(item, indexOptions = null) {
-    const cell = node("td", "l account-name");
-    cell.append(node("strong", "", item.name), node("small", "hint", item.code));
-    if (!item.in_snapshot) cell.append(node("span", "efund-tag warn-tag", "当前快照中无"));
-    cell.append(categorySelect(item));
-    if (indexOptions) cell.append(indexSelect(item, indexOptions));
-    const actions = node("div", "plan-name-actions");
-    actions.append(actionButton("关联外部", "link", item.code));
-    cell.append(actions);
+    const cell = node("td", "l plan-name-cell");
+    const title = node("div", "plan-name-line");
+    title.append(node("strong", "plan-name", item.name));
+    title.append(node("span", "plan-code", item.code));
+    if (!item.in_snapshot) title.append(node("span", "efund-tag warn-tag plan-flag", "快照中无"));
+    cell.append(title);
+    const meta = node("div", "plan-meta-line");
+    meta.append(categorySelect(item));
+    if (indexOptions) meta.append(indexSelect(item, indexOptions));
+    meta.append(actionButton("关联外部", "link", item.code));
+    cell.append(meta);
     return cell;
   }
 
   function holdingCell(item) {
     const cell = node("td", "num plan-holding");
     const quantity = item.in_snapshot && item.quantity ? String(item.quantity) : "";
-    const value = node("strong", quantity ? "" : "muted", quantity || "—");
+    const value = node("span", quantity ? "plan-holding-qty" : "plan-holding-qty muted", quantity || "—");
     value.title = "最新已确认快照里的持仓数量";
     cell.append(value);
     if (item.in_snapshot) {
@@ -355,29 +358,52 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   }
 
   function myCell(item, planID) {
-    const cell = node("td", "num");
+    const cell = node("td", "num plan-input-cell");
     const original = item.my_units ?? "";
+    const notes = [];
+    if (item.my_units_note) notes.push(item.my_units_note);
+    const at = formatDateTime(item.my_units_updated_at);
+    if (at) notes.push(`最近修改 ${at}`);
     cell.append(inlineForm("units",
       stagedValue(planID, "units", item.code, "", "", original), original, item.code, item.name,
-      `${item.name}且慢份数`, planID));
-    if (item.my_units_note) cell.append(node("small", "hint", item.my_units_note));
-    const at = formatDateTime(item.my_units_updated_at);
-    if (at) cell.append(node("small", "hint", `最近修改 ${at}`));
+      `${item.name}且慢份数`, planID, notes.join(" · ")));
     return cell;
   }
 
-  function externalCell(item, planID) {
+  function externalCell(item, rowID) {
     const cell = node("td", "num plan-external-cell");
     if (!item.external?.length) {
       cell.append(node("span", "muted", "—"));
       return cell;
     }
-    cell.append(externalDetails(item, planID));
+    const toggle = node("button", "plan-external-toggle");
+    toggle.type = "button";
+    toggle.dataset.externalToggle = rowID;
+    const open = openExternal.has(rowID);
+    toggle.setAttribute("aria-expanded", open ? "true" : "false");
+    toggle.setAttribute("aria-controls", `${rowID}-details`);
+    toggle.title = open ? "收起外部关联明细" : "展开外部关联明细";
+    toggle.classList.toggle("on", open);
+    toggle.append(node("span", "plan-external-caret", "▶"));
+    toggle.append(node("span", "plan-external-sum",
+      `${formatUnits(item.external_units)} 份 · ${item.external.length} 个`));
+    cell.append(toggle);
     return cell;
   }
 
+  function externalRow(item, planID, rowID) {
+    const row = node("tr", "plan-external-row");
+    row.id = `${rowID}-details`;
+    row.hidden = !openExternal.has(rowID);
+    const cell = node("td");
+    cell.colSpan = 7;
+    cell.append(externalList(item, planID));
+    row.append(cell);
+    return row;
+  }
+
   function gapCell(item, hasBase) {
-    const cell = node("td", "num");
+    const cell = node("td", "num plan-gap-cell");
     const gap = gapState(item.gap_units);
     cell.append(node("span", `plan-gap plan-gap-${gap.kind}`, gap.label));
     if (hasBase) {
@@ -402,21 +428,23 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     nodes.itemHead.replaceChildren(row);
   }
 
-  function itemRow(plan, item, hasBase, indexOptions = null) {
-    const row = node("tr");
+  function itemRows(plan, item, hasBase, rowID, indexOptions = null) {
+    const row = node("tr", "plan-item-row");
     row.append(nameCell(item, indexOptions));
     row.append(holdingCell(item));
-    const targetCell = node("td", "num");
+    const targetCell = node("td", "num plan-input-cell");
     const targetOriginal = item.target_units ?? "";
     targetCell.append(inlineForm("target",
       stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
       item.code, item.name, `${item.name}目标份数`, plan.account_id));
     row.append(targetCell);
     row.append(myCell(item, plan.account_id));
-    row.append(externalCell(item, plan.account_id));
-    row.append(numCell(formatUnits(item.total_units), "strong"));
+    row.append(externalCell(item, rowID));
+    row.append(numCell(formatUnits(item.total_units), "strong plan-total-cell"));
     row.append(gapCell(item, hasBase));
-    return row;
+    const rows = [row];
+    if (item.external?.length) rows.push(externalRow(item, plan.account_id, rowID));
+    return rows;
   }
 
   function renderIndexHeader(group) {
@@ -439,6 +467,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function renderItems(plan) {
     const hasBase = plan.base_units != null;
+    const rowID = code => `plan-ext-${plan.account_id}-${code}`.replace(/[^\w-]/g, "_");
     renderHead();
     nodes.rows.replaceChildren();
     if (viewMode === "index") {
@@ -448,7 +477,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       for (const group of groups) {
         nodes.rows.append(renderIndexHeader(group));
         for (const item of group.items) {
-          nodes.rows.append(itemRow(plan, item, hasBase, options));
+          nodes.rows.append(...itemRows(plan, item, hasBase, rowID(item.code), options));
         }
       }
       return;
@@ -466,7 +495,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       header.append(cell);
       nodes.rows.append(header);
       for (const item of group.items) {
-        nodes.rows.append(itemRow(plan, item, hasBase));
+        nodes.rows.append(...itemRows(plan, item, hasBase, rowID(item.code)));
       }
     }
   }
@@ -652,6 +681,19 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   });
 
   nodes.rows.addEventListener("click", event => {
+    const toggle = event.target.closest("[data-external-toggle]");
+    if (toggle) {
+      const row = nodes.rows.querySelector(`#${CSS.escape(toggle.dataset.externalToggle)}-details`);
+      if (!row) return;
+      const open = row.hidden;
+      row.hidden = !open;
+      if (open) openExternal.add(toggle.dataset.externalToggle);
+      else openExternal.delete(toggle.dataset.externalToggle);
+      toggle.setAttribute("aria-expanded", open ? "true" : "false");
+      toggle.title = open ? "收起外部关联明细" : "展开外部关联明细";
+      toggle.classList.toggle("on", open);
+      return;
+    }
     const unlink = event.target.closest("[data-unlink]");
     if (unlink) {
       void run(async () => {

@@ -162,7 +162,21 @@
 - 金额统一走 `money(cents)`：`Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" })`，固定两位小数，带 `¥` 和千分位。
 - 正负号：`signedMoney()` 用于变动额；方向颜色用 `.rise`/`.fall`（跟随涨跌颜色设置），负向金额/负债用 `.neg`，不要只靠颜色区分，符号也要保留。
 
+### 长赢份数页
+
+- 页面结构不变：账户切换条、汇总卡片、品种对比表。汇总卡片保留六格读数，品种对比表改成紧凑读数表，主信息是「合计」和「差额」，控件退到次要位置。
+- 表头固定列宽（品种 30%、当前持仓 12%、目标 11%、且慢 12%、外部 11%、合计 8%、差额 16%），数字列右对齐并用 `.num`；表头在卡片内滚动时 sticky 吸顶，卡片 `max-height: calc(100vh - 180px)` 内纵向滚动，窄窗口由 `.table-wrap` 横向滚动，表格 `min-width: 900px`，不把行挤成竖条。
+- 品种列分两行：第一行 `.plan-name-line` 放品种名（`--ink-strong`、`--text-md`、600）、代码（`.plan-code`，`--faint`、等宽、`--text-xs`）和快照缺失标签；第二行 `.plan-meta-line` 放类别下拉、指数下拉和「关联外部」文字按钮。
+- 类别和指数下拉是 22px 高的胶囊小控件（`.plan-category-select` / `.plan-index-select`，`--line` 边、`--surface-soft` 底、`--text-xs`、`--ink-warm` 字），不占满列宽，保留完整 `aria-label`，可直接改类别和跟踪指数。
+- 「关联外部」用 `.plan-link-btn` 文字按钮，和类别控件同一行，不单独占行。
+- 目标份数、且慢份数输入框固定 64×28px，等宽数字右对齐；失焦和回车仍走底部悬浮保存条。「最近修改」时间和备注写进输入框 `title`，不再作为正文行出现。
+- 外部列显示 `.plan-external-toggle` 小号链接按钮「▶ N 份 · M 个」，展开后在表格内插入整行明细 `.plan-external-row`（`--hover-sub` 底，多列网格），每笔外部持仓仍可改份数和解除。展开状态按品种记忆，重新渲染不收起。
+- 差额用 `.plan-gap` 胶囊：`missing` 用 `--surface-warn-soft` 底 `--amber-deep` 字，`over` 用 `--surface-success` 底 `--green` 字，`even` 用 `--surface-muted` 底 `--muted` 字；统一最小宽度，同列右对齐，下方完成度用 `.hint`。合计用 `.plan-total-cell` 粗体。
+- 没有数据的格子写「—」并用 `.muted`，不留空白。
+- 类别组头 `.plan-category-row` 用 `--surface-muted` 底、`--line` 上下边框，组名 `.plan-category-name` 600 字重，其余统计 `.plan-category-sum` 用 `--text-xs`、`--muted`；按指数视图的组头 `.plan-index-row` 在同一行依次显示指数名、合计、目标、差额、持仓和完成度。
+
 ### 指数页表格
+
 
 - 列按含义分五组：指数 | 行情（点位、日涨跌）| 估值（PE(TTM)、PB、3年PE百分位）| 近5年位置（回撤、区间位置、低点）| 持有（E大目标、我的持有）。表头两行：第一行分组名（`--faint`、`--text-xs`、居中），第二行是可点击的列名；组间只用 `--line-soft` 的细竖线，不加底色。
 - 表格在卡片内滚动（`.index-table-wrap` 限高），两行表头都用 `position: sticky` 吸顶，长表滚动时仍看得到列名。列宽写在 `<colgroup>` 上，`table-layout: fixed`、`min-width: 1020px`；窄窗口由 `.table-wrap` 横向滚动，不挤压数字和进度条。

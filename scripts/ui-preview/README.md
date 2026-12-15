@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、设置、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、设置、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
 
@@ -48,6 +48,13 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=indexes-sort-target-desc`（点击「E大目标」降序）
 - `?page=pending`
 - `?page=purposes`
+- `?page=plans`（长赢份数：按类别分组的紧凑品种表，含长基金名、快照中无的品种、已达标和还差两种差额、多账户外部关联）
+- `?page=plans-index`（同一账户按跟踪指数分组）
+- `?page=plans-external`（展开「华宝医疗ETF联接C」的多账户外部关联明细）
+- `?page=plans-index-external`（按指数分组并展开第一行的外部关联）
+- `?page=plans-narrow`（把工作区收窄到 700px，预览窄窗口下卡片内横向滚动）
+- `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度）
+- `?page=plans-link`（关联外部持仓弹窗）
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
 - `?page=board-moved` 演示把「纸桥的跨度」从选题拖到草稿，截图为 `board.png` 和 `board-moved.png`。
 - `?page=edit`、`?page=edit-conflict`（已编辑的 Markdown、保存时发现外部修改）

@@ -128,7 +128,7 @@ shot_size() {
 }
 
 failed=""
-for shot in home home-green-up home-member import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty indexes-no-history indexes-scrolled indexes-narrow indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+for shot in home home-green-up home-member import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes plans plans-index plans-external plans-index-external plans-narrow plans-nobase plans-link indexes indexes-green-up indexes-empty indexes-no-history indexes-scrolled indexes-narrow indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="$shot"
   content_off=0
   if [[ "$page" == *-content-off ]]; then
