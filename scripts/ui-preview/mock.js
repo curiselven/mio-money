@@ -286,6 +286,74 @@
     { id: "mem_preview_b", name: "示例成员B", position: 1, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" },
   ];
 
+  // 收支预览数据：2026-07 到 2026-10，含一笔给孩子的内部转账，用来验证它不计入收支。
+  const cashFlows = [
+    { id: "cf_preview_01", month: "2026-07", member: "示例成员A", direction: "income", category: "工资", amount_cents: w(28000), note: "虚构月薪", source: "manual", occurred_on: "2026-07-10" },
+    { id: "cf_preview_02", month: "2026-07", member: "示例成员A", direction: "expense", category: "生活", amount_cents: w(6200), note: "虚构超市与日用", source: "manual" },
+    { id: "cf_preview_03", month: "2026-07", member: "示例成员A", direction: "expense", category: "居住", amount_cents: w(7286.42), note: "虚构房贷月供", source: "manual" },
+    { id: "cf_preview_04", month: "2026-07", member: "示例成员A", direction: "transfer", category: "内部转账", amount_cents: w(5000), note: "给秋宝的账户", source: "manual" },
+    { id: "cf_preview_05", month: "2026-08", member: "示例成员A", direction: "income", category: "工资", amount_cents: w(28000), note: "虚构月薪", source: "manual", occurred_on: "2026-08-10" },
+    { id: "cf_preview_06", month: "2026-08", member: "示例成员B", direction: "income", category: "奖金", amount_cents: w(6000), note: "虚构季度奖", source: "manual" },
+    { id: "cf_preview_07", month: "2026-08", member: "示例成员A", direction: "expense", category: "教育", amount_cents: w(4200), note: "虚构课外班", source: "manual" },
+    { id: "cf_preview_08", month: "2026-08", member: "示例成员A", direction: "expense", category: "餐饮", amount_cents: w(2350), note: "", source: "manual" },
+    { id: "cf_preview_09", month: "2026-08", member: "示例成员B", direction: "expense", category: "旅行", amount_cents: w(8800), note: "虚构短途旅行", source: "manual" },
+    { id: "cf_preview_10", month: "2026-09", member: "示例成员A", direction: "income", category: "工资", amount_cents: w(28000), note: "虚构月薪", source: "manual", occurred_on: "2026-09-10" },
+    { id: "cf_preview_11", month: "2026-09", member: "示例成员A", direction: "income", category: "分红", amount_cents: w(1250), note: "虚构基金分红", source: "manual" },
+    { id: "cf_preview_12", month: "2026-09", member: "示例成员A", direction: "expense", category: "生活", amount_cents: w(5400), note: "", source: "manual" },
+    { id: "cf_preview_13", month: "2026-09", member: "示例成员A", direction: "expense", category: "医疗", amount_cents: w(1600), note: "虚构体检", source: "manual" },
+    { id: "cf_preview_14", month: "2026-09", member: "示例成员B", direction: "expense", category: "人情", amount_cents: w(2000), note: "虚构礼金", source: "manual" },
+    { id: "cf_preview_15", month: "2026-10", member: "示例成员A", direction: "income", category: "工资", amount_cents: w(28000), note: "虚构月薪", source: "manual", occurred_on: "2026-10-10" },
+    { id: "cf_preview_16", month: "2026-10", member: "示例成员A", direction: "expense", category: "生活", amount_cents: w(7100), note: "虚构换季采购", source: "manual" },
+    { id: "cf_preview_17", month: "2026-10", member: "示例成员A", direction: "expense", category: "交通", amount_cents: w(980), note: "", source: "manual" },
+    { id: "cf_preview_18", month: "2026-10", member: "示例成员B", direction: "transfer", category: "内部转账", amount_cents: w(3000), note: "家庭共同账户", source: "manual" },
+  ];
+
+  function cashFlowTotals(items) {
+    const totals = { income_cents: 0, expense_cents: 0, net_cents: 0, transfer_cents: 0, entries: items.length };
+    for (const item of items) {
+      if (item.direction === "income") totals.income_cents += item.amount_cents;
+      else if (item.direction === "expense") totals.expense_cents += item.amount_cents;
+      else totals.transfer_cents += item.amount_cents;
+    }
+    totals.net_cents = totals.income_cents - totals.expense_cents;
+    return totals;
+  }
+
+  function cashFlowFiltered(filter = {}) {
+    return cashFlows
+      .filter(item => !filter.from_month || item.month >= filter.from_month)
+      .filter(item => !filter.to_month || item.month <= filter.to_month)
+      .filter(item => !filter.member || item.member === filter.member)
+      .filter(item => !filter.direction || item.direction === filter.direction)
+      .filter(item => !filter.category || item.category === filter.category)
+      .sort((a, b) => (a.month === b.month ? 0 : a.month < b.month ? 1 : -1)
+        || String(b.occurred_on || "").localeCompare(String(a.occurred_on || "")));
+  }
+
+  function cashFlowPage(filter = {}) {
+    if (page === "cash-flows-empty") {
+      return { members: familyMembers, list: { items: [], totals: cashFlowTotals([]) },
+        summary: { group_by: "month", groups: [], grand: cashFlowTotals([]) } };
+    }
+    const items = cashFlowFiltered(filter);
+    const groups = new Map();
+    for (const item of items) {
+      const bucket = groups.get(item.month) || [];
+      bucket.push(item);
+      groups.set(item.month, bucket);
+    }
+    return {
+      members: familyMembers,
+      list: { items, totals: cashFlowTotals(items) },
+      summary: {
+        group_by: "month",
+        groups: [...groups.entries()].sort((a, b) => a[0].localeCompare(b[0]))
+          .map(([key, rows]) => ({ key, ...cashFlowTotals(rows) })),
+        grand: cashFlowTotals(items),
+      },
+    };
+  }
+
   function effectiveAccountTree() {
     const parents = new Map(accountTree.accounts.map(account => [account.id, account]));
     const portfolios = accountTree.portfolios.map((portfolio) => ({
@@ -1686,6 +1754,39 @@
             purposeChanges.splice(index, 1);
             return;
           }
+          case "CashFlowService.Get":
+            return cashFlowPage(args[0] || {});
+          case "CashFlowService.Save": {
+            const input = args[0] || {};
+            if (!input.month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(input.month)) throw new Error("month 不是合法月份，格式为 YYYY-MM");
+            if (!String(input.category || "").trim()) throw new Error("category 不能为空");
+            if (!(input.amount_cents > 0)) throw new Error("amount_cents 须为正整数（分）");
+            if (!familyMembers.some(member => member.name === input.member)) throw new Error(`成员 "${input.member}" 不存在`);
+            if (input.id) {
+              const item = cashFlows.find(row => row.id === input.id);
+              if (!item) throw new Error("收支记录不存在");
+              Object.assign(item, {
+                month: input.month, occurred_on: input.occurred_on || "",
+                member: input.member, direction: input.direction, category: input.category,
+                amount_cents: input.amount_cents, note: input.note || "",
+              });
+              return item;
+            }
+            const created = {
+              id: "cf_preview_" + (cashFlows.length + 1), month: input.month,
+              occurred_on: input.occurred_on || "", member: input.member, direction: input.direction,
+              category: input.category, amount_cents: input.amount_cents, note: input.note || "",
+              source: "manual", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+            };
+            cashFlows.push(created);
+            return created;
+          }
+          case "CashFlowService.Delete": {
+            const index = cashFlows.findIndex(row => row.id === args[0]);
+            if (index < 0) throw new Error("收支记录不存在");
+            cashFlows.splice(index, 1);
+            return null;
+          }
           case "PlanService.Plans":
             return planProgress;
           case "PlanService.IndexBoard":
@@ -1890,6 +1991,51 @@
           const body = document.getElementById("index-body");
           body.scrollTop = Math.round(body.scrollHeight / 2);
           await waitFor(() => body.scrollTop > 0);
+        }
+      } else if (page === "cash-flows" || page === "cash-flows-empty" || page === "cash-flows-add"
+        || page === "cash-flows-add-error" || page === "cash-flows-member" || page === "cash-flows-detail"
+        || page === "cash-flows-delete") {
+        await openPage("cash-flows");
+        await waitFor(() => document.querySelector("#cash-flow-cards .kpi"));
+        if (page === "cash-flows-empty") {
+          await waitFor(() => document.querySelector("#cash-flow-list-empty:not([hidden])"));
+        } else if (page === "cash-flows-add" || page === "cash-flows-add-error") {
+          document.getElementById("cash-flow-add").click();
+          await waitFor(() => document.getElementById("cash-flow-dialog").open
+            && document.querySelector("#cash-flow-form [name=member] option"));
+          const form = document.getElementById("cash-flow-form");
+          form.elements.category.value = "生活";
+          form.elements.note.value = "虚构新记录";
+          if (page === "cash-flows-add-error") {
+            form.elements.amount.value = "0";
+            document.getElementById("cash-flow-submit").click();
+            await waitFor(() => !document.getElementById("cash-flow-form-error").hidden);
+          } else {
+            form.elements.amount.value = "1280.50";
+            await waitFor(() => document.getElementById("cash-flow-dialog").open);
+          }
+        } else if (page === "cash-flows-member") {
+          const tab = () => [...document.querySelectorAll("#cash-flow-scope .scope-tab")]
+            .find(button => button.textContent.trim() === "示例成员B");
+          if (!tab()) throw new Error("找不到成员筛选按钮");
+          tab().click();
+          // 重新加载后筛选按钮会重建，必须重新查询当前 DOM 里的按钮。
+          await waitFor(() => tab()?.classList.contains("on")
+            && ![...document.querySelectorAll("#cash-flow-rows tr")].some(row => row.textContent.includes("示例成员A")));
+        } else if (page === "cash-flows-detail") {
+          // 明细在 1280×900 下会落到首屏之外，预览里只保留明细面板，便于单独截图。
+          await waitFor(() => document.querySelector("#cash-flow-rows tr"));
+          for (const selector of [".cash-flow-range-panel", "#cash-flow-cards", "#cash-flow-months-wrap",
+            "#cash-flow-expense-categories", "#cash-flow-income-categories"]) {
+            const target = document.querySelector(selector);
+            const panel = target.closest(".panel");
+            if (panel && panel.id !== "cash-flow-dialog") panel.hidden = true;
+          }
+        } else if (page === "cash-flows-delete") {
+          const remove = document.querySelector('#cash-flow-rows [aria-label^="删除"]');
+          if (!remove) throw new Error("找不到删除按钮");
+          remove.click();
+          await waitFor(() => document.getElementById("cash-flow-delete-dialog").open);
         }
       } else if (page === "plans-index") {
         await openPage("plans");

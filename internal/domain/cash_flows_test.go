@@ -1,0 +1,230 @@
+package domain_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/curiselven/mio-money/internal/domain"
+)
+
+func cashFlowService(t *testing.T) *domain.Service {
+	t.Helper()
+	svc, st := newTestServiceAndStore(t)
+	for _, name := range []string{"示例成员A", "示例成员B"} {
+		if _, err := st.AddFamilyMember(t.Context(), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return svc
+}
+
+func cashFlowInput(month, member string, direction domain.CashFlowDirection, category string, cents int64) domain.CashFlowInput {
+	return domain.CashFlowInput{
+		Month: month, Member: member, Direction: string(direction), Category: category, AmountCents: cents,
+	}
+}
+
+// 防止非法月份、越界日期、未知方向、空类别、非正金额和不存在的成员写入。
+func TestSubmitCashFlowsValidatesWholeBatch(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	valid := cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", 12_345)
+	for _, tc := range []struct {
+		name  string
+		input domain.SubmitCashFlowsInput
+		want  string
+	}{
+		{"empty source", domain.SubmitCashFlowsInput{Items: []domain.CashFlowInput{valid}}, "source"},
+		{"no items", domain.SubmitCashFlowsInput{Source: "手动"}, "items"},
+		{"bad month", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-13", "示例成员A", domain.CashFlowExpense, "生活", 1)}}, "month"},
+		{"short month", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-1", "示例成员A", domain.CashFlowExpense, "生活", 1)}}, "month"},
+		{"date outside month", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			{Month: "2026-11", OccurredOn: "2026-12-01", Member: "示例成员A", Direction: "expense", Category: "生活", AmountCents: 1}}}, "occurred_on"},
+		{"bad date", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			{Month: "2026-11", OccurredOn: "2026/11/01", Member: "示例成员A", Direction: "expense", Category: "生活", AmountCents: 1}}}, "date"},
+		{"bad direction", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-11", "示例成员A", "saving", "生活", 1)}}, "direction"},
+		{"blank category", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "  ", 1)}}, "category"},
+		{"zero amount", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", 0)}}, "amount_cents"},
+		{"over cap", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", domain.MaxCashFlowCents+1)}}, "amount_cents"},
+		{"unknown member", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			cashFlowInput("2026-11", "示例成员X", domain.CashFlowExpense, "生活", 1)}}, "不存在"},
+		{"second item bad", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+			valid, cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", -1)}}, "items[1]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := svc.SubmitCashFlows(ctx, tc.input); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	list, err := svc.ListCashFlows(ctx, domain.CashFlowQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("failed batches wrote rows: %+v", list.Items)
+	}
+}
+
+// 核心需求：收入、支出、结余和内部转账分开算，transfer 不计入收支和结余。
+func TestCashFlowSummaryKeepsTransfersOutOfIncomeAndExpense(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	rows, err := svc.SubmitCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+		cashFlowInput("2026-09", "示例成员A", domain.CashFlowIncome, "工资", 2_000_000),
+		cashFlowInput("2026-09", "示例成员A", domain.CashFlowExpense, "生活", 500_000),
+		cashFlowInput("2026-10", "示例成员A", domain.CashFlowIncome, "工资", 2_000_000),
+		cashFlowInput("2026-10", "示例成员B", domain.CashFlowExpense, "教育", 800_000),
+		{Month: "2026-10", Member: "示例成员A", Direction: "transfer", Category: "内部转账", AmountCents: 500_000},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 5 || rows[0].ID == "" || rows[0].ID[:3] != "cf_" || rows[0].Source != "手动" {
+		t.Fatalf("created = %+v", rows)
+	}
+
+	summary, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.GroupBy != "month" || len(summary.Groups) != 2 {
+		t.Fatalf("summary = %+v", summary)
+	}
+	sep, oct := summary.Groups[0], summary.Groups[1]
+	if sep.Key != "2026-09" || sep.IncomeCents != 2_000_000 || sep.ExpenseCents != 500_000 ||
+		sep.NetCents != 1_500_000 || sep.TransferCents != 0 || sep.Entries != 2 {
+		t.Fatalf("sep = %+v", sep)
+	}
+	if oct.Key != "2026-10" || oct.IncomeCents != 2_000_000 || oct.ExpenseCents != 800_000 ||
+		oct.NetCents != 1_200_000 || oct.TransferCents != 500_000 || oct.Entries != 3 {
+		t.Fatalf("oct = %+v", oct)
+	}
+	grand := summary.Grand
+	if grand.IncomeCents != 4_000_000 || grand.ExpenseCents != 1_300_000 || grand.NetCents != 2_700_000 ||
+		grand.TransferCents != 500_000 || grand.Entries != 5 {
+		t.Fatalf("grand = %+v", grand)
+	}
+
+	byMember, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{}, "member")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(byMember.Groups) != 2 || byMember.Groups[0].Key != "示例成员A" ||
+		byMember.Groups[0].IncomeCents != 4_000_000 || byMember.Groups[0].TransferCents != 500_000 {
+		t.Fatalf("by member = %+v", byMember.Groups)
+	}
+
+	byCategory, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{}, "category")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 工资 4,000,000 的收支权重最大，排在前面；教育 800,000 与生活 500,000 随后。
+	if len(byCategory.Groups) != 4 || byCategory.Groups[0].Key != "工资" || byCategory.Groups[1].Key != "教育" ||
+		byCategory.Groups[2].Key != "生活" || byCategory.Groups[3].Key != "内部转账" {
+		t.Fatalf("by category = %+v", byCategory.Groups)
+	}
+	if byCategory.Groups[3].TransferCents != 500_000 || byCategory.Groups[3].NetCents != 0 {
+		t.Fatalf("transfer category = %+v", byCategory.Groups[3])
+	}
+
+	filtered, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{FromMonth: "2026-10", Member: "示例成员B"}, "month")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filtered.Groups) != 1 || filtered.Grand.ExpenseCents != 800_000 || filtered.Grand.IncomeCents != 0 ||
+		filtered.Grand.NetCents != -800_000 {
+		t.Fatalf("filtered = %+v", filtered)
+	}
+
+	if _, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{}, "week"); err == nil ||
+		!strings.Contains(err.Error(), "group_by") {
+		t.Fatalf("bad group_by error = %v", err)
+	}
+	if _, err := svc.CashFlowSummary(ctx, domain.CashFlowQuery{FromMonth: "2026-10", ToMonth: "2026-09"}, ""); err == nil {
+		t.Fatal("reversed range must be rejected")
+	}
+}
+
+// 防止列表合计与汇总口径不一致，且成员名大小写不同不会拆开。
+func TestListCashFlowsTotalsAndMemberCase(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	if _, err := svc.SubmitCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+		cashFlowInput("2026-11", "示例成员A", domain.CashFlowIncome, "工资", 100_000),
+		cashFlowInput("2026-11", "示例成员a", domain.CashFlowExpense, "生活", 40_000),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := svc.ListCashFlows(ctx, domain.CashFlowQuery{Member: "示例成员A"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 2 || list.Items[1].Member != "示例成员A" {
+		t.Fatalf("items = %+v", list.Items)
+	}
+	if list.Totals.IncomeCents != 100_000 || list.Totals.ExpenseCents != 40_000 || list.Totals.NetCents != 60_000 {
+		t.Fatalf("totals = %+v", list.Totals)
+	}
+}
+
+// 编辑校验同新增，找不到的 id 报明确错误。
+func TestUpdateAndDeleteCashFlow(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	created, err := svc.SubmitCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
+		cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", 10_000),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := created[0].ID
+	updated, err := svc.UpdateCashFlow(ctx, id, domain.CashFlowInput{
+		Month: "2026-12", OccurredOn: "2026-12-03", Member: "示例成员B",
+		Direction: "transfer", Category: "内部转账", AmountCents: 500_000, Note: "给秋宝",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ID != id || updated.Source != "手动" || updated.Month != "2026-12" ||
+		updated.Direction != domain.CashFlowTransfer || updated.Note != "给秋宝" {
+		t.Fatalf("updated = %+v", updated)
+	}
+	if _, err := svc.UpdateCashFlow(ctx, id, domain.CashFlowInput{
+		Month: "2026-12", OccurredOn: "2026-11-03", Member: "示例成员B",
+		Direction: "expense", Category: "生活", AmountCents: 1,
+	}); err == nil || !strings.Contains(err.Error(), "occurred_on") {
+		t.Fatalf("date outside month error = %v", err)
+	}
+	if _, err := svc.UpdateCashFlow(ctx, "cf_missing", domain.CashFlowInput{
+		Month: "2026-12", Member: "示例成员B", Direction: "expense", Category: "生活", AmountCents: 1,
+	}); err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("missing update error = %v", err)
+	}
+	if err := svc.DeleteCashFlow(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.DeleteCashFlow(ctx, id); err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("missing delete error = %v", err)
+	}
+}
+
+// 单批上限明确拒绝。
+func TestSubmitCashFlowsBatchLimit(t *testing.T) {
+	svc := cashFlowService(t)
+	items := make([]domain.CashFlowInput, domain.MaxCashFlowBatch+1)
+	for i := range items {
+		items[i] = cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", 1)
+	}
+	if _, err := svc.SubmitCashFlows(context.Background(), domain.SubmitCashFlowsInput{Source: "手动", Items: items}); err == nil ||
+		!strings.Contains(err.Error(), "500") {
+		t.Fatalf("batch limit error = %v", err)
+	}
+}

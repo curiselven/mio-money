@@ -112,6 +112,20 @@
 
 ## 组件
 
+### 收支页方向语义
+
+收支页的收入、支出和内部转账不是涨跌，不能用 `--rise`/`--fall` 或 `.rise`/`.fall`，否则会和涨跌颜色设置混淆。它们只用正文层级和品牌强调色：
+
+| 用途 | 类名 / token |
+|---|---|
+| 收入数字 | `.cash-flow-income`（`--ink-strong`） |
+| 支出数字 | `.cash-flow-expense`（`--ink`） |
+| 结余数字 | `.cash-flow-net`（`--clay-strong`）；为负时再叠加 `.neg` |
+| 内部转账 | `.cash-flow-transfer`（`--muted`） |
+| 方向标签底 | 收入 `--clay-soft`、支出 `--surface-muted`、转账 `--surface-muted` |
+
+金额一律右对齐并使用 `--font-mono` 的 `.num`，表格里 `tabular-nums`。类别拆分条沿用 `.shbar` 的 `--gold` 填色，不新增颜色 token。
+
 ### 卡片与面板
 
 - `.panel` / `.card`：`--paper` 底、`--line` 边框、`--radius-xl`、`--shadow-1`。

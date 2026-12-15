@@ -2720,3 +2720,125 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .index-table tr.index-row-no-quote .index-name-text { color: var(--muted); }
 
 #indexes-view .empty { display: grid; gap: var(--space-1); padding: var(--space-7) var(--space-4); text-align: center; }
+
+/* 收支页：月度汇总。方向色只用文字层级，不借用涨跌色。 */
+#cash-flows-view > .panel { margin-bottom: var(--space-3); }
+.cash-flow-range-panel { padding: var(--space-2-5) var(--space-3-5); }
+.cash-flow-range {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.cash-flow-presets { width: auto; flex: none; }
+.cash-flow-presets button { flex: none; padding: 0 var(--space-3); }
+.cash-flow-month-field {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1-5);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.cash-flow-month-field .in { width: 9.5em; }
+.cash-flow-range .page-note { margin-left: auto; }
+
+.cash-flow-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.cash-flow-kpi .kv { font-size: var(--text-xl); }
+.cash-flow-kpi-value { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.cash-flow-kpi-note { margin-top: var(--space-0-5); color: var(--faint); font-size: var(--text-xs); }
+
+.cash-flow-income { color: var(--ink-strong); }
+.cash-flow-expense { color: var(--ink); }
+.cash-flow-net { color: var(--clay-strong); }
+.cash-flow-transfer { color: var(--muted); }
+
+.cash-flow-month-table td.cash-flow-month { color: var(--ink-strong); font-weight: 600; }
+.cash-flow-month-table td.num { white-space: nowrap; }
+
+.cash-flow-split {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3-5);
+  padding: var(--space-3) var(--space-3-5) var(--space-4);
+}
+.cash-flow-split-col { min-width: 0; }
+.cash-flow-split-col h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.4px;
+}
+.cash-flow-categories { display: grid; gap: var(--space-2); }
+.cash-flow-category { display: grid; gap: var(--space-1); }
+.cash-flow-category-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-sm);
+}
+.cash-flow-category-head strong { color: var(--ink-strong); font-weight: 600; }
+.cash-flow-category-head .num { color: var(--ink-warm); font-size: var(--text-xs); white-space: nowrap; }
+.cash-flow-bar {
+  height: var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.cash-flow-bar i { display: block; height: 100%; border-radius: var(--radius-pill); background: var(--gold); }
+.cash-flow-split .empty.compact { padding: var(--space-4) var(--space-2); }
+
+.cash-flow-table td.cash-flow-amount { white-space: nowrap; color: var(--ink-strong); font-weight: 600; }
+.cash-flow-table td.cash-flow-note { max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
+.cash-flow-table td.cash-flow-actions { white-space: nowrap; text-align: right; }
+.cash-flow-table td.cash-flow-actions .btn + .btn { margin-left: var(--space-2); }
+.cash-flow-date { display: block; margin-top: var(--space-0-5); color: var(--faint); font-size: var(--text-xs); }
+.cash-flow-tag {
+  display: inline-block;
+  padding: var(--space-0-5) var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+/* 方向标签只用品牌强调色和中性色：收入用 --clay-soft，支出用中性底，
+   转账再弱一档。刻意避开 --green/--red，免得和涨跌颜色混淆。 */
+.cash-flow-tag.cash-flow-income { background: var(--clay-soft); color: var(--clay-strong); }
+.cash-flow-tag.cash-flow-expense { background: var(--surface-muted); color: var(--ink-secondary); }
+.cash-flow-tag.cash-flow-transfer { background: var(--surface-muted); color: var(--muted); }
+.danger-text { color: var(--red); }
+.danger-text:hover { color: var(--red); }
+#cash-flow-list-empty { display: grid; gap: var(--space-2); justify-items: center; padding: var(--space-7) var(--space-4); }
+#cash-flow-list-empty span { max-width: 46ch; color: var(--muted); font-size: var(--text-sm); }
+
+#cash-flow-dialog {
+  width: min(42rem, calc(100% - var(--space-6)));
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+}
+#cash-flow-dialog::backdrop,
+#cash-flow-delete-dialog::backdrop { background: var(--ink); opacity: .30; }
+.cash-flow-form { align-items: start; }
+.cash-flow-form .field-wide { grid-column: 1 / -1; }
+.cash-flow-form .edit-head { grid-column: 1 / -1; }
+.cash-flow-form input[type="month"],
+.cash-flow-form input[type="date"] { font-family: var(--font-sans); }
+.cash-flow-form .form-actions { justify-content: flex-end; }
+.cash-flow-delete { width: min(28rem, calc(100% - var(--space-6))); margin: auto; padding: 0; color: var(--ink); }
+.cash-flow-delete-body { padding: var(--space-4); }
+.cash-flow-delete-body h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); color: var(--ink-strong); }
+.cash-flow-delete-body p { margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-sm); }
+.cash-flow-delete-body .form-actions { justify-content: flex-end; }
+
+@container (max-width: 760px) {
+  .cash-flow-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cash-flow-split { grid-template-columns: minmax(0, 1fr); }
+  .cash-flow-range .page-note { margin-left: 0; }
+  .cash-flow-form { grid-template-columns: minmax(0, 1fr); }
+  .cash-flow-form .field-wide { grid-column: auto; }
+}
+#cash-flow-dialog .edit-head { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+#cash-flow-dialog .form-actions { margin-top: var(--space-1); }

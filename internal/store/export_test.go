@@ -145,6 +145,14 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	mustExec(`INSERT INTO purpose_changes(id, preview, status, created_at) VALUES ('pc1', '{}', 'pending', '2026-11-01T00:00:00Z')`)
 	mustExec(`UPDATE preferences SET account_layout = '{"marker":"偏好哨兵"}' WHERE id = 1`)
 
+	if err := st.InsertCashFlows(ctx, []domain.CashFlow{{
+		ID: "cf_export", Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A",
+		Direction: domain.CashFlowExpense, Category: "生活", AmountCents: 123_400,
+		Note: "虚构支出", Source: "manual", CreatedAt: now, UpdatedAt: now,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
 	doc, err := st.ExportData(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -273,6 +281,11 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatalf("index codes = %+v", doc.IndexCodes)
 	}
 
+	if len(doc.CashFlows) != 1 || doc.CashFlows[0].ID != "cf_export" ||
+		doc.CashFlows[0].Direction != domain.CashFlowExpense || doc.CashFlows[0].AmountCents != 123_400 {
+		t.Fatalf("cash flows = %+v", doc.CashFlows)
+	}
+
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -281,7 +294,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if err := json.Unmarshal(data, &document); err != nil {
 		t.Fatal(err)
 	}
-	wantKeys := []string{"accounts", "exported_at", "family_members", "format", "format_version", "index_codes", "index_quotes", "loan_histories", "loans",
+	wantKeys := []string{"accounts", "cash_flows", "exported_at", "family_members", "format", "format_version", "index_codes", "index_quotes", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
 		"plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))

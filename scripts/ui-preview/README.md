@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、设置、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
 
@@ -38,6 +38,13 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
 - `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
+- `?page=cash-flows`（收支：区间卡片、每月收支、类别拆分和明细；含一笔给孩子的内部转账，演示它不计入收支和结余）
+- `?page=cash-flows-empty`（没有任何收支记录时的空状态与「添加记录」入口）
+- `?page=cash-flows-detail`（只保留明细面板，便于查看按月份倒序的记录与编辑/删除按钮）
+- `?page=cash-flows-add`（添加记录弹窗，预填类别、金额和备注）
+- `?page=cash-flows-add-error`（金额填 0 时就近显示「金额须为正数，最多两位小数」）
+- `?page=cash-flows-member`（成员筛选切到示例成员B，卡片、趋势、类别和明细一起刷新）
+- `?page=cash-flows-delete`（删除记录的二次确认弹窗）
 - `?page=indexes`（指数情况：按 指数 | 行情 | 估值 | 近5年位置 | 持有 分组的 11 列表格，两行表头吸顶，名称旁显示指数代码；数据覆盖长名称、双计划持有、目标或持有为 0、债券无估值、整行无行情等真实形态；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=indexes-scrolled`（把表格滚到中段，确认两行表头仍然吸顶）
 - `?page=indexes-narrow`（900px 窄窗口，表格在卡片内横向滚动、不挤压数字；截图为 `indexes-narrow.png`）

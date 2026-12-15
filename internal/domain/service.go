@@ -56,6 +56,11 @@ type Repo interface {
 	UpsertIndexDaily(context.Context, []IndexDaily) error
 	ListIndexDaily(context.Context, string, string, string, int) ([]IndexDaily, error)
 	IndexDailyWindow(context.Context) ([]IndexDailySeries, error)
+	InsertCashFlows(context.Context, []CashFlow) error
+	ListCashFlows(context.Context, CashFlowQuery) ([]CashFlow, error)
+	GetCashFlow(context.Context, string) (*CashFlow, error)
+	UpdateCashFlow(context.Context, *CashFlow) error
+	DeleteCashFlow(context.Context, string) (bool, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error

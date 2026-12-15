@@ -14,6 +14,7 @@
         <h2 id="asset-nav-title">资产</h2>
         <button class="nav-item active" type="button" data-view="overview" aria-current="page">总览</button>
         <button class="nav-item" type="button" data-view="purposes">用途</button>
+        <button class="nav-item" type="button" data-view="cash-flows">收支</button>
         <button class="nav-item" type="button" data-view="plans">长赢份数</button>
         <button class="nav-item" type="button" data-view="indexes">指数</button>
         <button class="nav-item" type="button" data-view="pending">
@@ -176,6 +177,130 @@
         </form>
       </section>
       <p class="page-sub">分配账户或组合的用途，请在「账户管理」中选择「编辑」。</p>
+    </section>
+
+    <section id="cash-flows-view" class="view" hidden>
+      <header class="page-head">
+        <div>
+          <p class="eyebrow">现金流</p>
+          <h1>收支</h1>
+          <p class="page-sub">按月记录家庭收入和支出，算出收入、支出、结余和储蓄率。一条记录一笔，以后可扩展成逐笔流水或 CSV 导入；内部转账单列，不计入收支和结余。</p>
+        </div>
+        <div class="ph-actions">
+          <button id="cash-flow-add" class="btn pri small" type="button">添加记录</button>
+        </div>
+      </header>
+
+      <div id="cash-flow-scope" class="scope-bar" role="group" aria-label="成员筛选"></div>
+
+      <section class="panel cash-flow-range-panel">
+        <div class="cash-flow-range">
+          <div id="cash-flow-presets" class="seg cash-flow-presets" role="group" aria-label="月份区间"></div>
+          <label class="cash-flow-month-field">起始月<input id="cash-flow-from" class="in" type="month" aria-label="起始月"></label>
+          <label class="cash-flow-month-field">结束月<input id="cash-flow-to" class="in" type="month" aria-label="结束月"></label>
+          <span id="cash-flow-range-label" class="page-note"></span>
+        </div>
+      </section>
+
+      <div id="cash-flow-cards" class="kpis cash-flow-kpis"></div>
+
+      <section class="panel">
+        <div class="ph">
+          <div class="ph-copy">
+            <h2>每月收支</h2>
+            <span>收入、支出、结余与内部转账分开统计</span>
+          </div>
+        </div>
+        <div id="cash-flow-months-wrap" class="table-wrap">
+          <table class="accounts-table cash-flow-month-table">
+            <thead><tr><th class="l">月份</th><th>收入</th><th>支出</th><th>结余</th><th>内部转账</th><th>记录</th></tr></thead>
+            <tbody id="cash-flow-month-rows"></tbody>
+          </table>
+        </div>
+        <div id="cash-flow-months-empty" class="empty" hidden>这个区间还没有记录。</div>
+      </section>
+
+      <section class="panel">
+        <div class="ph">
+          <div class="ph-copy">
+            <h2>类别拆分</h2>
+            <span>钱花在哪、收入从哪来</span>
+          </div>
+        </div>
+        <div class="cash-flow-split">
+          <div class="cash-flow-split-col">
+            <h3>支出</h3>
+            <div id="cash-flow-expense-categories" class="cash-flow-categories"></div>
+            <div id="cash-flow-expense-empty" class="empty compact" hidden>这个区间没有支出。</div>
+          </div>
+          <div class="cash-flow-split-col">
+            <h3>收入</h3>
+            <div id="cash-flow-income-categories" class="cash-flow-categories"></div>
+            <div id="cash-flow-income-empty" class="empty compact" hidden>这个区间没有收入。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel">
+        <div class="ph">
+          <div class="ph-copy">
+            <h2>明细</h2>
+            <span>按月份倒序，同一月份按日期和录入时间倒序</span>
+          </div>
+        </div>
+        <div id="cash-flow-list-wrap" class="table-wrap">
+          <table class="accounts-table cash-flow-table">
+            <thead><tr><th class="l">月份</th><th class="l">成员</th><th class="l">方向</th><th class="l">类别</th><th>金额</th><th class="l">备注</th><th></th></tr></thead>
+            <tbody id="cash-flow-rows"></tbody>
+          </table>
+        </div>
+        <div id="cash-flow-list-empty" class="empty" hidden>
+          <strong>还没有收支记录</strong>
+          <span>点右上角「添加记录」，先记一笔这个月的收入和支出，就能看到结余和储蓄率。</span>
+          <button id="cash-flow-empty-add" class="btn pri small" type="button">添加记录</button>
+        </div>
+      </section>
+
+      <p class="hint">金额以整数「分」保存，页面按元显示。内部转账指家庭成员之间的资金往来（例如给孩子的账户转钱），它只记录去向，不算收入也不算支出；把一笔转账记成支出会让家庭支出虚高。</p>
+
+      <dialog id="cash-flow-dialog" class="panel" aria-labelledby="cash-flow-dialog-title">
+        <form id="cash-flow-form" class="account-form cash-flow-form" novalidate>
+          <header class="edit-head">
+            <h2 id="cash-flow-dialog-title">添加记录</h2>
+            <button class="btn edit-close cash-flow-cancel" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label>月份<input name="month" type="month" required></label>
+          <label>日期（可留空）<input name="occurred_on" type="date"></label>
+          <label>成员<select name="member" required></select></label>
+          <label>方向<select name="direction" required>
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+            <option value="transfer">内部转账</option>
+          </select></label>
+          <label class="field-wide">类别<input name="category" list="cash-flow-categories" maxlength="40" required placeholder="如 生活、工资、内部转账">
+            <datalist id="cash-flow-categories"></datalist>
+          </label>
+          <label>金额（元）<input name="amount" inputmode="decimal" required placeholder="如 1234.50"></label>
+          <label>备注（可留空）<input name="note" maxlength="200"></label>
+          <p id="cash-flow-form-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <footer class="form-actions field-wide">
+            <button class="btn cash-flow-cancel" type="button">取消</button>
+            <button id="cash-flow-submit" class="btn pri" type="submit">保存</button>
+          </footer>
+        </form>
+      </dialog>
+
+      <dialog id="cash-flow-delete-dialog" class="panel cash-flow-delete" aria-labelledby="cash-flow-delete-title">
+        <div class="cash-flow-delete-body">
+          <h2 id="cash-flow-delete-title">删除这条记录？</h2>
+          <p id="cash-flow-delete-text"></p>
+          <p id="cash-flow-delete-error" class="efund-issue" role="alert" hidden></p>
+          <div class="form-actions">
+            <button id="cash-flow-delete-cancel" class="btn" type="button">取消</button>
+            <button id="cash-flow-delete-confirm" class="btn danger" type="button">删除</button>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <section id="plans-view" class="view" hidden>

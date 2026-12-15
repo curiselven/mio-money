@@ -238,3 +238,61 @@ type GetIndexHistoryInput struct {
 type IndexHistoryOutput struct {
 	Rows []domain.IndexDaily `json:"rows"`
 }
+
+type CashFlowInput struct {
+	Month       string `json:"month" jsonschema:"month this record belongs to, YYYY-MM, required"`
+	OccurredOn  string `json:"occurred_on,omitempty" jsonschema:"optional actual date YYYY-MM-DD; must fall inside month"`
+	Member      string `json:"member" jsonschema:"family member display name; must match a registered member"`
+	Direction   string `json:"direction" jsonschema:"income, expense or transfer; transfer is an internal family transfer and never counts as income, expense or net"`
+	Category    string `json:"category" jsonschema:"category free text, e.g. 工资, 生活, 教育, 内部转账; trimmed and required"`
+	AmountCents int64  `json:"amount_cents" jsonschema:"amount in integer cents, positive"`
+	Note        string `json:"note,omitempty" jsonschema:"optional note"`
+}
+
+type SubmitCashFlowsInput struct {
+	Source string          `json:"source" jsonschema:"data source, e.g. 手动 or 银行流水"`
+	Items  []CashFlowInput `json:"items" jsonschema:"records to write; the whole batch is validated before the first write, at most 500 items"`
+}
+
+// The filter fields are repeated instead of embedded: the MCP schema
+// generator does not flatten embedded structs.
+type ListCashFlowsInput struct {
+	FromMonth string `json:"from_month,omitempty" jsonschema:"optional inclusive start month YYYY-MM"`
+	ToMonth   string `json:"to_month,omitempty" jsonschema:"optional inclusive end month YYYY-MM"`
+	Member    string `json:"member,omitempty" jsonschema:"optional family member display name"`
+	Direction string `json:"direction,omitempty" jsonschema:"optional direction filter: income, expense or transfer"`
+	Category  string `json:"category,omitempty" jsonschema:"optional exact category filter"`
+}
+
+type ListCashFlowsOutput struct {
+	Items  []domain.CashFlow     `json:"items"`
+	Totals domain.CashFlowTotals `json:"totals"`
+}
+
+type CashFlowSummaryInput struct {
+	FromMonth string `json:"from_month,omitempty" jsonschema:"optional inclusive start month YYYY-MM"`
+	ToMonth   string `json:"to_month,omitempty" jsonschema:"optional inclusive end month YYYY-MM"`
+	Member    string `json:"member,omitempty" jsonschema:"optional family member display name"`
+	Direction string `json:"direction,omitempty" jsonschema:"optional direction filter: income, expense or transfer"`
+	Category  string `json:"category,omitempty" jsonschema:"optional exact category filter"`
+	GroupBy   string `json:"group_by,omitempty" jsonschema:"month (default), member or category"`
+}
+
+type UpdateCashFlowInput struct {
+	ID string `json:"id" jsonschema:"record id to update"`
+	CashFlowInput
+}
+
+type DeleteCashFlowInput struct {
+	ID string `json:"id" jsonschema:"record id to delete"`
+}
+
+type DeleteCashFlowOutput struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+}
+
+type SubmitCashFlowsOutput struct {
+	Created []domain.CashFlow `json:"created"`
+	Count   int               `json:"count"`
+}

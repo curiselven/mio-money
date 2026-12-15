@@ -122,3 +122,15 @@ func TestReadOnlyAcceptsIndexCodesSchema(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 只读 CLI 接受含 cash_flows 的最新迁移 0027。
+func TestReadOnlyAcceptsCashFlowsSchema(t *testing.T) {
+	st, err := OpenReadOnly(writeSchemaDB(t, CashFlowsSchemaVersion, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}

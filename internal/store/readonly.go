@@ -69,15 +69,15 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Versions 12 through 26 add optional settings, content proposals, grants,
+	// Versions 12 through 27 add optional settings, content proposals, grants,
 	// 长赢 plan accounts with an optional base, split external links, fund
 	// categories, tracked fund indexes, the family member registry, stored
-	// index quotes, the up/down color preference, index daily history and
-	// index display codes. Asset queries still support v11; a pre-grant
-	// read-only CLI keeps its legacy token check until the desktop migrates
-	// the database, and plan, quote and history tools are enabled only when
-	// their tables exist.
-	if current >= 12 && current <= IndexCodesSchemaVersion {
+	// index quotes, the up/down color preference, index daily history, index
+	// display codes and family cash flow records. Asset queries still support
+	// v11; a pre-grant read-only CLI keeps its legacy token check until the
+	// desktop migrates the database, and plan, quote, history and cash flow
+	// tools are enabled only when their tables exist.
+	if current >= 12 && current <= CashFlowsSchemaVersion {
 		current = 11
 	}
 	if version < current {

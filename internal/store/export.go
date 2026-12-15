@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 9
+const ExportFormatVersion = 10
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -37,6 +37,7 @@ type ExportDocument struct {
 	PlanFundIndexes    []domain.FundIndex       `json:"plan_fund_indexes"`
 	IndexQuotes        []domain.IndexQuote      `json:"index_quotes"`
 	IndexCodes         []domain.IndexCode       `json:"index_codes"`
+	CashFlows          []domain.CashFlow        `json:"cash_flows"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -67,6 +68,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		PlanFundIndexes:    []domain.FundIndex{},
 		IndexQuotes:        []domain.IndexQuote{},
 		IndexCodes:         []domain.IndexCode{},
+		CashFlows:          []domain.CashFlow{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -348,6 +350,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.IndexCodes = append(doc.IndexCodes, code)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectCashFlow+` ORDER BY month, created_at, id`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		flow, err := scanCashFlow(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.CashFlows = append(doc.CashFlows, *flow)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

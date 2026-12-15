@@ -104,7 +104,7 @@ func TestUpDownColorsMigrationKeepsExistingPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexCodesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	prefs, err := st.Preferences(ctx)

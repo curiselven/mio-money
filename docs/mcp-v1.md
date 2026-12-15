@@ -137,6 +137,9 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `set_index_code(index_name, code)` | 设置指数在桌面「指数」页名称旁显示的代码（如 `{"index_name":"沪深300","code":"000300"}`、`{"index_name":"恒生科技","code":"HSTECH"}`）；传空字符串清除映射，该指数不再显示代码。代码去除首尾空格后最多 32 字且不含空白或控制字符；指数名称为空报错。映射按指数名称全局保存，与行情和历史日线无外键；返回 `index_name` 和 `code`（清除后 `code` 为空字符串） |
 | `submit_index_quotes(source, items)` | 写入 Agent 采集的指数行情，`items` 每项为 `{index_name, as_of, close?, change_pct?, pe_ttm?, pb?, pe_percentile_3y?}`；同一 (指数名称, 数据日期) 覆盖原行，重复执行不产生重复数据。返回写入后每个指数的最新行情 |
 | `submit_index_history(source, items)` | 写入 Agent 采集的指数历史日线，`items` 每项为 `{index_name, trade_date, close}`；一次可提交多个指数和多天，整批校验通过后才写入，同一 (指数名称, 交易日) 覆盖原行。返回 `{"written": n}` |
+| `submit_cash_flows(source, items)` | 写入家庭收入、支出和内部转账，`items` 每项为 `{month, occurred_on?, member, direction, category, amount_cents, note?}`；整批（最多 500 条）校验通过后才写入，任一条不合法则一条都不写。返回 `{"created": [...], "count": n}` |
+| `update_cash_flow(id, ...)` | 替换一条收支记录的可编辑字段，校验规则同 `submit_cash_flows`；id 不存在时明确报错 |
+| `delete_cash_flow(id)` | 删除一条收支记录；id 不存在时明确报错。返回 `{"id": ..., "deleted": true}` |
 
 #### 确认与拒绝的幂等语义
 
@@ -172,6 +175,8 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `reconcile_loan_history(account_id, samples)` | 只读对账：用银行 App 抄来的几期月供/本金/利息（可选余额）反推利率调整的生效日与当期本金算法，返回每期是否对上、差额和建议后的条款 |
 | `get_index_quotes(index_name?)` | 省略 `index_name` 返回每个指数的最新一条行情；给出 `index_name` 返回该指数的全部历史，按 `as_of` 升序 |
 | `get_index_history(index_name, from?, to?, limit?)` | 返回指定指数的历史日线，按 `trade_date` 升序；`from`/`to` 过滤交易日，`limit` 默认 500、最大 2000，超出时保留最新行 |
+| `list_cash_flows(from_month?, to_month?, member?, direction?, category?)` | 收支明细，按月份倒序（同月按日期和录入时间倒序）；`from_month`/`to_month` 为闭区间 `YYYY-MM`。返回 `items` 和 `totals`：`income_cents`、`expense_cents`、`net_cents`（收入 − 支出）、`transfer_cents`（内部转账，单独合计）和 `entries` |
+| `get_cash_flow_summary(from_month?, to_month?, member?, direction?, category?, group_by?)` | 区间收支汇总，`group_by` 为 `month`（默认）、`member` 或 `category`；每组返回 `key` 和与 `list_cash_flows` 相同的合计字段，另有整段区间的 `grand`。月份组按月份升序，成员和类别组按收入加支出从大到小 |
 | `get_plan_progress(plan_id?, plan_name?)` | 每个长赢账户的品种对比：类别（`category` / `category_name`）、跟踪指数（`index_name`，空表示无指数）、目标、且慢手填、外部关联（按账户分列）、合计、差额、当前持仓份额和金额；有基准份数时还返回完成度。按类别 1→8 分组、未分类最后，组内按目标份数从大到小、目标相同再按合计份数、再按基金代码；另返回按指数汇总的 `index_groups`，按目标份数从大到小、目标相同再按合计份数、再按指数名称，无指数最后。省略参数返回全部计划账户 |
 
 ### 数据新鲜度
@@ -232,7 +237,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0026 的数据库（0026 新增 `index_codes`），`set_index_code` 只在可写服务中提供。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0027 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`），`set_index_code`、`submit_cash_flows`、`update_cash_flow` 和 `delete_cash_flow` 只在可写服务中提供。
 
 ### 指数行情
 
@@ -319,6 +324,47 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | code | string | 指数代码，去除首尾空格后 1–32 字，不含空白或控制字符 |
 
 `set_index_code` 示例：设置 `{"index_name":"原油","code":"CL"}`，清除 `{"index_name":"原油","code":""}`。清除只删除映射，已保存的行情和历史日线不受影响。
+
+### 家庭收支
+
+收支是主人自己记的家庭现金流，和资产快照分开：快照回答「有多少钱」，收支回答「这个月赚了多少、花了多少、钱花在哪」。当前是轻量的月度汇总版，按「一条记录一笔」保存（表 `cash_flows`），`month` 是归属月，`occurred_on` 预留给以后逐笔流水和 CSV 导入。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | string | 系统生成，`cf_` 前缀 |
+| month | string | 归属月 `YYYY-MM`，必填；表上同时校验月份为 01–12 |
+| occurred_on | date \| null | 实际发生日期 `YYYY-MM-DD`，可空；填了必须属于 `month` |
+| member | string | 家庭成员显示名，必须与 `family_members.name` 一致（不区分大小写，保存登记表里的写法） |
+| direction | string | `income`、`expense` 或 `transfer` |
+| category | string | 类别自由文本，去空格后非空，最多 40 字；界面给常用建议 |
+| amount_cents | integer | 金额，正整数分，上限 1,000,000,000,000 分（100 亿元） |
+| note | string | 备注，可空，最多 200 字 |
+| source | string | 数据来源，由服务写入；桌面端为 `manual` |
+| created_at / updated_at | datetime | 服务写入 |
+
+**内部转账的口径。** `direction: "transfer"` 表示家庭内部资金往来（例如给秋宝的账户转 5,000）。它照常保存、照常列在明细里，但**任何汇总都不把它算进收入、支出或结余**，只在 `transfer_cents` 里单独合计。把它记成支出会让家庭支出虚高，记成收入会虚增收入，两种都会让储蓄率失真。MVP 只记转出方 `member`，类别建议填「内部转账」；转入方放在 `note` 里。以后需要时可以加 `counterpart_member`，不用改现有行。
+
+整批写入前先整体校验：`source` 非空、`items` 非空且不超过 500 条、月份格式、`occurred_on` 合法且属于该月、`direction` 枚举、`category` 去空格后非空、`amount_cents` 为正且不超上限、`member` 存在于 `family_members`。任一项不合法时整批拒绝，错误信息以 `items[i]` 指出位置，一条都不会写入。`update_cash_flow` 用同一套校验，`id` 不存在时返回明确错误。
+
+写入示例：
+
+```json
+{"source": "手动", "items": [
+  {"month": "2026-10", "occurred_on": "2026-10-10", "member": "我", "direction": "income",
+   "category": "工资", "amount_cents": 2800000, "note": "10 月工资"},
+  {"month": "2026-10", "member": "我", "direction": "expense", "category": "生活", "amount_cents": 710000},
+  {"month": "2026-10", "member": "我", "direction": "transfer", "category": "内部转账",
+   "amount_cents": 500000, "note": "给秋宝的账户"}
+]}
+```
+
+返回 `{"created": [...], "count": 3}`，`created` 是写入后的完整记录（含 `id`）。汇总示例：
+
+```json
+{"from_month": "2026-10", "to_month": "2026-10", "group_by": "category"}
+```
+
+返回的每个组都带 `key`（类别名）、`income_cents`、`expense_cents`、`net_cents`、`transfer_cents` 和 `entries`；`grand` 是整段区间的同一组合计。要回答「某月家庭收入多少、支出多少、结余多少、钱花在哪」，一次 `get_cash_flow_summary` 按 `category` 分组即可：`grand.income_cents` 是收入，`grand.expense_cents` 是支出，`grand.net_cents` 是结余，按 `expense_cents` 从大到小的组就是钱花在哪。储蓄率 = `net_cents / income_cents`，收入为 0 时没有意义，由调用方自行判断。桌面「收支」页用同一套口径，并额外提供成员筛选、月份区间切换和储蓄率显示。
 
 ## V1 不做
 

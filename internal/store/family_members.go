@@ -155,6 +155,12 @@ func (s *Store) RenameFamilyMember(ctx context.Context, id, name string) (*domai
 		name, formatTime(now), name); err != nil {
 		return nil, err
 	}
+	// Cash flow records store the member display name, so a rename must carry
+	// them along or the member's monthly totals would split in two.
+	if _, err := tx.ExecContext(ctx, `UPDATE cash_flows SET member = ?, updated_at = ?
+		WHERE trim(member) = trim(?) COLLATE NOCASE`, name, formatTime(now), member.Name); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -190,6 +196,13 @@ func (s *Store) DeleteFamilyMember(ctx context.Context, id string) error {
 	}
 	if count > 0 {
 		return fmt.Errorf("该成员名下还有 %d 个账户，请先改归属后再删除", count)
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM cash_flows
+		WHERE trim(member) = trim(?) COLLATE NOCASE`, name).Scan(&count); err != nil {
+		return err
+	}
+	if count > 0 {
+		return fmt.Errorf("该成员还有 %d 条收支记录，请先修改记录归属后再删除", count)
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM family_members WHERE id = ?`, id); err != nil {
 		return err
