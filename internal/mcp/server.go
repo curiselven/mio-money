@@ -171,8 +171,9 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 
 // NewReadOnlyServer exposes read tools over a read-only connection. plans is
 // false for databases older than the investment-plan migration, where the
-// plan tables do not exist yet; quotes is false before index_quotes exists.
-func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans, quotes bool) *sdk.Server {
+// plan tables do not exist yet; quotes is false before index_quotes exists;
+// history is false before index_daily exists.
+func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans, quotes, history bool) *sdk.Server {
 	server := queryServer(svc, recorder)
 	bindContentTools(server, st, false)
 	if plans {
@@ -180,6 +181,9 @@ func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClien
 	}
 	if quotes {
 		bindIndexQuoteReadTool(server, svc)
+	}
+	if history {
+		bindIndexHistoryReadTool(server, svc)
 	}
 	return server
 }
@@ -391,9 +395,44 @@ func bindIndexQuoteReadTool(server *sdk.Server, svc *domain.Service) {
 	})
 }
 
+// bindIndexHistoryReadTool is shared by the writable and migrated read-only
+// servers.
+func bindIndexHistoryReadTool(server *sdk.Server, svc *domain.Service) {
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "get_index_history",
+		Description: "Read stored index daily closing points for one index, ordered by trade_date ascending. Optional from/to filter by trade date (YYYY-MM-DD). When more rows match than limit, the newest rows are kept; limit defaults to 500 and is capped at 2000. Use this to inspect the accumulated daily history before backfilling more days.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in GetIndexHistoryInput) (*sdk.CallToolResult, IndexHistoryOutput, error) {
+		rows, err := svc.IndexHistory(ctx, domain.IndexHistoryQuery{
+			IndexName: in.IndexName, From: in.From, To: in.To, Limit: in.Limit,
+		})
+		if err != nil {
+			return nil, IndexHistoryOutput{}, err
+		}
+		return nil, IndexHistoryOutput{Rows: rows}, nil
+	})
+}
+
 func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 	bindPlanReadTool(server, svc)
 	bindIndexQuoteReadTool(server, svc)
+	bindIndexHistoryReadTool(server, svc)
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "submit_index_history",
+		Description: "Store historical daily closing points collected by an Agent for one or more indices, e.g. the last five years of 沪深300 closes used to compute drawdown, five-year range position and the low-point zone. items carry {index_name, trade_date, close}; close is required and non-negative, trade_date is YYYY-MM-DD. Each (index_name, trade_date) replaces the stored row, so re-running a backfill is idempotent. The whole batch is validated before the first write; duplicate pairs in one batch are rejected. Index names must match plan_fund_indexes.index_name. Returns the number of rows written.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SubmitIndexHistoryInput) (*sdk.CallToolResult, SubmitIndexHistoryOutput, error) {
+		items := make([]domain.IndexDailyInput, len(in.Items))
+		for i, item := range in.Items {
+			items[i] = domain.IndexDailyInput{
+				IndexName: item.IndexName, TradeDate: item.TradeDate, Close: item.Close,
+			}
+		}
+		written, err := svc.SubmitIndexHistory(ctx, domain.SubmitIndexHistoryInput{Source: in.Source, Items: items})
+		if err != nil {
+			return nil, SubmitIndexHistoryOutput{}, err
+		}
+		return nil, SubmitIndexHistoryOutput{Written: written}, nil
+	})
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_index_quotes",

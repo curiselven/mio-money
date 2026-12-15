@@ -59,10 +59,12 @@ type IndexBoardHolding struct {
 }
 
 // IndexBoardRow is one index used by the plan mappings, with its latest quote
-// when one exists and the owner's holdings across every plan account.
+// when one exists, its five-year daily-close position when history exists, and
+// the owner's holdings across every plan account.
 type IndexBoardRow struct {
 	IndexName        string              `json:"index_name"`
 	Quote            *IndexQuote         `json:"quote,omitempty"`
+	HistoryStats     *IndexHistoryStats  `json:"history_stats,omitempty"`
 	TargetUnits      string              `json:"target_units"`
 	MyUnits          string              `json:"my_units"`
 	ExternalUnits    string              `json:"external_units"`
@@ -199,6 +201,16 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 	for _, quote := range quotes {
 		latest[quote.IndexName] = quote
 	}
+	seriesList, err := s.repo.IndexDailyWindow(ctx)
+	if err != nil {
+		return nil, err
+	}
+	statsByIndex := make(map[string]*IndexHistoryStats, len(seriesList))
+	for _, series := range seriesList {
+		if stats := ComputeIndexHistoryStats(series); stats != nil {
+			statsByIndex[series.IndexName] = stats
+		}
+	}
 	type bucket struct {
 		target, my, external *big.Rat
 		marketValueCents     int64
@@ -254,6 +266,7 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 				board.AsOf = quote.AsOf
 			}
 		}
+		row.HistoryStats = statsByIndex[name]
 		sort.SliceStable(row.Holdings, func(i, j int) bool {
 			if row.Holdings[i].PlanName != row.Holdings[j].PlanName {
 				return row.Holdings[i].PlanName < row.Holdings[j].PlanName

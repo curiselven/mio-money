@@ -38,7 +38,8 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
 - `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
-- `?page=indexes`（指数情况：点位、涨跌、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值；加 `&colors=green_up` 切换为绿涨红跌）
+- `?page=indexes`（指数情况：点位、涨跌、近 5 年回撤、区间位置、低点区域、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值和历史日线；加 `&colors=green_up` 切换为绿涨红跌）
+- `?page=indexes-no-history`（有行情但没有任何历史日线时的「暂无数据」状态）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）
 - `?page=pending`
 - `?page=purposes`

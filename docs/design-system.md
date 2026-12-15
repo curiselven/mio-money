@@ -162,6 +162,14 @@
 - 金额统一走 `money(cents)`：`Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" })`，固定两位小数，带 `¥` 和千分位。
 - 正负号：`signedMoney()` 用于变动额；方向颜色用 `.rise`/`.fall`（跟随涨跌颜色设置），负向金额/负债用 `.neg`，不要只靠颜色区分，符号也要保留。
 
+### 指数页历史位置
+
+- 近 5 年回撤、区间位置、近 5 年低点列只展示历史位置，数字用正文色 `--ink`/`--ink-strong`，不加 `.rise`/`.fall` 方向色；方向色只用于「日涨跌」。
+- 区间位置进度条与「3 年 PE 百分位」共用 `.index-percentile-cell` / `.index-percentile-bar`，填充用 `--gold`，越界值只夹宽度、不改标签数字。
+- 近 5 年低点单元格依次显示最低点位、`距低点 +x.xx%`，历史不足 5 年时补充「基于 X.X 年历史」；没有历史日线时整格显示「暂无数据」并使用 `.muted`。
+- 低点区域标签 `.index-low-tag` 使用 `--amber-bg` 底和 `--amber-ink` 字，胶囊圆角 `--radius-pill`，只在后端判定 `near_low`（距近 5 年最低收盘 ≤10%）时出现。
+- 指数表固定列宽并设置 `min-width`，窄屏由 `.table-wrap` 横向滚动，不挤压数字和进度条。
+
 ### 首页账户表
 
 - 现金（cash）、投资（fund、stock、mixed）、其他资产（other）、负债（liability）按顶层账户分组。有账户才显示组头，小计按当前房产口径计算。组头按钮支持键盘展开和折叠，默认展开。

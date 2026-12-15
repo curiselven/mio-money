@@ -45,6 +45,41 @@ export function indexPercentile(value) {
   return { value: number, width: clamped, label: `${number.toFixed(1)}%` };
 }
 
+// 近 5 年回撤：当前点位相对近 5 年最高收盘的跌幅，0 到负数；接近或处于新高显示 0.00%。
+export function indexDrawdown(value) {
+  const number = finiteNumber(value);
+  if (number == null) return { value: null, text: "暂无数据" };
+  const rounded = Math.round(Math.min(0, number) * 100) / 100;
+  const normalized = rounded === 0 ? 0 : rounded;
+  return { value: normalized, text: `${normalized === 0 ? "" : "-"}${Math.abs(normalized).toFixed(2)}%` };
+}
+
+// 近 5 年区间位置：0–100，进度条与 3 年 PE 百分位共用样式，越界值夹到两端。
+export function indexRangePosition(value) {
+  return indexPercentile(value);
+}
+
+// 距近 5 年低点的涨幅，始终保留正号；最低为 0 且当前更高时后端不返回该值。
+export function indexFromLow(value) {
+  const number = finiteNumber(value);
+  if (number == null) return "距低点 —";
+  const sign = number >= 0 ? "+" : "";
+  return `距低点 ${sign}${number.toFixed(2)}%`;
+}
+
+// 历史不足 5 年时说明实际覆盖年数；满 5 年不额外提示。
+export function indexHistoryCoverage(stats) {
+  if (!stats || stats.full_5y) return "";
+  const years = finiteNumber(stats.coverage_years);
+  if (years == null) return "";
+  return `基于 ${years.toFixed(1)} 年历史`;
+}
+
+// 低点区域标签：后端按距近 5 年最低收盘 ≤10% 判定，前端只负责展示。
+export function indexLowZone(stats) {
+  return stats?.near_low ? "低点区域" : "";
+}
+
 // 持有按计划分列，合计沿用后端 index_groups 的口径（含外部关联份数）。
 export function indexHoldingsLabel(row) {
   const holdings = (row?.holdings || [])

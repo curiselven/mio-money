@@ -207,3 +207,29 @@ type GetIndexQuotesInput struct {
 type IndexQuotesOutput struct {
 	Quotes []domain.IndexQuote `json:"quotes"`
 }
+
+type IndexDailyInput struct {
+	IndexName string   `json:"index_name" jsonschema:"index name matching plan_fund_indexes.index_name, e.g. 沪深300"`
+	TradeDate string   `json:"trade_date" jsonschema:"trade date, YYYY-MM-DD"`
+	Close     *float64 `json:"close" jsonschema:"closing index point, non-negative"`
+}
+
+type SubmitIndexHistoryInput struct {
+	Source string            `json:"source" jsonschema:"data source, e.g. 妙想（东方财富）"`
+	Items  []IndexDailyInput `json:"items" jsonschema:"daily closes to upsert; each (index_name, trade_date) replaces the stored row"`
+}
+
+type SubmitIndexHistoryOutput struct {
+	Written int `json:"written"`
+}
+
+type GetIndexHistoryInput struct {
+	IndexName string `json:"index_name" jsonschema:"index name matching plan_fund_indexes.index_name, e.g. 沪深300"`
+	From      string `json:"from,omitempty" jsonschema:"optional start trade date YYYY-MM-DD"`
+	To        string `json:"to,omitempty" jsonschema:"optional end trade date YYYY-MM-DD"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"maximum rows to return, newest rows kept; default 500, max 2000"`
+}
+
+type IndexHistoryOutput struct {
+	Rows []domain.IndexDaily `json:"rows"`
+}

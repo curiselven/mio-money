@@ -1040,7 +1040,25 @@
     { index_name: "中债1-3年国开债", as_of: "2026-10-18", close: 101.24, change_pct: 0.03,
       source: "妙想（东方财富）", fetched_at: "2026-10-18T08:30:00Z" },
   ];
-  function indexBoard() {
+  // 假历史日线汇总：覆盖满 5 年、不足 5 年、低点区域和无历史四种展示。
+  const indexHistoryStats = {
+    "沪深300": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 4012.34, high_5y: 4917.2, low_5y: 3270.5,
+      drawdown_pct: -18.4, range_position_pct: 45.1, from_low_pct: 22.68, near_low: false,
+    },
+    "中证红利": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 5123.4, high_5y: 5580.1, low_5y: 4800,
+      drawdown_pct: -8.19, range_position_pct: 41.4, from_low_pct: 6.74, near_low: true,
+    },
+    "中证医疗": {
+      history_from: "2024-06-03", history_to: "2026-10-18", points: 580, full_5y: false,
+      coverage_years: 2.38, current: 8123.4, high_5y: 14120.5, low_5y: 7050,
+      drawdown_pct: -42.47, range_position_pct: 15.19, from_low_pct: 15.23, near_low: false,
+    },
+  };
+  function indexBoard({ history = true } = {}) {
     const buckets = new Map();
     for (const plan of planProgress) {
       for (const group of plan.index_groups || []) {
@@ -1066,7 +1084,11 @@
       }
     }
     const quotes = new Map(indexQuotes.map(quote => [quote.index_name, quote]));
-    const rows = [...buckets.values()].map(row => ({ ...row, quote: quotes.get(row.index_name) || null }));
+    const rows = [...buckets.values()].map(row => ({
+      ...row,
+      quote: quotes.get(row.index_name) || null,
+      ...(history && indexHistoryStats[row.index_name] ? { history_stats: indexHistoryStats[row.index_name] } : {}),
+    }));
     const percentile = row => (row.quote && Number.isFinite(row.quote.pe_percentile_3y)
       ? row.quote.pe_percentile_3y : null);
     rows.sort((a, b) => {
@@ -1383,9 +1405,9 @@
           case "PlanService.Plans":
             return planProgress;
           case "PlanService.IndexBoard":
-            return page === "indexes-empty"
-              ? { as_of: "", sources: [], rows: [] }
-              : indexBoard();
+            if (page === "indexes-empty") return { as_of: "", sources: [], rows: [] };
+            if (page === "indexes-no-history") return indexBoard({ history: false });
+            return indexBoard();
           case "PlanService.Candidates":
             return planCandidates;
           case "PlanService.SetAccount": {
@@ -1564,7 +1586,7 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
-      } else if (page === "indexes" || page === "indexes-empty") {
+      } else if (page === "indexes" || page === "indexes-empty" || page === "indexes-no-history") {
         await openPage("indexes");
         await waitFor(() => document.querySelector("#indexes-view:not([hidden]) #index-empty:not([hidden]), #indexes-view:not([hidden]) #index-rows tr"));
       } else if (page === "plans-index") {

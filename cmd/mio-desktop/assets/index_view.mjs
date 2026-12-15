@@ -1,6 +1,7 @@
 import {
-  formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange, indexHoldingTotal,
-  indexHoldingsLabel, indexPercentile,
+  formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange, indexDrawdown,
+  indexFromLow, indexHistoryCoverage, indexHoldingTotal, indexHoldingsLabel, indexLowZone,
+  indexPercentile,
 } from "./index_board.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -33,6 +34,33 @@ function percentileCell(value) {
   return cell;
 }
 
+function lowPointCell(stats) {
+  const cell = node("td", "num index-low-cell");
+  if (!stats || stats.low_5y == null) {
+    cell.classList.add("muted");
+    cell.textContent = "暂无数据";
+    return cell;
+  }
+  cell.append(node("span", "index-low-value", formatIndexNumber(stats.low_5y)));
+  cell.append(node("span", "hint", indexFromLow(stats.from_low_pct)));
+  const coverage = indexHistoryCoverage(stats);
+  if (coverage) cell.append(node("span", "hint", coverage));
+  const zone = indexLowZone(stats);
+  if (zone) cell.append(node("span", "index-low-tag", zone));
+  return cell;
+}
+
+function historyCells(row) {
+  const stats = row.history_stats || null;
+  const drawdown = indexDrawdown(stats?.drawdown_pct);
+  const drawdownCell = numCell(drawdown.text, drawdown.value == null ? "muted" : "");
+  return [
+    drawdownCell,
+    percentileCell(stats?.range_position_pct),
+    lowPointCell(stats),
+  ];
+}
+
 function quoteCells(row) {
   const quote = row.quote || null;
   const change = indexChange(quote?.change_pct);
@@ -41,6 +69,7 @@ function quoteCells(row) {
   return [
     numCell(quote ? formatIndexNumber(quote.close) : "暂无数据", quote?.close == null ? "muted" : ""),
     changeCell,
+    ...historyCells(row),
     numCell(quote ? formatIndexNumber(quote.pe_ttm) : "暂无数据", quote?.pe_ttm == null ? "muted" : ""),
     numCell(quote ? formatIndexNumber(quote.pb) : "暂无数据", quote?.pb == null ? "muted" : ""),
     percentileCell(quote?.pe_percentile_3y),

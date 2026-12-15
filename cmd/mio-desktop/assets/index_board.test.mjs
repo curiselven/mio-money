@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange, indexHoldingTotal,
-  indexHoldingsLabel, indexPercentile,
+  formatIndexNumber, indexBoardEmpty, indexBoardMeta, indexChange, indexDrawdown,
+  indexFromLow, indexHistoryCoverage, indexHoldingTotal, indexHoldingsLabel, indexLowZone,
+  indexPercentile, indexRangePosition,
 } from "./index_board.mjs";
 
 test("formats quote numbers and falls back to 暂无数据", () => {
@@ -67,4 +68,45 @@ test("states source and data date, or that no quote has synced yet", () => {
 test("empty state only appears without rows", () => {
   assert.equal(indexBoardEmpty({ rows: [{ index_name: "沪深300" }] }), "");
   assert.match(indexBoardEmpty({ rows: [] }).hint, /跟踪指数/);
+});
+
+test("formats five-year drawdown from zero to negative", () => {
+  assert.deepEqual(indexDrawdown(-18.4), { value: -18.4, text: "-18.40%" });
+  assert.deepEqual(indexDrawdown(0), { value: 0, text: "0.00%" });
+  assert.deepEqual(indexDrawdown(3.2), { value: 0, text: "0.00%" });
+  assert.deepEqual(indexDrawdown(-0.004), { value: 0, text: "0.00%" });
+  assert.deepEqual(indexDrawdown(null), { value: null, text: "暂无数据" });
+  assert.deepEqual(indexDrawdown(undefined), { value: null, text: "暂无数据" });
+  assert.deepEqual(indexDrawdown(""), { value: null, text: "暂无数据" });
+  assert.deepEqual(indexDrawdown("bad"), { value: null, text: "暂无数据" });
+});
+
+test("range position reuses the percentile meter and clamps bounds", () => {
+  assert.deepEqual(indexRangePosition(63.2), { value: 63.2, width: 63.2, label: "63.2%" });
+  assert.deepEqual(indexRangePosition(0), { value: 0, width: 0, label: "0.0%" });
+  assert.deepEqual(indexRangePosition(100), { value: 100, width: 100, label: "100.0%" });
+  assert.equal(indexRangePosition(-5).width, 0);
+  assert.equal(indexRangePosition(140).width, 100);
+  assert.deepEqual(indexRangePosition(null), { value: null, width: 0, label: "暂无数据" });
+});
+
+test("formats distance above the low and the low-zone tag", () => {
+  assert.equal(indexFromLow(29.4), "距低点 +29.40%");
+  assert.equal(indexFromLow(0), "距低点 +0.00%");
+  assert.equal(indexFromLow(-1.2), "距低点 -1.20%");
+  assert.equal(indexFromLow(null), "距低点 —");
+  assert.equal(indexFromLow(""), "距低点 —");
+  assert.equal(indexFromLow(undefined), "距低点 —");
+  assert.equal(indexLowZone({ near_low: true }), "低点区域");
+  assert.equal(indexLowZone({ near_low: false }), "");
+  assert.equal(indexLowZone(null), "");
+  assert.equal(indexLowZone(undefined), "");
+});
+
+test("notes partial history coverage only when the window is short", () => {
+  assert.equal(indexHistoryCoverage({ full_5y: false, coverage_years: 2.34 }), "基于 2.3 年历史");
+  assert.equal(indexHistoryCoverage({ full_5y: false, coverage_years: 0 }), "基于 0.0 年历史");
+  assert.equal(indexHistoryCoverage({ full_5y: true, coverage_years: 5 }), "");
+  assert.equal(indexHistoryCoverage({ full_5y: false }), "");
+  assert.equal(indexHistoryCoverage(null), "");
 });

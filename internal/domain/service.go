@@ -49,6 +49,9 @@ type Repo interface {
 	UpsertIndexQuotes(context.Context, []IndexQuote) error
 	LatestIndexQuotes(context.Context) ([]IndexQuote, error)
 	ListIndexQuotes(context.Context, string) ([]IndexQuote, error)
+	UpsertIndexDaily(context.Context, []IndexDaily) error
+	ListIndexDaily(context.Context, string, string, string, int) ([]IndexDaily, error)
+	IndexDailyWindow(context.Context) ([]IndexDailySeries, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error
