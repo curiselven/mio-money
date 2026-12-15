@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { bindIndexBoard, renderIndexBoard } from "./index_view.mjs";
+import { DEFAULT_INDEX_SORT as DEFAULT_SORT } from "./index_board.mjs";
 
 function element(tag = "div") {
   const classes = new Set();
@@ -10,7 +11,11 @@ function element(tag = "div") {
     tag,
     children: [],
     listeners: {},
-    className: "",
+    get className() { return [...classes].join(" "); },
+    set className(value) {
+      classes.clear();
+      for (const name of String(value).split(/\s+/)) if (name) classes.add(name);
+    },
     textContent: "",
     hidden: false,
     style: {},
@@ -43,7 +48,7 @@ function element(tag = "div") {
 globalThis.document = { createElement: tag => element(tag) };
 
 function header(key) {
-  return { key, th: element("th"), button: element("button"), mark: element("span") };
+  return { key, th: element("th"), button: element("button"), label: element("span"), mark: element("span") };
 }
 
 const board = {
@@ -53,7 +58,7 @@ const board = {
     {
       index_name: "沪深300", index_code: "000300", total_units: "12.5", target_units: "16",
       quote: { close: 4012.34, change_pct: 0.62, pe_ttm: 12.6, pb: 1.35, pe_percentile_3y: 48.2 },
-      history_stats: { full_5y: true, low_5y: 3270.5, drawdown_pct: -18.4, range_position_pct: 45.1, from_low_pct: 22.68 },
+      history_stats: { full_5y: true, low_5y: 3270.5, coverage_years: 5, drawdown_pct: -18.4, range_position_pct: 45.1, from_low_pct: 22.68 },
       holdings: [
         { plan_account_id: "a", plan_name: "长赢-150", target_units: "10", total_units: "10" },
         { plan_account_id: "b", plan_name: "长赢-S", target_units: "6", total_units: "2.5" },
@@ -119,9 +124,12 @@ test("renders sorted rows with aria-sort, indicators, codes and E 大 targets", 
   assert.equal(headerOf(nodes, "target_units").th.attrs["aria-sort"], "descending");
   assert.equal(headerOf(nodes, "target_units").mark.textContent, "▼");
   assert.equal(headerOf(nodes, "target_units").button.attrs["aria-label"],
-    "E大计划目标，当前降序，点击切换为升序");
+    "E大计划目标（各长赢计划 E 大配置的目标份数合计），当前降序，点击切换为升序");
   assert.equal(headerOf(nodes, "pe_percentile_3y").th.attrs["aria-sort"], "none");
   assert.equal(headerOf(nodes, "pe_percentile_3y").mark.textContent, "⇅");
+  assert.equal(headerOf(nodes, "close").label.textContent, "点位");
+  assert.equal(headerOf(nodes, "close").button.attrs.title, "最新点位");
+  assert.equal(headerOf(nodes, "drawdown_pct").label.textContent, "回撤");
   assert.equal(headerOf(nodes, "from_low_pct").button.attrs["aria-label"],
     "按近5年低点（按距近 5 年低点涨幅排序，越低越接近低点）排序");
 
@@ -129,19 +137,36 @@ test("renders sorted rows with aria-sort, indicators, codes and E 大 targets", 
   const nameCell = first.children[0];
   const nameLine = nameCell.children[0];
   assert.equal(nameLine.children[0].textContent, "沪深300");
-  assert.equal(nameLine.children[1].textContent, "000300");
-  assert.equal(nameLine.children[1].className, "index-code");
+  const nameMeta = nameCell.children[1];
+  assert.equal(nameMeta.children[0].textContent, "000300");
+  assert.equal(nameMeta.children[0].className, "index-code");
+  assert.equal(nameMeta.children[1].textContent, "2 个计划在跟踪");
   const targetCell = cellByClass(first, "index-target-cell");
   assert.equal(targetCell.children[0].textContent, "16 份");
-  assert.equal(targetCell.children[1].textContent, "长赢-150 10 份 · 长赢-S 6 份");
+  const planList = targetCell.children[1];
+  assert.equal(planList.className, "index-plan-list");
+  assert.deepEqual(planList.children.map(line => line.children.map(child => child.textContent)),
+    [["长赢-150", "10 份"], ["长赢-S", "6 份"]]);
 
   const bond = nodes.rows.children[2];
-  const bondNameLine = bond.children[0].children[0];
-  assert.equal(bondNameLine.children.length, 1, "index without code shows no placeholder");
+  const bondMeta = bond.children[0].children[1];
+  assert.equal(bondMeta.children[0].className, "index-tracked", "index without code shows no placeholder");
   const bondTarget = cellByClass(bond, "index-target-cell");
   assert.equal(bondTarget.children[0].textContent, "0 份");
-  assert.equal(bondTarget.children.length, 1);
-  assert.equal(textOf(cellByClass(bond, "index-low-cell")), "暂无数据");
+  assert.equal(bondTarget.children.length, 1, "zero total hides the per-plan breakdown");
+  const lowCell = cellByClass(bond, "index-low-cell");
+  assert.equal(textOf(lowCell).trim(), "—");
+  assert.equal(lowCell.attrs.title, "暂无数据");
+  assert.equal(lowCell.attrs["aria-label"], "暂无数据");
+
+  // 低点列第一行点位，第二行距低点涨幅；有历史日线时不再整格「—」。
+  const hsLow = cellByClass(first, "index-low-cell");
+  assert.equal(hsLow.children[0].children[0].textContent, "3,270.50");
+  assert.equal(hsLow.children[1].textContent, "距低点 +22.68%");
+  assert.equal(cellByClass(first, "index-percentile-cell").children[0].textContent, "48.2%");
+
+  // 有行情的行不加弱化标记。
+  assert.ok(!first.classList.contains("index-row-no-quote"));
 });
 
 test("keeps the selected sort across refresh and toggles on repeated header clicks", async () => {
@@ -177,6 +202,20 @@ test("keeps the selected sort across refresh and toggles on repeated header clic
   assert.deepEqual(rowNames(nodes), ["沪深300", "中证医疗", "中债1-3年国开债"]);
   assert.equal(headerOf(nodes, "total_units").th.attrs["aria-sort"], "descending");
   assert.deepEqual(statuses, []);
+});
+
+test("weakens a row without any quote but keeps it visible", () => {
+  const { nodes } = setup();
+  renderIndexBoard({
+    as_of: "", sources: [], rows: [{ index_name: "原油", total_units: "0", target_units: "", quote: null, holdings: [] }],
+  }, nodes, DEFAULT_SORT);
+  assert.equal(nodes.rows.children.length, 1);
+  const row = nodes.rows.children[0];
+  assert.ok(row.classList.contains("index-row-no-quote"));
+  assert.equal(row.children[0].children[0].children[0].textContent, "原油");
+  const closeCell = cellByClass(row, "index-close-cell");
+  assert.equal(closeCell.textContent, "—");
+  assert.equal(closeCell.attrs.title, "暂无数据");
 });
 
 test("renders empty state and keeps header state", () => {

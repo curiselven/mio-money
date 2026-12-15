@@ -2423,24 +2423,59 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   .member-asset-row .member-account-count { grid-column: 1 / -1; text-align: left; }
 }
 
-/* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换 */
+/* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换。
+   表格在卡片内滚动并固定两行表头，长表也不会丢掉列名。 */
 #indexes-view > .panel { margin-top: var(--space-3); }
-.index-table { table-layout: fixed; min-width: 1000px; }
-.index-table th { white-space: normal; }
-.index-table td { vertical-align: middle; }
+.index-table-wrap { max-height: calc(100vh - 380px); min-height: 200px; }
+.index-table { table-layout: fixed; min-width: 1020px; }
+.index-table th { white-space: nowrap; }
+.index-table td { vertical-align: middle; padding-top: var(--space-2); padding-bottom: var(--space-2); }
+/* 行高统一：单计划行与双计划行一样高，避免逐行高低跳动。 */
+.index-table tbody tr { height: 70px; }
 .index-table th,
-.index-table td { padding-left: var(--space-2); padding-right: var(--space-2); }
-.index-col-name { width: 11.5%; }
-.index-col-point { width: 7%; }
-.index-col-change { width: 6%; }
-.index-col-drawdown { width: 7%; }
-.index-col-range { width: 11%; }
-.index-col-low { width: 12%; }
-.index-col-valuation { width: 6.5%; }
-.index-col-pb { width: 5%; }
-.index-col-percentile { width: 11.5%; }
-.index-col-target { width: 11.5%; }
-.index-col-holding { width: 11%; }
+.index-table td { padding-left: var(--space-1-5); padding-right: var(--space-1-5); }
+
+/* 表头：分组行在上，排序列名在下，滚动时两行一起吸顶。 */
+.index-table thead th {
+  position: sticky;
+  z-index: 2;
+  border-bottom: 0;
+  background: var(--paper);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.index-table thead tr:first-child th { top: 0; height: 24px; }
+.index-table thead tr:last-child th { top: 24px; }
+.index-group-row th { border-bottom: 0; }
+.index-group {
+  color: var(--faint);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.6px;
+  text-align: center;
+  box-shadow: inset 1px 0 0 var(--line-soft);
+}
+
+/* 组间细分隔：只在数据行画竖线，避免整表像命令输出。 */
+.index-table tbody td.index-close-cell,
+.index-table tbody td.index-pe-cell,
+.index-table tbody td.index-drawdown-cell {
+  box-shadow: inset 1px 0 0 var(--line-soft);
+}
+
+/* 列宽写在 colgroup 上：固定布局下分组行的 colspan 不再参与列宽分配。
+   按 1058px 内容宽度实测：数字列留 3 个汉字宽，名称和低点列最宽。 */
+.index-table col.index-col-name { width: 14%; }
+.index-table col.index-col-point { width: 8%; }
+.index-table col.index-col-change { width: 6.5%; }
+.index-table col.index-col-valuation { width: 5.5%; }
+.index-table col.index-col-pb { width: 4.5%; }
+.index-table col.index-col-percentile { width: 10%; }
+.index-table col.index-col-drawdown { width: 6.5%; }
+.index-table col.index-col-range { width: 9.5%; }
+.index-table col.index-col-low { width: 13.5%; }
+.index-table col.index-col-target { width: 11%; }
+.index-table col.index-col-holding { width: 11.5%; }
+
 .index-sort-button {
   display: inline-flex;
   align-items: center;
@@ -2457,46 +2492,102 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .index-sort-button:hover,
 .index-sort-button.is-active { color: var(--ink-strong); }
 .index-sort-button:focus-visible { outline: 2px solid var(--clay); outline-offset: var(--space-0-5); }
-.index-sort-mark { font-size: 9px; line-height: 1; color: var(--faint); }
-.index-sort-button:hover .index-sort-mark { color: var(--muted); }
-.index-sort-button.is-active .index-sort-mark { color: var(--clay); }
-.index-name-line { display: flex; align-items: baseline; gap: var(--space-1-5); flex-wrap: wrap; }
-.index-name-cell strong { color: var(--ink-strong); }
-.index-code { color: var(--faint); font-family: var(--font-mono); font-size: var(--text-xs); letter-spacing: 0.2px; }
-.index-name-cell .hint,
-.index-holding-cell .hint,
-.index-target-cell .hint { display: block; margin-top: var(--space-0-5); color: var(--faint); }
-.index-table td.index-holding-cell,
-.index-table td.index-target-cell { white-space: normal; text-align: right; }
-.index-holding-cell strong,
-.index-target-cell strong {
+/* 排序指示保留占位避免表头跳动，非当前列只在悬停时显形。 */
+.index-sort-mark { color: var(--faint); font-size: 9px; line-height: 1; opacity: 0; }
+.index-sort-button:hover .index-sort-mark,
+.index-sort-button:focus-visible .index-sort-mark { opacity: 1; color: var(--muted); }
+.index-sort-button.is-active .index-sort-mark { opacity: 1; color: var(--clay); }
+
+/* 名称列：第一行名称，第二行代码与跟踪计划数，统一两行高。 */
+.index-name-cell { min-width: 0; }
+.index-name-line { min-width: 0; }
+.index-name-text {
   display: block;
+  overflow: hidden;
   color: var(--ink-strong);
-  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.index-percentile-cell { white-space: nowrap; }
-.index-percentile-label { margin-right: var(--space-2); }
+.index-name-meta {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-1-5);
+  margin-top: var(--space-0-5);
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.index-code { font-family: var(--font-mono); letter-spacing: 0.2px; }
+.index-tracked { overflow: hidden; text-overflow: ellipsis; }
+
+/* 数字列：右对齐、等宽数字、不换行。 */
+.index-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.index-table td.index-percentile-cell { text-align: right; }
+.index-percentile-label { margin-right: var(--space-1-5); }
 .index-percentile-bar {
   display: inline-block;
-  width: calc(var(--account-action-col) / 2);
-  height: var(--space-2);
+  width: calc(var(--account-action-col) / 3);
+  height: var(--space-1-5);
   vertical-align: middle;
   border-radius: var(--radius-pill);
   background: var(--line);
   overflow: hidden;
 }
 .index-percentile-bar i { display: block; height: 100%; background: var(--gold); }
-.index-table td.index-low-cell { white-space: normal; }
-.index-low-cell .index-low-value { display: block; color: var(--ink-strong); font-variant-numeric: tabular-nums; }
-.index-low-cell .hint { display: block; margin-top: var(--space-0-5); color: var(--faint); }
-.index-low-tag {
-  display: inline-block;
-  margin-top: var(--space-1);
-  padding: var(--space-0-5) var(--space-1-5);
-  border-radius: var(--radius-pill);
-  background: var(--amber-bg);
-  color: var(--amber-ink);
-  font-size: var(--text-xs);
-  font-weight: 600;
+
+/* 低点列固定两行：第一行最低点位和低点区域 / 覆盖年数标签，第二行距低点涨幅；
+   第二行超长时省略，完整说明在单元格 title 上。 */
+.index-low-cell { text-align: right; }
+.index-low-head {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  white-space: nowrap;
 }
+.index-low-value { color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.index-low-cell .hint {
+  display: block;
+  margin-top: var(--space-0-5);
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.index-low-tag,
+.index-coverage-tag {
+  display: inline-block;
+  flex: none;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs);
+}
+.index-low-tag { background: var(--amber-bg); color: var(--amber-ink); font-weight: 600; }
+.index-coverage-tag { background: var(--surface-muted); color: var(--muted); }
+
+/* 持有列：合计粗体，明细每个计划一行、不换行；合计为 0 只留灰色「0 份」。 */
+.index-table td.index-target-cell,
+.index-table td.index-holding-cell { text-align: right; vertical-align: top; }
+.index-plan-total { display: block; color: var(--ink-strong); font-variant-numeric: tabular-nums; }
+.index-plan-total.is-zero { color: var(--faint); font-weight: 500; }
+.index-plan-list { display: block; margin-top: var(--space-0-5); }
+.index-plan-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  overflow: hidden;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.index-plan-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.index-plan-units { flex: none; font-variant-numeric: tabular-nums; }
+
+/* 整行没有行情时整体弱化，但不隐藏行。 */
+.index-table tr.index-row-no-quote td { color: var(--faint); }
+.index-table tr.index-row-no-quote .index-name-text { color: var(--muted); }
+
 #indexes-view .empty { display: grid; gap: var(--space-1); padding: var(--space-7) var(--space-4); text-align: center; }

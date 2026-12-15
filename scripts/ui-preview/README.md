@@ -38,12 +38,14 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
 - `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
-- `?page=indexes`（指数情况：点位、涨跌、近 5 年回撤、区间位置、低点区域、PE/PB、3 年 PE 百分位、E大计划目标和我的持有，名称旁显示指数代码；其中债券指数没有估值、历史日线和代码；加 `&colors=green_up` 切换为绿涨红跌）
-- `?page=indexes-no-history`（有行情但没有任何历史日线时的「暂无数据」状态）
+- `?page=indexes`（指数情况：按 指数 | 行情 | 估值 | 近5年位置 | 持有 分组的 11 列表格，两行表头吸顶，名称旁显示指数代码；数据覆盖长名称、双计划持有、目标或持有为 0、债券无估值、整行无行情等真实形态；加 `&colors=green_up` 切换为绿涨红跌）
+- `?page=indexes-scrolled`（把表格滚到中段，确认两行表头仍然吸顶）
+- `?page=indexes-narrow`（900px 窄窗口，表格在卡片内横向滚动、不挤压数字；截图为 `indexes-narrow.png`）
+- `?page=indexes-no-history`（有行情但没有任何历史日线时的「—」状态）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）
 - `?page=indexes-sort-pe-asc`、`?page=indexes-sort-pe-desc`（点击「PE(TTM)」表头升序 / 降序，降序时无数据行仍在最后）
-- `?page=indexes-sort-low-asc`（点击「近5年低点」按距低点涨幅升序，越低越接近低点）
-- `?page=indexes-sort-target-desc`（点击「E大计划目标」降序）
+- `?page=indexes-sort-low-asc`（点击「低点」按距低点涨幅升序，越低越接近低点）
+- `?page=indexes-sort-target-desc`（点击「E大目标」降序）
 - `?page=pending`
 - `?page=purposes`
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
@@ -52,5 +54,7 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=quick-note`、`?page=new-topic`（快速记一条和新建选题弹窗）
 - `?page=content-pending`（此预览将「内容改动」放在资产待确认区之前，默认 1280×900 窗口可同时展示展开的逐行对比和已过期提议）
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
+
+截图默认 1280×900；`indexes-narrow` 用 900×900（脚本里的 `shot_size`）。
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

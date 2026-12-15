@@ -119,8 +119,16 @@ run_with_timeout() {
   return "$rc"
 }
 
+# 每张图可覆盖窗口尺寸；默认 1280x900，窄屏图用来确认卡片内横向滚动。
+shot_size() {
+  case "$1" in
+    indexes-narrow) printf '900x900' ;;
+    *) printf '1280x900' ;;
+  esac
+}
+
 failed=""
-for shot in home home-green-up home-member import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty indexes-no-history indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+for shot in home home-green-up home-member import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty indexes-no-history indexes-scrolled indexes-narrow indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="$shot"
   content_off=0
   if [[ "$page" == *-content-off ]]; then
@@ -136,6 +144,7 @@ for shot in home home-green-up home-member import import-done accounts accounts-
   if [[ $content_off -eq 1 ]]; then url+="&content=off"; fi
   if [[ -n "$colors" ]]; then url+="&colors=$colors"; fi
   png="$out/$shot.png"
+  size="$(shot_size "$shot")"
   budget=15000
   if [[ "$shot" == board-moved || "$shot" == accounts-add-success ]]; then budget=2500; fi # 在成功提示收起前截图。
   for attempt in 1 2 3; do
@@ -148,7 +157,7 @@ for shot in home home-green-up home-member import import-done accounts accounts-
       --hide-scrollbars \
       --no-first-run \
       --no-default-browser-check \
-      --window-size=1280,900 \
+      --window-size="${size/x/,}" \
       --force-device-scale-factor=1 \
       --virtual-time-budget="$budget" \
       --run-all-compositor-stages-before-draw \

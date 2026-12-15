@@ -2,21 +2,22 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  DEFAULT_INDEX_SORT, INDEX_SORT_COLUMNS, formatIndexNumber, indexBoardEmpty, indexBoardMeta,
-  indexChange, indexDrawdown, indexFromLow, indexHistoryCoverage, indexHoldingTotal,
-  indexHoldingsLabel, indexLowZone, indexPercentile, indexRangePosition, indexSortHeaders,
-  indexSortValue, indexTargetLabel, indexTargetTotal, nextIndexSort, normalizeIndexSort,
-  sortIndexRows,
+  DEFAULT_INDEX_SORT, INDEX_MISSING_TEXT, INDEX_SORT_COLUMNS, formatIndexNumber,
+  indexBoardEmpty, indexBoardMeta, indexChange, indexDrawdown, indexFromLow, indexHistoryCoverage,
+  indexHistoryCoverageTag, indexHoldingTotal, indexLowZone, indexPercentile, indexPlanBreakdown,
+  indexRangePosition, indexSortHeaders, indexSortValue, indexTargetTotal, indexTotalIsZero,
+  nextIndexSort, normalizeIndexSort, sortIndexRows,
 } from "./index_board.mjs";
 
-test("formats quote numbers and falls back to 暂无数据", () => {
+test("formats quote numbers and falls back to the muted dash", () => {
   assert.equal(formatIndexNumber(4012.34), "4,012.34");
   assert.equal(formatIndexNumber(12.6, 2), "12.60");
   assert.equal(formatIndexNumber(1.35, 2), "1.35");
-  assert.equal(formatIndexNumber(null), "暂无数据");
-  assert.equal(formatIndexNumber(undefined), "暂无数据");
-  assert.equal(formatIndexNumber("not a number"), "暂无数据");
+  assert.equal(formatIndexNumber(null), INDEX_MISSING_TEXT);
+  assert.equal(formatIndexNumber(undefined), INDEX_MISSING_TEXT);
+  assert.equal(formatIndexNumber("not a number"), INDEX_MISSING_TEXT);
   assert.equal(formatIndexNumber(0), "0.00");
+  assert.equal(INDEX_MISSING_TEXT, "—");
 });
 
 test("colours daily change by sign and keeps the sign in the text", () => {
@@ -26,7 +27,7 @@ test("colours daily change by sign and keeps the sign in the text", () => {
   assert.equal(indexChange(0).className, "");
   assert.equal(indexChange(null).kind, "none");
   assert.equal(indexChange(null).className, "");
-  assert.equal(indexChange(null).text, "暂无数据");
+  assert.equal(indexChange(null).text, INDEX_MISSING_TEXT);
 });
 
 test("clamps the percentile bar but keeps the real value", () => {
@@ -34,23 +35,31 @@ test("clamps the percentile bar but keeps the real value", () => {
   assert.equal(indexPercentile(-5).width, 0);
   assert.equal(indexPercentile(140).width, 100);
   assert.equal(indexPercentile(140).value, 140);
-  assert.deepEqual(indexPercentile(null), { value: null, width: 0, label: "暂无数据" });
-  assert.deepEqual(indexPercentile(""), { value: null, width: 0, label: "暂无数据" });
+  assert.deepEqual(indexPercentile(null), { value: null, width: 0, label: INDEX_MISSING_TEXT });
+  assert.deepEqual(indexPercentile(""), { value: null, width: 0, label: INDEX_MISSING_TEXT });
 });
 
-test("lists holdings per plan and the total 份", () => {
+test("breaks holdings down per plan, skips zero plans and keeps the total 份", () => {
   const row = {
     total_units: "10",
     holdings: [
       { plan_account_id: "a", plan_name: "虚构长赢-150", total_units: "8" },
       { plan_account_id: "b", plan_name: "虚构长赢-S", total_units: "2" },
+      { plan_account_id: "c", plan_name: "虚构长赢-0", total_units: "0" },
+      { plan_account_id: "d", plan_name: "虚构长赢-空", total_units: "" },
     ],
   };
-  assert.equal(indexHoldingsLabel(row), "虚构长赢-150 8 份 · 虚构长赢-S 2 份");
+  assert.deepEqual(indexPlanBreakdown(row, "total_units"), [
+    { name: "虚构长赢-150", units: "8" },
+    { name: "虚构长赢-S", units: "2" },
+  ]);
   assert.equal(indexHoldingTotal(row), "10 份");
-  assert.equal(indexHoldingsLabel({ holdings: [] }), "未持有");
   assert.equal(indexHoldingTotal({ total_units: "" }), "0 份");
-  assert.equal(indexHoldingsLabel({ holdings: [{ plan_account_id: "a", total_units: "1" }] }), "a 1 份");
+  assert.deepEqual(indexPlanBreakdown({ holdings: [] }, "total_units"), []);
+  assert.deepEqual(indexPlanBreakdown({ holdings: [{ plan_account_id: "a", total_units: "1" }] }, "total_units"),
+    [{ name: "a", units: "1" }]);
+  assert.deepEqual(indexPlanBreakdown({ holdings: [{ plan_account_id: "a", total_units: "0" }] }, "total_units"), []);
+  assert.deepEqual(indexPlanBreakdown({}, "total_units"), []);
 });
 
 test("states source and data date, or that no quote has synced yet", () => {
@@ -77,10 +86,10 @@ test("formats five-year drawdown from zero to negative", () => {
   assert.deepEqual(indexDrawdown(0), { value: 0, text: "0.00%" });
   assert.deepEqual(indexDrawdown(3.2), { value: 0, text: "0.00%" });
   assert.deepEqual(indexDrawdown(-0.004), { value: 0, text: "0.00%" });
-  assert.deepEqual(indexDrawdown(null), { value: null, text: "暂无数据" });
-  assert.deepEqual(indexDrawdown(undefined), { value: null, text: "暂无数据" });
-  assert.deepEqual(indexDrawdown(""), { value: null, text: "暂无数据" });
-  assert.deepEqual(indexDrawdown("bad"), { value: null, text: "暂无数据" });
+  assert.deepEqual(indexDrawdown(null), { value: null, text: INDEX_MISSING_TEXT });
+  assert.deepEqual(indexDrawdown(undefined), { value: null, text: INDEX_MISSING_TEXT });
+  assert.deepEqual(indexDrawdown(""), { value: null, text: INDEX_MISSING_TEXT });
+  assert.deepEqual(indexDrawdown("bad"), { value: null, text: INDEX_MISSING_TEXT });
 });
 
 test("range position reuses the percentile meter and clamps bounds", () => {
@@ -89,7 +98,7 @@ test("range position reuses the percentile meter and clamps bounds", () => {
   assert.deepEqual(indexRangePosition(100), { value: 100, width: 100, label: "100.0%" });
   assert.equal(indexRangePosition(-5).width, 0);
   assert.equal(indexRangePosition(140).width, 100);
-  assert.deepEqual(indexRangePosition(null), { value: null, width: 0, label: "暂无数据" });
+  assert.deepEqual(indexRangePosition(null), { value: null, width: 0, label: INDEX_MISSING_TEXT });
 });
 
 test("formats distance above the low and the low-zone tag", () => {
@@ -111,6 +120,10 @@ test("notes partial history coverage only when the window is short", () => {
   assert.equal(indexHistoryCoverage({ full_5y: true, coverage_years: 5 }), "");
   assert.equal(indexHistoryCoverage({ full_5y: false }), "");
   assert.equal(indexHistoryCoverage(null), "");
+  assert.equal(indexHistoryCoverageTag({ full_5y: false, coverage_years: 2.38 }), "2.4 年历史");
+  assert.equal(indexHistoryCoverageTag({ full_5y: true, coverage_years: 5 }), "");
+  assert.equal(indexHistoryCoverageTag({ full_5y: false }), "");
+  assert.equal(indexHistoryCoverageTag(null), "");
 });
 
 test("formats E 大 plan target total and per-plan breakdown", () => {
@@ -124,12 +137,21 @@ test("formats E 大 plan target total and per-plan breakdown", () => {
     ],
   };
   assert.equal(indexTargetTotal(row), "16 份");
-  assert.equal(indexTargetLabel(row), "长赢-150 10 份 · 长赢-S 6 份");
+  assert.deepEqual(indexPlanBreakdown(row, "target_units"), [
+    { name: "长赢-150", units: "10" },
+    { name: "长赢-S", units: "6" },
+  ]);
   assert.equal(indexTargetTotal({ target_units: "0" }), "0 份");
-  assert.equal(indexTargetLabel({ holdings: [{ plan_account_id: "a", target_units: "0" }] }), "");
+  assert.deepEqual(indexPlanBreakdown({ holdings: [{ plan_account_id: "a", target_units: "0" }] }, "target_units"), []);
   assert.equal(indexTargetTotal({}), "0 份");
-  assert.equal(indexTargetLabel({}), "");
-  assert.equal(indexTargetLabel({ holdings: [{ plan_account_id: "legacy", target_units: "2.5" }] }), "legacy 2.5 份");
+  assert.deepEqual(indexPlanBreakdown({}, "target_units"), []);
+  assert.deepEqual(indexPlanBreakdown({ holdings: [{ plan_account_id: "legacy", target_units: "2.5" }] }, "target_units"),
+    [{ name: "legacy", units: "2.5" }]);
+  assert.equal(indexTotalIsZero("0 份"), true);
+  assert.equal(indexTotalIsZero(""), true);
+  assert.equal(indexTotalIsZero("0.0 份"), true);
+  assert.equal(indexTotalIsZero("1 份"), false);
+  assert.equal(indexTotalIsZero("0.5 份"), false);
 });
 
 test("toggles sort direction on the same header and starts new columns ascending", () => {
@@ -258,6 +280,17 @@ test("sorts holdings and E 大 targets as numbers and breaks ties by backend ord
   ];
   assert.deepEqual(namesFor(tied, { key: "close", direction: "desc" }), ["C", "A", "B"]);
   assert.deepEqual(namesFor(rows, { key: "name", direction: "asc" }).slice(0, 1), ["中债1-3年国开债"]);
+});
+
+test("header short labels and titles describe each sortable column", () => {
+  assert.equal(INDEX_SORT_COLUMNS.close.short, "点位");
+  assert.equal(INDEX_SORT_COLUMNS.from_low_pct.short, "低点");
+  assert.equal(INDEX_SORT_COLUMNS.drawdown_pct.short, "回撤");
+  assert.equal(INDEX_SORT_COLUMNS.range_position_pct.short, "区间位置");
+  assert.equal(INDEX_SORT_COLUMNS.target_units.short, "E大目标");
+  const headers = indexSortHeaders(DEFAULT_INDEX_SORT);
+  assert.equal(headers.drawdown_pct.title, "当前点位距近 5 年最高收盘的跌幅");
+  assert.equal(headers.close.title, "最新点位");
 });
 
 test("describes header sort state for aria-sort, indicators and labels", () => {

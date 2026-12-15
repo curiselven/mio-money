@@ -308,9 +308,29 @@
             <span>点位、涨跌、近5年历史位置、估值与 E 大计划目标 · 持有份数含外部关联</span>
           </div>
         </div>
-        <div id="index-body" class="table-wrap" hidden>
+        <div id="index-body" class="table-wrap index-table-wrap" hidden>
           <table class="accounts-table index-table">
+            <colgroup>
+              <col class="index-col-name">
+              <col class="index-col-point">
+              <col class="index-col-change">
+              <col class="index-col-valuation">
+              <col class="index-col-pb">
+              <col class="index-col-percentile">
+              <col class="index-col-drawdown">
+              <col class="index-col-range">
+              <col class="index-col-low">
+              <col class="index-col-target">
+              <col class="index-col-holding">
+            </colgroup>
             <thead>
+              <tr class="index-group-row">
+                <th class="l index-col-name" scope="col"></th>
+                <th class="index-group" colspan="2" scope="colgroup">行情</th>
+                <th class="index-group" colspan="3" scope="colgroup">估值</th>
+                <th class="index-group" colspan="3" scope="colgroup">近5年位置</th>
+                <th class="index-group" colspan="2" scope="colgroup">持有</th>
+              </tr>
               <tr>
                 <th class="l index-col-name" data-sort-header="name" aria-sort="none">
                   <button class="index-sort-button" type="button" data-index-sort="name">
@@ -319,28 +339,12 @@
                 </th>
                 <th class="index-col-point" data-sort-header="close" aria-sort="none">
                   <button class="index-sort-button" type="button" data-index-sort="close">
-                    <span class="index-sort-label">最新点位</span><span class="index-sort-mark" aria-hidden="true"></span>
+                    <span class="index-sort-label">点位</span><span class="index-sort-mark" aria-hidden="true"></span>
                   </button>
                 </th>
                 <th class="index-col-change" data-sort-header="change_pct" aria-sort="none">
                   <button class="index-sort-button" type="button" data-index-sort="change_pct">
                     <span class="index-sort-label">日涨跌</span><span class="index-sort-mark" aria-hidden="true"></span>
-                  </button>
-                </th>
-                <th class="index-col-drawdown" data-sort-header="drawdown_pct" aria-sort="none">
-                  <button class="index-sort-button" type="button" data-index-sort="drawdown_pct">
-                    <span class="index-sort-label">近5年回撤</span><span class="index-sort-mark" aria-hidden="true"></span>
-                  </button>
-                </th>
-                <th class="index-col-range" data-sort-header="range_position_pct" aria-sort="none">
-                  <button class="index-sort-button" type="button" data-index-sort="range_position_pct">
-                    <span class="index-sort-label">近5年区间位置</span><span class="index-sort-mark" aria-hidden="true"></span>
-                  </button>
-                </th>
-                <th class="index-col-low" data-sort-header="from_low_pct" aria-sort="none">
-                  <button class="index-sort-button" type="button" data-index-sort="from_low_pct"
-                    title="按距近 5 年低点涨幅排序，越低越接近低点">
-                    <span class="index-sort-label">近5年低点</span><span class="index-sort-mark" aria-hidden="true"></span>
                   </button>
                 </th>
                 <th class="index-col-valuation" data-sort-header="pe_ttm" aria-sort="none">
@@ -358,10 +362,24 @@
                     <span class="index-sort-label">3年PE百分位</span><span class="index-sort-mark" aria-hidden="true"></span>
                   </button>
                 </th>
+                <th class="index-col-drawdown" data-sort-header="drawdown_pct" aria-sort="none">
+                  <button class="index-sort-button" type="button" data-index-sort="drawdown_pct">
+                    <span class="index-sort-label">回撤</span><span class="index-sort-mark" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th class="index-col-range" data-sort-header="range_position_pct" aria-sort="none">
+                  <button class="index-sort-button" type="button" data-index-sort="range_position_pct">
+                    <span class="index-sort-label">区间位置</span><span class="index-sort-mark" aria-hidden="true"></span>
+                  </button>
+                </th>
+                <th class="index-col-low" data-sort-header="from_low_pct" aria-sort="none">
+                  <button class="index-sort-button" type="button" data-index-sort="from_low_pct">
+                    <span class="index-sort-label">低点</span><span class="index-sort-mark" aria-hidden="true"></span>
+                  </button>
+                </th>
                 <th class="index-col-target" data-sort-header="target_units" aria-sort="none">
-                  <button class="index-sort-button" type="button" data-index-sort="target_units"
-                    title="各长赢计划 E 大配置的目标份数合计">
-                    <span class="index-sort-label">E大计划目标</span><span class="index-sort-mark" aria-hidden="true"></span>
+                  <button class="index-sort-button" type="button" data-index-sort="target_units">
+                    <span class="index-sort-label">E大目标</span><span class="index-sort-mark" aria-hidden="true"></span>
                   </button>
                 </th>
                 <th class="index-col-holding" data-sort-header="total_units" aria-sort="none">
@@ -380,7 +398,7 @@
         </div>
       </section>
 
-      <p class="hint">估值缺失的指数（债券、原油、黄金等）显示「暂无数据」，不影响点位和持有份数。近 5 年回撤、区间位置和低点区域基于近 5 年日线收盘点位，历史不足 5 年时按现有全部历史计算；距近 5 年最低收盘点位不超过 10% 时标记「低点区域」。点击任一表头可切换排序，再点同一列表头切换升/降序，没有数据的指数始终排在最后；「近5年低点」按距低点涨幅排序，越低越接近低点。「E大计划目标」是各长赢计划配置的目标份数合计，不是实际持有。以上只是历史位置参考，不构成买卖建议。</p>
+      <p class="hint">「—」表示暂无数据，不影响点位和持有份数。近 5 年回撤、区间位置和低点区域基于近 5 年日线收盘点位，历史不足 5 年时按现有全部历史计算；距近 5 年最低收盘点位不超过 10% 时标记「低点区域」。点击任一表头可切换排序，再点同一列表头切换升/降序，没有数据的指数始终排在最后；「低点」按距低点涨幅排序，越低越接近低点。「E大目标」是各长赢计划配置的目标份数合计，不是实际持有。以上只是历史位置参考，不构成买卖建议。</p>
     </section>
 
     <section id="content-view" class="view" hidden>

@@ -1032,18 +1032,43 @@
   ];
   // 指数看板按后端同一规则组装：只取计划映射里的指数，行情缺失的照样列出，
   // 按 3 年 PE 百分位从低到高、没有百分位的排最后、再按名称。
+  const quoteStamp = { as_of: "2026-10-18", source: "妙想（东方财富）", fetched_at: "2026-10-18T08:30:00Z" };
   const indexQuotes = [
-    { index_name: "沪深300", as_of: "2026-10-18", close: 4012.34, change_pct: 0.62,
-      pe_ttm: 12.6, pb: 1.35, pe_percentile_3y: 48.2, source: "妙想（东方财富）",
-      fetched_at: "2026-10-18T08:30:00Z" },
-    { index_name: "中证红利", as_of: "2026-10-18", close: 5123.4, change_pct: -0.17,
-      pe_ttm: 7.4, pb: 0.82, pe_percentile_3y: 12.9, source: "妙想（东方财富）",
-      fetched_at: "2026-10-18T08:30:00Z" },
-    { index_name: "中证医疗", as_of: "2026-10-18", close: 8123.4, change_pct: -1.24,
-      pe_ttm: 31.8, pb: 3.1, pe_percentile_3y: 8.6, source: "妙想（东方财富）",
-      fetched_at: "2026-10-18T08:30:00Z" },
-    { index_name: "中债1-3年国开债", as_of: "2026-10-18", close: 101.24, change_pct: 0.03,
-      source: "妙想（东方财富）", fetched_at: "2026-10-18T08:30:00Z" },
+    { index_name: "沪深300", ...quoteStamp, close: 4012.34, change_pct: 0.62,
+      pe_ttm: 12.6, pb: 1.35, pe_percentile_3y: 48.2 },
+    { index_name: "中证红利", ...quoteStamp, close: 5123.4, change_pct: -0.17,
+      pe_ttm: 7.4, pb: 0.82, pe_percentile_3y: 12.9 },
+    { index_name: "中证医疗", ...quoteStamp, close: 8123.4, change_pct: -1.24,
+      pe_ttm: 31.8, pb: 3.1, pe_percentile_3y: 8.6 },
+    { index_name: "中债1-3年国开债", ...quoteStamp, close: 101.24, change_pct: 0.03 },
+    { index_name: "中证海外中国互联网50", ...quoteStamp, close: 5604.69, change_pct: -1.34,
+      pe_ttm: 13.29, pb: 1.62, pe_percentile_3y: 1.5 },
+    { index_name: "中证海外中国互联网", ...quoteStamp, close: 3758.75, change_pct: 0.45,
+      pe_ttm: 15.24, pb: 1.7, pe_percentile_3y: 3.2 },
+    { index_name: "恒生指数", ...quoteStamp, close: 22126.36, change_pct: -0.92,
+      pe_ttm: 9.79, pb: 1.04, pe_percentile_3y: 37.5 },
+    { index_name: "恒生科技", ...quoteStamp, close: 3596.52, change_pct: -1.0,
+      pe_ttm: 17.1, pb: 1.99, pe_percentile_3y: 5.1 },
+    { index_name: "中证A500", ...quoteStamp, close: 4817.42, change_pct: -0.05,
+      pe_ttm: 15.52, pb: 1.51, pe_percentile_3y: 49.2 },
+    { index_name: "中证养老产业", ...quoteStamp, close: 5563.16, change_pct: -0.93,
+      pe_ttm: 16.34, pb: 1.76, pe_percentile_3y: 70.6 },
+    { index_name: "中证红利低波动100", ...quoteStamp, close: 12159.96, change_pct: 0.04,
+      pe_ttm: 9.89, pb: 0.87, pe_percentile_3y: 90.7 },
+    { index_name: "中证红利低波动", ...quoteStamp, close: 11375.57, change_pct: -0.15,
+      pe_ttm: 8.96, pb: 0.85, pe_percentile_3y: 84.0 },
+    { index_name: "中证500", ...quoteStamp, close: 6556.75, change_pct: 0.53,
+      pe_ttm: 26.18, pb: 1.91, pe_percentile_3y: 30.4 },
+    { index_name: "上证50", ...quoteStamp, close: 2777.92, change_pct: -0.64,
+      pe_ttm: 11.86, pb: 1.27, pe_percentile_3y: 90.5 },
+    { index_name: "中证主要消费", ...quoteStamp, close: 13931.9, change_pct: -0.84,
+      pe_ttm: 29.35, pb: 3.94, pe_percentile_3y: 99.6 },
+    { index_name: "中债7-10年国开债", ...quoteStamp, close: 118.42, change_pct: 0.08 },
+    { index_name: "标普500", ...quoteStamp, close: 6984.58, change_pct: -1.15,
+      pe_ttm: 22.29, pb: 4.95 },
+    { index_name: "标普全球1200医疗保健", ...quoteStamp, close: 1642.8, change_pct: 0.21 },
+    { index_name: "纳斯达克100", ...quoteStamp, close: 25951.63, change_pct: -1.37,
+      pe_ttm: 25.86, pb: 7.97 },
   ];
   // 预置指数代码；没有映射的指数（中债、原油、黄金等）不显示代码。
   const indexCodes = {
@@ -1053,6 +1078,112 @@
     "中证养老产业": "399812", "中证海外中国互联网50": "H30533", "中证海外中国互联网": "H11137",
     "恒生指数": "HSI", "恒生科技": "HSTECH", "纳斯达克100": "NDX", "标普500": "SPX",
   };
+  // 只给指数页补的持仓形态：两个计划各带目标与持有、目标为 0 只有持有、整行无行情。
+  const indexOnlyRows = [
+    {
+      index_name: "中证海外中国互联网50", target_units: "8", total_units: "8",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "4", total_units: "4" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "4", total_units: "4" },
+      ],
+    },
+    {
+      index_name: "中证海外中国互联网", target_units: "11", total_units: "10",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "4", total_units: "4" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "7", total_units: "6" },
+      ],
+    },
+    {
+      index_name: "恒生指数", target_units: "10", total_units: "0",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "7", total_units: "0" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "3", total_units: "0" },
+      ],
+    },
+    {
+      index_name: "恒生科技", target_units: "5", total_units: "5",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "3", total_units: "3" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "2", total_units: "2" },
+      ],
+    },
+    {
+      index_name: "中证A500", target_units: "10", total_units: "9",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "5", total_units: "4" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "5", total_units: "5" },
+      ],
+    },
+    {
+      index_name: "中证养老产业", target_units: "10", total_units: "1.8",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "7", total_units: "0.8" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "3", total_units: "1" },
+      ],
+    },
+    {
+      index_name: "中债1-3年国开债", target_units: "10", total_units: "8",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "5", total_units: "4" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "5", total_units: "4" },
+      ],
+    },
+    {
+      index_name: "中证红利低波动100", target_units: "8", total_units: "8",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "4", total_units: "4" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "4", total_units: "4" },
+      ],
+    },
+    {
+      index_name: "中证红利低波动", target_units: "6", total_units: "6",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "3", total_units: "3" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "3", total_units: "3" },
+      ],
+    },
+    {
+      index_name: "中证500", target_units: "5", total_units: "0",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "4", total_units: "0" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "1", total_units: "0" },
+      ],
+    },
+    {
+      index_name: "标普全球1200医疗保健", target_units: "4", total_units: "1",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "2", total_units: "1" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "2", total_units: "0" },
+      ],
+    },
+    {
+      index_name: "上证50", target_units: "3", total_units: "0",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "2", total_units: "0" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "1", total_units: "0" },
+      ],
+    },
+    {
+      index_name: "中证主要消费", target_units: "2", total_units: "2",
+      holdings: [
+        { plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "1", total_units: "1" },
+        { plan_account_id: "acc_dividend", plan_name: "长赢-S", target_units: "1", total_units: "1" },
+      ],
+    },
+    {
+      index_name: "中债7-10年国开债", target_units: "2", total_units: "0",
+      holdings: [{ plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "2", total_units: "0" }],
+    },
+    {
+      index_name: "标普500", target_units: "1", total_units: "0",
+      holdings: [{ plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "1", total_units: "0" }],
+    },
+    {
+      index_name: "纳斯达克100", target_units: "1", total_units: "0",
+      holdings: [{ plan_account_id: "acc_fund_core", plan_name: "长赢-150", target_units: "1", total_units: "0" }],
+    },
+  ];
   // 假历史日线汇总：覆盖满 5 年、不足 5 年、低点区域和无历史四种展示。
   const indexHistoryStats = {
     "沪深300": {
@@ -1069,6 +1200,71 @@
       history_from: "2024-06-03", history_to: "2026-10-18", points: 580, full_5y: false,
       coverage_years: 2.38, current: 8123.4, high_5y: 14120.5, low_5y: 7050,
       drawdown_pct: -42.47, range_position_pct: 15.19, from_low_pct: 15.23, near_low: false,
+    },
+    "中证海外中国互联网50": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 5604.69, high_5y: 11320.4, low_5y: 4372.9,
+      drawdown_pct: -50.52, range_position_pct: 17.7, from_low_pct: 28.16, near_low: false,
+    },
+    "中证海外中国互联网": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 3758.75, high_5y: 7604.2, low_5y: 2842.6,
+      drawdown_pct: -45.24, range_position_pct: 22.8, from_low_pct: 32.25, near_low: false,
+    },
+    "恒生指数": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 22126.36, high_5y: 27971.4, low_5y: 14687.2,
+      drawdown_pct: -20.89, range_position_pct: 56.0, from_low_pct: 50.65, near_low: false,
+    },
+    "恒生科技": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 3596.52, high_5y: 6682.1, low_5y: 2801.9,
+      drawdown_pct: -46.18, range_position_pct: 20.5, from_low_pct: 28.36, near_low: false,
+    },
+    "中证A500": {
+      history_from: "2024-09-30", history_to: "2026-10-18", points: 496, full_5y: false,
+      coverage_years: 2.05, current: 4817.42, high_5y: 6368.2, low_5y: 3663.4,
+      drawdown_pct: -24.42, range_position_pct: 42.6, from_low_pct: 31.5, near_low: false,
+    },
+    "中证养老产业": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 5563.16, high_5y: 8290.7, low_5y: 4719.8,
+      drawdown_pct: -32.89, range_position_pct: 23.6, from_low_pct: 17.87, near_low: false,
+    },
+    "中证红利低波动100": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 12159.96, high_5y: 12473.1, low_5y: 9006.5,
+      drawdown_pct: -2.59, range_position_pct: 90.7, from_low_pct: 35.01, near_low: false,
+    },
+    "中证红利低波动": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 11375.57, high_5y: 11946.8, low_5y: 8378.5,
+      drawdown_pct: -4.78, range_position_pct: 84.0, from_low_pct: 35.77, near_low: false,
+    },
+    "中证500": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 6556.75, high_5y: 9031.4, low_5y: 4450.9,
+      drawdown_pct: -27.4, range_position_pct: 46.0, from_low_pct: 47.31, near_low: false,
+    },
+    "上证50": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 2777.92, high_5y: 3330.6, low_5y: 2199.3,
+      drawdown_pct: -16.6, range_position_pct: 51.1, from_low_pct: 26.31, near_low: false,
+    },
+    "中证主要消费": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 13931.9, high_5y: 25991.2, low_5y: 11451.1,
+      drawdown_pct: -46.39, range_position_pct: 17.1, from_low_pct: 21.66, near_low: false,
+    },
+    "标普500": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 6984.58, high_5y: 7816.3, low_5y: 3577.0,
+      drawdown_pct: -10.67, range_position_pct: 80.3, from_low_pct: 95.26, near_low: false,
+    },
+    "纳斯达克100": {
+      history_from: "2021-10-18", history_to: "2026-10-18", points: 1215, full_5y: true,
+      coverage_years: 5, current: 25951.63, high_5y: 31216.8, low_5y: 10679.3,
+      drawdown_pct: -16.89, range_position_pct: 74.3, from_low_pct: 143.01, near_low: false,
     },
   };
   function indexBoard({ history = true } = {}) {
@@ -1089,12 +1285,26 @@
         row.external_units = mockFormatUnits(mockUnits(row.external_units) + mockUnits(group.external_units));
         row.total_units = mockFormatUnits(mockUnits(row.my_units) + mockUnits(row.external_units));
         row.market_value_cents += Number(group.market_value_cents) || 0;
+        // 真实数据里计划名是「长赢-150」这样的短名，示例计划名带「示例组合C ·」前缀，
+        // 这里按同一规则取后半段，截图才和真实页面一致。
         row.holdings.push({
-          plan_account_id: plan.account_id, plan_name: plan.name,
+          plan_account_id: plan.account_id, plan_name: String(plan.name).split("·").pop().trim(),
           target_units: group.target_units, my_units: group.my_units,
           external_units: group.external_units, total_units: group.total_units,
         });
       }
+    }
+    // 指数页额外补几行，只为展示真实数据形态（多计划、目标 0、整行无行情）；
+    // 这些行不写回 planProgress，长赢页数据不受影响。
+    for (const extra of indexOnlyRows) {
+      const existing = buckets.get(extra.index_name);
+      if (existing) {
+        Object.assign(existing, extra);
+        continue;
+      }
+      buckets.set(extra.index_name, {
+        my_units: extra.total_units, external_units: "0", market_value_cents: 0, ...extra,
+      });
     }
     const quotes = new Map(indexQuotes.map(quote => [quote.index_name, quote]));
     const rows = [...buckets.values()].map(row => ({
@@ -1615,6 +1825,11 @@
           const button = document.querySelector(`[data-index-sort="${key}"]`);
           for (let i = 0; i < clicks; i += 1) button.click();
           await waitFor(() => document.querySelector(`th[data-sort-header="${key}"]`).getAttribute("aria-sort") === want);
+        }
+        if (page === "indexes-scrolled") {
+          const body = document.getElementById("index-body");
+          body.scrollTop = Math.round(body.scrollHeight / 2);
+          await waitFor(() => body.scrollTop > 0);
         }
       } else if (page === "plans-index") {
         await openPage("plans");

@@ -21,18 +21,24 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-// 缺失的行情显示「暂无数据」，和表格里的「—」区分开：前者是采集不到，后者是
-// 这一项本来就没有。
+// 表格里缺数据统一显示「—」，完整说明「暂无数据」放在单元格的 title 和
+// aria-label 上，避免一屏「暂无数据」刷屏。
+export const INDEX_MISSING_TEXT = "—";
+
+export function indexNumberMissing(value) {
+  return finiteNumber(value) == null;
+}
+
 export function formatIndexNumber(value, digits = 2) {
   const number = finiteNumber(value);
-  if (number == null) return "暂无数据";
+  if (number == null) return INDEX_MISSING_TEXT;
   return formatter(digits).format(number);
 }
 
 // 涨跌颜色跟随全局涨跌颜色设置，正负号始终保留。
 export function indexChange(value) {
   const number = finiteNumber(value);
-  if (number == null) return { kind: "none", className: "", text: "暂无数据" };
+  if (number == null) return { kind: "none", className: "", text: INDEX_MISSING_TEXT };
   if (number === 0) return { kind: "even", className: "", text: "0.00%" };
   const kind = number > 0 ? "up" : "down";
   return { kind, className: changeDirectionClass(kind), text: `${number > 0 ? "+" : ""}${number.toFixed(2)}%` };
@@ -41,7 +47,7 @@ export function indexChange(value) {
 // 3 年 PE 百分位：0–100，进度条只用于显示，越界值夹到两端。
 export function indexPercentile(value) {
   const number = finiteNumber(value);
-  if (number == null) return { value: null, width: 0, label: "暂无数据" };
+  if (number == null) return { value: null, width: 0, label: INDEX_MISSING_TEXT };
   const clamped = Math.min(100, Math.max(0, number));
   return { value: number, width: clamped, label: `${number.toFixed(1)}%` };
 }
@@ -49,7 +55,7 @@ export function indexPercentile(value) {
 // 近 5 年回撤：当前点位相对近 5 年最高收盘的跌幅，0 到负数；接近或处于新高显示 0.00%。
 export function indexDrawdown(value) {
   const number = finiteNumber(value);
-  if (number == null) return { value: null, text: "暂无数据" };
+  if (number == null) return { value: null, text: INDEX_MISSING_TEXT };
   const rounded = Math.round(Math.min(0, number) * 100) / 100;
   const normalized = rounded === 0 ? 0 : rounded;
   return { value: normalized, text: `${normalized === 0 ? "" : "-"}${Math.abs(normalized).toFixed(2)}%` };
@@ -76,17 +82,29 @@ export function indexHistoryCoverage(stats) {
   return `基于 ${years.toFixed(1)} 年历史`;
 }
 
+// 低点列的空间只够一个短标签，完整说法留给 title。
+export function indexHistoryCoverageTag(stats) {
+  const years = finiteNumber(stats?.coverage_years);
+  if (!indexHistoryCoverage(stats) || years == null) return "";
+  return `${years.toFixed(1)} 年历史`;
+}
+
 // 低点区域标签：后端按距近 5 年最低收盘 ≤10% 判定，前端只负责展示。
 export function indexLowZone(stats) {
   return stats?.near_low ? "低点区域" : "";
 }
 
-// 持有按计划分列，合计沿用后端 index_groups 的口径（含外部关联份数）。
-export function indexHoldingsLabel(row) {
-  const holdings = (row?.holdings || [])
-    .map(holding => `${holding.plan_name || holding.plan_account_id} ${holding.total_units} 份`)
-    .filter(label => label.trim());
-  return holdings.length ? holdings.join(" · ") : "未持有";
+// 计划明细：按计划拆开合计份数，只保留非 0 的份数，0 份计划不进明细。
+// 合计口径沿用后端 index_groups（我的持有含外部关联份数）。
+export function indexPlanBreakdown(row, field) {
+  return (row?.holdings || [])
+    .map(holding => {
+      const units = String(holding?.[field] ?? "").trim();
+      const number = finiteNumber(units);
+      if (!units || number === 0) return null;
+      return { name: holding.plan_name || holding.plan_account_id, units };
+    })
+    .filter(Boolean);
 }
 
 export function indexHoldingTotal(row) {
@@ -100,17 +118,10 @@ export function indexTargetTotal(row) {
   return total ? `${total} 份` : "0 份";
 }
 
-export function indexTargetLabel(row) {
-  const targets = (row?.holdings || [])
-    .map(holding => {
-      const units = String(holding?.target_units ?? "").trim();
-      if (!units) return "";
-      const number = finiteNumber(units);
-      if (number != null && number === 0) return "";
-      return `${holding.plan_name || holding.plan_account_id} ${units} 份`;
-    })
-    .filter(Boolean);
-  return targets.join(" · ");
+// 合计为 0 时明细全部隐去，只留灰色的「0 份」。
+export function indexTotalIsZero(total) {
+  const number = finiteNumber(String(total ?? "").replace("份", "").trim());
+  return number == null || number === 0;
 }
 
 // 表头脚注：数据来源与数据日期取最新一条行情。没有映射时先提示去登记指数，
@@ -134,18 +145,19 @@ export function indexBoardEmpty(board) {
 
 // 可排序列。from_low_pct 按距近 5 年低点的涨幅排，越低越接近低点；target_units
 // 是 E 大计划目标份数合计，total_units 是我的持有份数合计。name 可选。
+// label 用于 aria-label 和口径说明，short 是表头可见的简短文字。
 export const INDEX_SORT_COLUMNS = Object.freeze({
-  name: Object.freeze({ label: "指数" }),
-  close: Object.freeze({ label: "最新点位" }),
-  change_pct: Object.freeze({ label: "日涨跌" }),
-  drawdown_pct: Object.freeze({ label: "近5年回撤" }),
-  range_position_pct: Object.freeze({ label: "近5年区间位置" }),
-  from_low_pct: Object.freeze({ label: "近5年低点", description: "按距近 5 年低点涨幅排序，越低越接近低点" }),
-  pe_ttm: Object.freeze({ label: "PE(TTM)" }),
-  pb: Object.freeze({ label: "PB" }),
-  pe_percentile_3y: Object.freeze({ label: "3年PE百分位" }),
-  target_units: Object.freeze({ label: "E大计划目标" }),
-  total_units: Object.freeze({ label: "我的持有" }),
+  name: Object.freeze({ label: "指数", short: "指数" }),
+  close: Object.freeze({ label: "最新点位", short: "点位" }),
+  change_pct: Object.freeze({ label: "日涨跌", short: "日涨跌" }),
+  drawdown_pct: Object.freeze({ label: "近5年回撤", short: "回撤", description: "当前点位距近 5 年最高收盘的跌幅" }),
+  range_position_pct: Object.freeze({ label: "近5年区间位置", short: "区间位置", description: "当前点位在近 5 年最低到最高收盘之间的位置" }),
+  from_low_pct: Object.freeze({ label: "近5年低点", short: "低点", description: "按距近 5 年低点涨幅排序，越低越接近低点" }),
+  pe_ttm: Object.freeze({ label: "PE(TTM)", short: "PE(TTM)" }),
+  pb: Object.freeze({ label: "PB", short: "PB" }),
+  pe_percentile_3y: Object.freeze({ label: "3年PE百分位", short: "3年PE百分位", description: "当前市盈率在近 3 年历史中的百分位" }),
+  target_units: Object.freeze({ label: "E大计划目标", short: "E大目标", description: "各长赢计划 E 大配置的目标份数合计" }),
+  total_units: Object.freeze({ label: "我的持有", short: "我的持有", description: "我的持有份数合计，含外部关联份数" }),
 });
 
 export const DEFAULT_INDEX_SORT = Object.freeze({ key: "pe_percentile_3y", direction: "asc" });
@@ -241,6 +253,8 @@ export function indexSortHeaders(sort) {
     headers[key] = {
       active,
       direction,
+      short: column.short,
+      title: column.description || column.label,
       ariaSort: active ? (direction === "asc" ? "ascending" : "descending") : "none",
       indicator: active ? (direction === "asc" ? "▲" : "▼") : "⇅",
       ariaLabel: active
