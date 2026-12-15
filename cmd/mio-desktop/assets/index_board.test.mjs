@@ -17,10 +17,12 @@ test("formats quote numbers and falls back to 暂无数据", () => {
 });
 
 test("colours daily change by sign and keeps the sign in the text", () => {
-  assert.deepEqual(indexChange(-0.17), { kind: "down", text: "-0.17%" });
-  assert.deepEqual(indexChange(1.2), { kind: "up", text: "+1.20%" });
+  assert.deepEqual(indexChange(-0.17), { kind: "down", className: "fall", text: "-0.17%" });
+  assert.deepEqual(indexChange(1.2), { kind: "up", className: "rise", text: "+1.20%" });
   assert.equal(indexChange(0).kind, "even");
+  assert.equal(indexChange(0).className, "");
   assert.equal(indexChange(null).kind, "none");
+  assert.equal(indexChange(null).className, "");
   assert.equal(indexChange(null).text, "暂无数据");
 });
 

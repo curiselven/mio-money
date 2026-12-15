@@ -62,6 +62,7 @@ test("账户和持仓行映射为弹窗字段", () => {
     name: "示例现金",
     type: "cash",
     changeCents: 30000,
+    changeClass: "rise",
     cashChangeCents: 20000,
     holdingsChangeCents: 10000,
     items: [
@@ -70,6 +71,7 @@ test("账户和持仓行映射为弹窗字段", () => {
         code: "510001",
         quantity: "100 → 110",
         changeCents: 20000,
+        changeClass: "rise",
         flowCents: 20000,
         priceEffectCents: 0,
         status: "priced",
@@ -80,6 +82,7 @@ test("账户和持仓行映射为弹窗字段", () => {
         code: "",
         quantity: "—",
         changeCents: 2000,
+        changeClass: "rise",
         flowCents: null,
         priceEffectCents: null,
         status: "unpriced",

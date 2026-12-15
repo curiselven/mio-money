@@ -21,6 +21,8 @@
   --clay-focus: rgba(200, 117, 75, 0.22);
   --green: #5e8c55;
   --red: #b4533f;
+  --rise: var(--red);
+  --fall: var(--green);
   --amber: #c98a2b;
   --amber-bg: #fff1c2;
   --amber-ink: #8a5a20;
@@ -89,6 +91,11 @@
   background: var(--bg);
 }
 
+:root[data-up-down-colors="green_up"] {
+  --rise: var(--green);
+  --fall: var(--red);
+}
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 
@@ -111,7 +118,8 @@ body {
 .spacer { flex: 1; }
 .muted { color: var(--muted); }
 .faint { color: var(--faint); }
-.pos { color: var(--green); }
+.rise { color: var(--rise); }
+.fall { color: var(--fall); }
 .neg { color: var(--red); }
 .amb { color: var(--amber); }
 
@@ -298,8 +306,6 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .net-worth-heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1) var(--space-3); }
 .hero-kpi .kv { color: var(--clay); }
 .delta { margin-top: 2px; font-size: 12px; }
-.delta.up { color: var(--green); }
-.delta.down { color: var(--red); }
 .net-change-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-top: 2px; }
 .net-change-row .delta { margin-top: 0; }
 .net-change-row .btn { min-width: 0; }
@@ -570,8 +576,6 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   font-size: var(--text-xs);
 }
 .accounts-table .loan-sub td { padding: var(--space-2-5) var(--space-3); }
-.accounts-table .pnl-summary .up { color: var(--green); }
-.accounts-table .pnl-summary .down { color: var(--red); }
 
 .tag {
   display: inline-block;
@@ -2106,6 +2110,9 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   display: grid;
   gap: var(--space-2);
 }
+#up-down-colors { max-width: 520px; height: auto; min-height: 30px; }
+#up-down-colors button { padding: var(--space-1-5) var(--space-3); }
+#up-down-colors button:focus-visible { outline: 2px solid var(--clay-focus); outline-offset: -2px; }
 
 #mcp-autostart { accent-color: var(--clay); }
 

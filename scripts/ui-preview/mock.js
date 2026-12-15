@@ -35,7 +35,8 @@
     });
   }
 
-  const prefs = { confirm_large_changes: false };
+  const previewColors = params.get("colors") === "green_up" ? "green_up" : "red_up";
+  const prefs = { confirm_large_changes: false, up_down_colors: previewColors };
   const overview = {
     include_real_estate: true,
     as_of: "2026-10-18",
@@ -1099,6 +1100,14 @@
   ];
 
   let mcpAutoStart = true;
+  const grants = [
+    { id: "grt_preview_claude", label: "示例 Claude Code", client_kind: "claude_code",
+      client_name: "claude-code", client_version: "2.0.0", created_at: "2026-10-01T08:00:00Z",
+      last_seen_at: "2026-10-18T09:00:00Z", revoked_at: null },
+    { id: "grt_preview_codex", label: "示例 Codex", client_kind: "codex",
+      client_name: "codex", client_version: "0.50.0", created_at: "2026-10-02T08:00:00Z",
+      last_seen_at: null, revoked_at: null },
+  ];
   const articles = [
     { title: "纸舟实验", path: "ideas/card.md", status: "inbox", words: 12 },
     { title: "纸桥的跨度", path: "writing/topics/bridge.md", status: "topics", words: 28 },
@@ -1201,7 +1210,22 @@
             return layout;
           }
           case "PreferencesService.SetConfirmLargeChanges": prefs.confirm_large_changes=args[0]; return;
+          case "PreferencesService.SetUpDownColors": prefs.up_down_colors=args[0]; return;
           case "PreferencesService.SetIncludeRealEstate": overview.include_real_estate=args[0]; return;
+          case "GrantService.List": return grants;
+          case "GrantService.Endpoint": return "http://127.0.0.1:7420";
+          case "GrantService.Create": {
+            const grant = { id: crypto.randomUUID(), label: args[0], client_kind: args[1],
+              client_name: "", client_version: "", created_at: new Date().toISOString(),
+              last_seen_at: null, revoked_at: null };
+            grants.push(grant);
+            return { grant, token: "preview-token-only-shown-once" };
+          }
+          case "GrantService.Revoke": {
+            const grant = grants.find(item => item.id === args[0]);
+            if (grant) grant.revoked_at = new Date().toISOString();
+            return null;
+          }
           case "MCPService.Get":
             return { auto_start: mcpAutoStart, connected: true, message: "可写 MCP 已启动，退出 Mio 时关闭。", warning: false };
           case "MCPService.SetAutoStart":
@@ -1574,7 +1598,8 @@
       } else if (page === "import" || page === "import-done") await loadImport();
       await document.fonts.ready;
       const contentHidden = document.getElementById("content-nav").hidden;
-      document.documentElement.dataset.previewReady = contentHidden ? page + "-content-off" : page;
+      const ready = contentHidden ? page + "-content-off" : page;
+      document.documentElement.dataset.previewReady = ready + (previewColors === "green_up" ? "-green-up" : "");
       window.__uiPreviewReady = true;
     } catch (error) {
       const status = document.getElementById("status");

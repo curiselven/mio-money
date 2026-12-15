@@ -36,7 +36,7 @@ function percentileCell(value) {
 function quoteCells(row) {
   const quote = row.quote || null;
   const change = indexChange(quote?.change_pct);
-  const changeCell = node("td", `num index-change ${change.kind === "up" ? "pos" : change.kind === "down" ? "neg" : "muted"}`.trim());
+  const changeCell = node("td", `num index-change ${change.className || "muted"}`.trim());
   changeCell.textContent = change.text;
   return [
     numCell(quote ? formatIndexNumber(quote.close) : "暂无数据", quote?.close == null ? "muted" : ""),

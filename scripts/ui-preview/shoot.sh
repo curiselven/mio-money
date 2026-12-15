@@ -120,10 +120,21 @@ run_with_timeout() {
 }
 
 failed=""
-for shot in home home-member import import-done accounts account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-empty settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
-  page="${shot%-content-off}"
+for shot in home home-green-up home-member import import-done accounts account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+  page="$shot"
+  content_off=0
+  if [[ "$page" == *-content-off ]]; then
+    page="${page%-content-off}"
+    content_off=1
+  fi
+  colors=""
+  if [[ "$page" == *-green-up ]]; then
+    page="${page%-green-up}"
+    colors="green_up"
+  fi
   url="http://127.0.0.1:$port/?page=$page"
-  if [[ "$page" != "$shot" ]]; then url+="&content=off"; fi
+  if [[ $content_off -eq 1 ]]; then url+="&content=off"; fi
+  if [[ -n "$colors" ]]; then url+="&colors=$colors"; fi
   png="$out/$shot.png"
   budget=15000
   if [[ "$shot" == board-moved ]]; then budget=2500; fi # 在成功提示收起前截图。

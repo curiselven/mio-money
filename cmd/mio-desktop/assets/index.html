@@ -393,6 +393,14 @@
         <div class="form-actions"><span id="vault-note" role="status"></span><button class="btn pri" type="submit">保存文库设置</button></div>
       </form>
       <section class="panel guide">
+        <h2>涨跌颜色</h2>
+        <div id="up-down-colors" class="seg up-down-colors" role="group" aria-label="涨跌颜色">
+          <button type="button" data-up-down-colors="red_up" aria-pressed="true" class="on">红涨绿跌（中国大陆习惯）</button>
+          <button type="button" data-up-down-colors="green_up" aria-pressed="false">绿涨红跌（欧美习惯）</button>
+        </div>
+        <p>只影响涨跌和盈亏数字的颜色，错误、成功和警告等状态颜色保持不变。</p>
+      </section>
+      <section class="panel guide">
         <h2>变更确认</h2>
         <label><input type="checkbox" id="confirm-large-changes" disabled> 大额变动需要确认</label>
         <p>开启后，快照和用途变更进入待确认。超过阈值或有其他异常的快照需在桌面确认。</p>

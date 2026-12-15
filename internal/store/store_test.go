@@ -76,7 +76,7 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("audit: %v", err)
 	}
 
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("schema version = %d, err=%v", version, err)
 	}
 }

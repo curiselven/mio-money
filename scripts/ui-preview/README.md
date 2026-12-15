@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、设置、收集箱、看板和文章预览。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、设置、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
 
@@ -29,13 +29,13 @@ python3 -m http.server 8765 --directory "$site"
 
 然后访问 `http://127.0.0.1:8765/?page=import`。可用页面：
 
-- `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地；顶部可切换「全家」与成员）
+- `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地；顶部可切换「全家」与成员；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=home-member`（直接打开成员视图；也可用 `&scope=示例成员B` 或 `&scope=__unowned__` 指定范围）
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
-- `?page=indexes`（指数情况：点位、涨跌、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值）
+- `?page=indexes`（指数情况：点位、涨跌、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）
 - `?page=pending`
 - `?page=purposes`

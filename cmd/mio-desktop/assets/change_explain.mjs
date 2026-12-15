@@ -1,3 +1,5 @@
+import { directionClass } from "./direction.mjs";
+
 const statusLabels = { priced: "份额+价格", new: "新增", cleared: "清仓", unpriced: "无法拆分" };
 
 export function statusLabel(status) {
@@ -17,11 +19,13 @@ export function quantityText(line = {}) {
 }
 
 function itemRow(item = {}) {
+  const changeCents = item.change_cents ?? 0;
   return {
     name: item.name,
     code: item.code || "",
     quantity: quantityText(item),
-    changeCents: item.change_cents ?? 0,
+    changeCents,
+    changeClass: directionClass(changeCents),
     flowCents: item.estimated_flow_cents ?? null,
     priceEffectCents: item.estimated_price_effect_cents ?? null,
     status: item.status,
@@ -32,15 +36,19 @@ function itemRow(item = {}) {
 // Server order is already absolute-change descending; keep it and only map
 // snake_case fields into the names the dialog uses.
 export function changeAccountRows(explanation = {}) {
-  return (explanation.accounts || []).map((account) => ({
-    accountId: account.account_id,
-    name: account.name,
-    type: account.type,
-    changeCents: account.change_cents ?? 0,
-    cashChangeCents: account.cash_change_cents ?? 0,
-    holdingsChangeCents: account.holdings_change_cents ?? 0,
-    items: (account.items || []).map(itemRow),
-  }));
+  return (explanation.accounts || []).map((account) => {
+    const changeCents = account.change_cents ?? 0;
+    return {
+      accountId: account.account_id,
+      name: account.name,
+      type: account.type,
+      changeCents,
+      changeClass: directionClass(changeCents),
+      cashChangeCents: account.cash_change_cents ?? 0,
+      holdingsChangeCents: account.holdings_change_cents ?? 0,
+      items: (account.items || []).map(itemRow),
+    };
+  });
 }
 
 // The accounts with the largest absolute movement, biggest first.

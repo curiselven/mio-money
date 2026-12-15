@@ -35,8 +35,10 @@
 | `--clay-hover` | 主按钮悬停 |
 | `--clay-strong` | 选中态文字 |
 | `--clay-focus` | 输入框焦点外圈 |
-| `--green` | 正向金额、成功 |
-| `--red` | 负向金额、错误、危险 |
+| `--green` | 成功、连接状态；绿涨红跌时的上涨/盈利 |
+| `--red` | 错误、危险、负债；红涨绿跌时的上涨/盈利 |
+| `--rise` | 涨跌/盈亏中的上涨或盈利；默认取 `--red`（红涨绿跌），`data-up-down-colors="green_up"` 时取 `--green` |
+| `--fall` | 涨跌/盈亏中的下跌或亏损；默认取 `--green`（红涨绿跌），`data-up-down-colors="green_up"` 时取 `--red` |
 | `--amber` | 警告强调 |
 | `--amber-bg` | 警告徽标、调整行底色 |
 | `--amber-ink` | 警告文字 |
@@ -60,7 +62,7 @@
 | `--hover-soft` | 次按钮悬停 |
 | `--chart-grid` | 图表网格线 |
 
-金额语义：正数用 `--green`，负数用 `--red`，借款/负债金额用 `--red`；中性金额用 `--ink`。
+涨跌与盈亏颜色跟随「设置 → 涨跌颜色」，由 `<html data-up-down-colors="red_up|green_up">` 控制：默认 `red_up` 为红涨绿跌，`green_up` 为绿涨红跌。表示涨跌或盈亏的数字用 `.rise`/`.fall`，通过 `--rise`/`--fall` 取色；`.neg` 固定用 `--red`，只用于负债、负向小计等非方向语义。成功/连接状态、错误、警告、危险按钮、差异增删等语义色固定，不随设置变化。中性金额用 `--ink`。
 
 ### 字体与字号
 
@@ -146,6 +148,11 @@
 
 内容编辑弹窗复用 `.panel` 和 `.reason`，Markdown 输入使用 `--font-mono`。未保存和冲突提示紧邻编辑框。待确认用原生 `details` 展开「改动前 / 改动后」，用文本节点与增删语义色，窄屏改为上下排列。
 
+### 设置页
+
+- 「涨跌颜色」用分段控件 `.seg` 提供「红涨绿跌（中国大陆习惯）」和「绿涨红跌（欧美习惯）」两项，默认红涨绿跌。保存后立即更新根节点 `data-up-down-colors`，当前页面即时变色，重启后保留。
+- 该设置只影响涨跌/盈亏数字颜色；错误、成功、警告、危险按钮和负债金额颜色保持不变。
+
 ### 表格与金额
 
 - 表格：`.accounts-table`、`.holdings`、`.schedule-table`、`.reconcile-table`。
@@ -153,7 +160,7 @@
 - 行使用 `--line-soft` 下边框；悬停 `--hover-row`；明细行 `--hover-sub` + `--ink-warm`。
 - 金额/份额/日期用 `.num` 或 `.mono`：等宽字体 + `font-variant-numeric: tabular-nums`，表格内右对齐。
 - 金额统一走 `money(cents)`：`Intl.NumberFormat("zh-CN", { style: "currency", currency: "CNY" })`，固定两位小数，带 `¥` 和千分位。
-- 正负号：`signedMoney()` 用于变动额；颜色类 `.pos`/`.neg`，不要只靠颜色区分，符号也要保留。
+- 正负号：`signedMoney()` 用于变动额；方向颜色用 `.rise`/`.fall`（跟随涨跌颜色设置），负向金额/负债用 `.neg`，不要只靠颜色区分，符号也要保留。
 
 ### 首页账户表
 

@@ -18,6 +18,9 @@ func (s *PreferencesService) SetIncludeRealEstate(enabled bool) error {
 func (s *PreferencesService) SetConfirmLargeChanges(enabled bool) error {
 	return s.store.SetConfirmLargeChanges(context.Background(), enabled)
 }
+func (s *PreferencesService) SetUpDownColors(value string) error {
+	return s.store.SetUpDownColors(context.Background(), value)
+}
 
 func (s *PreferencesService) AccountLayout() (store.AccountLayout, error) {
 	return s.store.AccountLayout(context.Background())

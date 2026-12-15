@@ -26,9 +26,19 @@ const (
 	ClassificationCreditCard = "credit_card"
 )
 
+const (
+	UpDownColorsRedUp   = "red_up"
+	UpDownColorsGreenUp = "green_up"
+)
+
+func ValidUpDownColors(value string) bool {
+	return value == UpDownColorsRedUp || value == UpDownColorsGreenUp
+}
+
 type Preferences struct {
-	IncludeRealEstate   bool `json:"include_real_estate"`
-	ConfirmLargeChanges bool `json:"confirm_large_changes"`
+	IncludeRealEstate   bool   `json:"include_real_estate"`
+	ConfirmLargeChanges bool   `json:"confirm_large_changes"`
+	UpDownColors        string `json:"up_down_colors"`
 }
 
 type Account struct {

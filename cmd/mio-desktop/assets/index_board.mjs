@@ -1,5 +1,6 @@
 // 指数页只做展示：行情由 Agent 采集后经 MCP 写入，排序由后端按 3 年 PE 百分位
 // 完成，这里只负责把可空的数字变成主人能读的文字和进度条。
+import { changeDirectionClass } from "./direction.mjs";
 
 const numberFormats = new Map();
 
@@ -27,12 +28,13 @@ export function formatIndexNumber(value, digits = 2) {
   return formatter(digits).format(number);
 }
 
-// 涨跌跟随全局约定：正数绿色、负数红色，符号始终保留。
+// 涨跌颜色跟随全局涨跌颜色设置，正负号始终保留。
 export function indexChange(value) {
   const number = finiteNumber(value);
-  if (number == null) return { kind: "none", text: "暂无数据" };
-  if (number === 0) return { kind: "even", text: "0.00%" };
-  return { kind: number > 0 ? "up" : "down", text: `${number > 0 ? "+" : ""}${number.toFixed(2)}%` };
+  if (number == null) return { kind: "none", className: "", text: "暂无数据" };
+  if (number === 0) return { kind: "even", className: "", text: "0.00%" };
+  const kind = number > 0 ? "up" : "down";
+  return { kind, className: changeDirectionClass(kind), text: `${number > 0 ? "+" : ""}${number.toFixed(2)}%` };
 }
 
 // 3 年 PE 百分位：0–100，进度条只用于显示，越界值夹到两端。

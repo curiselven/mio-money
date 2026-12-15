@@ -49,6 +49,18 @@ func TestReadOnlyAcceptsSchemaBeforeAccountLayout(t *testing.T) {
 	}
 }
 
+// 0024 只加偏好列，只读 CLI 仍能打开 0023 的数据库。
+func TestReadOnlyAcceptsSchemaBeforeUpDownColors(t *testing.T) {
+	st, err := OpenReadOnly(writeSchemaDB(t, 23, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func writeSchemaDB(t *testing.T, version int, parentColumn bool) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "old.db")

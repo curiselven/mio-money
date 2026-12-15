@@ -9,6 +9,7 @@ import { groupState, importSummary, mergeResults, portfolioChoices, priorImportU
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
 import { daysBetween, staleAccounts } from "./stale.mjs";
 import { changeAccountRows, periodText, topMovers } from "./change_explain.mjs";
+import { applyUpDownColors, directionClass, normalizeUpDownColors } from "./direction.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
@@ -97,6 +98,7 @@ const familyMemberError = document.getElementById("family-member-error");
 const familyMemberPanel = document.getElementById("family-member-panel");
 const familyMemberRenameForm = document.getElementById("family-member-rename");
 const familyMemberRenameError = document.getElementById("family-member-rename-error");
+const upDownColorsControl = document.getElementById("up-down-colors");
 
 const sourceLabels = { mcp: "Agent 提交", screenshot: "截图", statement: "对账单", manual: "手动", efund_import: "基金E账户" };
 const typeLabels = { cash: "现金", fund: "基金", stock: "股票", mixed: "混合", liability: "负债", other: "其他" };
@@ -143,6 +145,7 @@ let savingEdit = false;
 let completedEdit = "";
 let statusTimer = 0;
 let lastHistory = [];
+let upDownColors = "red_up";
 
 async function call(method, ...args) {
   if (!globalThis.wails?.Call?.ByName) {
@@ -306,7 +309,7 @@ function renderOverview(overview) {
   } else {
     const percent = overview.change_percent == null ? "" : `（${signedPercent(overview.change_percent)}）`;
     netChange.textContent = `${overview.change_cents >= 0 ? "▲" : "▼"} ${signedMoney(overview.change_cents)}${percent} · 较上一有数据日期`;
-    netChange.className = `delta num ${overview.change_cents >= 0 ? "up" : "down"}`;
+    netChange.className = `delta num ${directionClass(overview.change_cents)}`.trim();
     netChange.hidden = false;
   }
   lastHistory = overview.history || [];
@@ -342,7 +345,7 @@ function changeItemLine(item) {
   name.className = "change-item-name";
   name.textContent = item.code ? `${item.name}（${item.code}）` : item.name;
   const amount = document.createElement("span");
-  amount.className = `num ${item.changeCents >= 0 ? "pos" : "neg"}`;
+  amount.className = `num ${item.changeClass || directionClass(item.changeCents)}`.trim();
   amount.textContent = signedMoney(item.changeCents);
   head.append(name, amount);
   const meta = document.createElement("p");
@@ -365,7 +368,7 @@ function changeAccountBlock(account) {
   const name = document.createElement("h3");
   name.textContent = account.name;
   const amount = document.createElement("span");
-  amount.className = `num ${account.changeCents >= 0 ? "pos" : "neg"}`;
+  amount.className = `num ${account.changeClass || directionClass(account.changeCents)}`.trim();
   amount.textContent = signedMoney(account.changeCents);
   head.append(name, amount);
   const split = document.createElement("p");
@@ -386,7 +389,7 @@ function renderChangeDialog(explanation) {
   const total = explanation.change_cents ?? 0;
   const direction = total > 0 ? "增加" : total < 0 ? "减少" : "不变";
   changeTotal.textContent = `${signedMoney(total)} · ${direction}`;
-  changeTotal.className = `change-total num ${total > 0 ? "pos" : total < 0 ? "neg" : ""}`;
+  changeTotal.className = `change-total num ${directionClass(total)}`.trim();
   const movers = topMovers(explanation);
   changeMovers.textContent = movers.length > 0
     ? `主要变动：${movers.map((mover) => `${mover.name} ${signedMoney(mover.changeCents)}`).join("、")}`
@@ -692,7 +695,7 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
     if (total.counted > 0) {
       td.append(`持仓成本 ${money(total.costCents)} · 浮动盈亏 `);
       const change = document.createElement("span");
-      change.className = `num${total.pnlCents > 0 ? " up" : total.pnlCents < 0 ? " down" : ""}`;
+      change.className = `num ${directionClass(total.pnlCents)}`.trim();
       change.textContent = signedMoney(total.pnlCents)
         + (total.percent == null ? "" : `（${signedPercent(total.percent)}）`);
       td.append(change);
@@ -730,7 +733,7 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
       pnlCell = cell(sub, "未填成本", "num muted");
     } else {
       const change = document.createElement("span");
-      change.className = `num delta${pnl.pnlCents > 0 ? " up" : pnl.pnlCents < 0 ? " down" : ""}`;
+      change.className = `num delta ${directionClass(pnl.pnlCents)}`.trim();
       change.textContent = signedMoney(pnl.pnlCents)
         + (pnl.percent == null ? "" : `（${signedPercent(pnl.percent)}）`);
       pnlCell = cell(sub, change, "num");
@@ -3816,6 +3819,41 @@ deletePurpose.addEventListener("click", () => runPending(() => submitPurpose({ a
 const includeRealEstate = document.getElementById("include-real-estate");
 const confirmLargeChanges = document.getElementById("confirm-large-changes");
 
+function setUpDownColors(value) {
+  upDownColors = normalizeUpDownColors(value);
+  applyUpDownColors(document.documentElement, upDownColors);
+  for (const button of upDownColorsControl.querySelectorAll("button")) {
+    const selected = button.dataset.upDownColors === upDownColors;
+    button.classList.toggle("on", selected);
+    button.setAttribute("aria-pressed", String(selected));
+  }
+}
+
+async function loadUpDownColors() {
+  const prefs = await call("PreferencesService.Get");
+  setUpDownColors(prefs.up_down_colors);
+  return prefs;
+}
+
+upDownColorsControl.addEventListener("click", async (event) => {
+  const button = event.target.closest("button[data-up-down-colors]");
+  if (!button) return;
+  const value = normalizeUpDownColors(button.dataset.upDownColors);
+  if (value === upDownColors) return;
+  const previous = upDownColors;
+  const buttons = [...upDownColorsControl.querySelectorAll("button")];
+  for (const item of buttons) item.disabled = true;
+  try {
+    await call("PreferencesService.SetUpDownColors", value);
+    setUpDownColors(value);
+  } catch (error) {
+    setUpDownColors(previous);
+    showStatus(errorText(error), "error");
+  } finally {
+    for (const item of buttons) item.disabled = false;
+  }
+});
+
 includeRealEstate.addEventListener("change", async () => {
   const enabled = includeRealEstate.checked;
   includeRealEstate.disabled = true;
@@ -3916,6 +3954,7 @@ async function showView(view, successMessage = "") {
       const prefs = await call("PreferencesService.Get");
       confirmLargeChanges.checked = prefs.confirm_large_changes;
       confirmLargeChanges.disabled = false;
+      setUpDownColors(prefs.up_down_colors);
       await Promise.all([loadMCPSettings(), loadGrants()]);
     } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
@@ -3969,6 +4008,12 @@ function refreshOverviewAtMidnight() {
   }, midnight.getTime() - Date.now());
 }
 
+setUpDownColors("red_up");
+try {
+  await loadUpDownColors();
+} catch (_) {
+  setUpDownColors("red_up");
+}
 try {
   await content.loadSettings();
   await showView("overview");

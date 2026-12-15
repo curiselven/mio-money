@@ -138,7 +138,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 		t.Fatalf("旧账户分类 %+v, %v", account, err)
 	}
 	prefs, err := st.Preferences(ctx)
-	if err != nil || !prefs.IncludeRealEstate || prefs.ConfirmLargeChanges {
+	if err != nil || !prefs.IncludeRealEstate || prefs.ConfirmLargeChanges || prefs.UpDownColors != domain.UpDownColorsRedUp {
 		t.Fatalf("升级后的偏好 %+v, %v", prefs, err)
 	}
 	layout, err := st.AccountLayout(ctx)
@@ -167,13 +167,13 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 		t.Fatalf("重开数据库后账户列表偏好 %+v, %v", layout, err)
 	}
 	prefs, err = reopened.Preferences(ctx)
-	if err != nil || prefs.IncludeRealEstate || !prefs.ConfirmLargeChanges {
+	if err != nil || prefs.IncludeRealEstate || !prefs.ConfirmLargeChanges || prefs.UpDownColors != domain.UpDownColorsRedUp {
 		t.Fatalf("重开数据库后 %+v, %v", prefs, err)
 	}
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != store.IndexQuotesSchemaVersion {
+	if version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -872,7 +872,7 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != store.IndexQuotesSchemaVersion {
+	if err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	indexes, err := st.ListFundIndexes(ctx)
@@ -992,7 +992,7 @@ func TestFamilyMemberMigrationSeedsExistingOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.IndexQuotesSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.UpDownColorsSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	members, err := st.ListFamilyMembers(ctx)
