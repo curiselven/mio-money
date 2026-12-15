@@ -537,16 +537,14 @@
         </div>
       </header>
 
+      <div id="accounts-scope" class="scope-bar" role="group" aria-label="账户范围"></div>
+
       <section class="panel family-members-panel">
         <div class="ph">
           <h2>家庭成员</h2>
           <span id="family-members-note"></span>
         </div>
         <div id="family-members" class="family-members"></div>
-        <form id="family-member-add" class="family-member-add" novalidate>
-          <label>添加成员<input name="name" maxlength="30" placeholder="成员名称"></label>
-          <button class="btn pri" type="submit">添加成员</button>
-        </form>
         <p id="family-member-error" class="efund-issue family-member-error" role="alert" hidden></p>
       </section>
 
@@ -555,7 +553,7 @@
           <button type="button" data-seg="manual" disabled>手动顺序</button>
           <button type="button" data-seg="amount" disabled>按金额</button>
         </div>
-        <span class="hint">手动顺序下可拖动 ⋮⋮ 调整，只在同组内移动</span>
+        <span id="manage-hint" class="hint">手动顺序下可拖动 ⋮⋮ 调整，只在同组内移动</span>
       </div>
       <div id="accounts-tree" class="account-tree"></div>
 
@@ -640,6 +638,22 @@
           <footer class="form-actions">
             <button class="btn amount-form-cancel" type="button">取消</button>
             <button class="btn pri" type="submit">更新金额</button>
+          </footer>
+        </form>
+      </dialog>
+      <dialog id="family-member-add-panel" class="panel" aria-labelledby="family-member-add-title">
+        <form id="family-member-add" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="family-member-add-title">添加成员</h2>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label class="field-wide">成员名称<input name="name" maxlength="30" required placeholder="成员名称"></label>
+          <p id="family-member-add-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn family-member-cancel" type="button">取消</button>
+            <button class="btn pri" type="submit">添加</button>
           </footer>
         </form>
       </dialog>

@@ -34,6 +34,9 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）
+- `?page=accounts-member`（账户管理按成员查看，默认选中示例成员A；可用 `&scope=示例成员B` 或 `&scope=__unowned__` 指定范围）
+- `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
+- `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=indexes`（指数情况：点位、涨跌、PE/PB、3 年 PE 百分位和我的持有，其中债券指数没有估值；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）

@@ -2,9 +2,9 @@
 export const FAMILY_SCOPE = "";
 export const UNOWNED_SCOPE = "__unowned__";
 
-export function overviewScopeTabs(members = []) {
+export function scopeTabs(members = [], familyLabel = "全家") {
   return [
-    { scope: FAMILY_SCOPE, label: "全家", family: true, unowned: false },
+    { scope: FAMILY_SCOPE, label: familyLabel, family: true, unowned: false },
     ...(members || []).map((member) => ({
       scope: member.scope || member.name,
       label: member.name,
@@ -12,6 +12,18 @@ export function overviewScopeTabs(members = []) {
       unowned: Boolean(member.unowned),
     })),
   ];
+}
+
+export function overviewScopeTabs(members = []) {
+  return scopeTabs(members, "全家");
+}
+
+export function scopeMatchesOwner(scope, owner = "") {
+  const value = String(owner ?? "").trim();
+  if (scope === UNOWNED_SCOPE) return value === "";
+  const target = String(scope ?? "").trim();
+  if (!target) return true;
+  return value.toLowerCase() === target.toLowerCase();
 }
 
 export function memberBreakdownVisible(members = []) {

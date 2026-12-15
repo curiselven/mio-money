@@ -3,6 +3,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 }
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { overviewEmptyText, overviewScopeTabs, memberBreakdownRows, memberBreakdownVisible, resolveOverviewScope } from "./overview_scope.mjs";
+import { accountScopeEmptyText, accountScopeTabs, filterAccountTree, filterOverviewAccounts, resolveAccountScope } from "./account_scope.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
 import { ASSET_CLASS_COLORS, assetClassPercent, assetClassSlices, donutSlicePath, selectedAssetClass, selectedAssetClassData } from "./asset_classes.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
@@ -43,6 +44,7 @@ const overviewBody = document.getElementById("overview-body");
 const memberBreakdown = document.getElementById("member-breakdown");
 const memberBreakdownBody = document.getElementById("member-breakdown-body");
 const manageSort = document.getElementById("manage-sort");
+const manageHint = document.getElementById("manage-hint");
 const accountSort = document.getElementById("account-sort");
 const accountsBody = document.getElementById("accounts");
 const chartBox = document.getElementById("chart");
@@ -91,9 +93,12 @@ const portfolioCreateForm = document.getElementById("portfolio-create");
 const accountEditForm = document.getElementById("account-edit");
 const accountEditSelect = document.getElementById("account-edit-select");
 const editError = document.getElementById("account-edit-error");
+const accountsScopeHost = document.getElementById("accounts-scope");
 const familyMembersHost = document.getElementById("family-members");
 const familyMembersNote = document.getElementById("family-members-note");
 const familyMemberAddForm = document.getElementById("family-member-add");
+const familyMemberAddPanel = document.getElementById("family-member-add-panel");
+const familyMemberAddError = document.getElementById("family-member-add-error");
 const familyMemberError = document.getElementById("family-member-error");
 const familyMemberPanel = document.getElementById("family-member-panel");
 const familyMemberRenameForm = document.getElementById("family-member-rename");
@@ -114,6 +119,7 @@ const moneyFormat = new Intl.NumberFormat("zh-CN", {
 
 let currentView = "overview";
 let overviewScope = "";
+let accountScope = "";
 let busy = false;
 const expandedAccounts = new Set();
 let accountList = [];
@@ -465,7 +471,7 @@ async function updateAccountLayout(changes, focusSelector) {
   syncAccountSort();
   try {
     accountLayout = await call("PreferencesService.UpdateAccountLayout", changes);
-    if (currentView === "accounts" && accountTree) renderAccountTree(accountTree);
+    if (currentView === "accounts" && accountTree) renderAccountTree(scopedAccountTree(accountTree));
     if (currentView === "overview") renderAccounts(accountList);
     const root = origin === "accounts" ? accountsView : overviewView;
     const control = currentView === origin && focusSelector ? root.querySelector(focusSelector) : null;
@@ -3044,6 +3050,67 @@ function hideFamilyError(element) {
   element.hidden = true;
 }
 
+function currentAccountScopeTabs(tree = accountTree) {
+  return accountScopeTabs(tree?.members || [], tree?.accounts || [], tree?.portfolios || []);
+}
+
+function scopedAccountTree(tree) {
+  const filtered = filterAccountTree(tree.accounts, tree.portfolios, accountScope);
+  return {
+    ...tree,
+    accounts: filtered.accounts,
+    portfolios: filtered.portfolios,
+    overviewAccounts: filterOverviewAccounts(tree.overviewAccounts || [], filtered.accounts, filtered.portfolios),
+  };
+}
+
+function renderAccountScopeView() {
+  if (!accountTree) return;
+  renderAccountScopeTabs(accountTree);
+  renderAccountTree(scopedAccountTree(accountTree));
+  fillAccountOptions(accountTree);
+}
+
+function renderAccountScopeTabs(tree) {
+  const tabs = currentAccountScopeTabs(tree);
+  manageHint.textContent = accountScope
+    ? "按成员查看时暂停调整顺序，切回「全部」后可拖动 ⋮⋮ 调整"
+    : "手动顺序下可拖动 ⋮⋮ 调整，只在同组内移动";
+  const buttons = tabs.map((tab) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `scope-tab${tab.scope === accountScope ? " on" : ""}`;
+    button.dataset.scope = tab.scope;
+    button.textContent = tab.label;
+    button.setAttribute("aria-pressed", String(tab.scope === accountScope));
+    button.addEventListener("click", () => {
+      if (accountScope === tab.scope) return;
+      accountScope = tab.scope;
+      renderAccountScopeView();
+      accountsScopeHost.querySelector(`[data-scope="${CSS.escape(tab.scope)}"]`)?.focus();
+    });
+    return button;
+  });
+  const add = document.createElement("button");
+  add.type = "button";
+  add.id = "account-member-add-open";
+  add.className = "scope-tab scope-add";
+  add.textContent = "＋ 添加成员";
+  add.setAttribute("aria-label", "添加家庭成员");
+  add.setAttribute("aria-haspopup", "dialog");
+  add.setAttribute("aria-controls", "family-member-add-panel");
+  add.addEventListener("click", openMemberAdd);
+  accountsScopeHost.replaceChildren(...buttons, add);
+}
+
+function openMemberAdd() {
+  if (familyBusy) return;
+  familyMemberAddForm.reset();
+  hideFamilyError(familyMemberAddError);
+  familyMemberAddPanel.showModal();
+  familyMemberAddForm.elements.name.focus();
+}
+
 function renderFamilyMembers(tree) {
   const members = tree?.members || [];
   familyMembersHost.replaceChildren();
@@ -3098,6 +3165,7 @@ async function deleteMember(member) {
   try {
     await call("AccountService.DeleteFamilyMember", member.id);
     if (overviewScope === member.name) overviewScope = "";
+    if (accountScope === member.name) accountScope = "";
     deletingMemberID = "";
     await reloadAccounts();
     showStatus(`已删除成员 ${member.name}`);
@@ -3116,22 +3184,35 @@ familyMemberAddForm.addEventListener("submit", async (event) => {
   const input = familyMemberAddForm.elements.name;
   const name = input.value.trim();
   if (!name) {
-    showFamilyError(familyMemberError, "成员名称不能为空");
+    showFamilyError(familyMemberAddError, "成员名称不能为空");
     return;
   }
   familyBusy = true;
   deletingMemberID = "";
-  hideFamilyError(familyMemberError);
+  hideFamilyError(familyMemberAddError);
   try {
-    await call("AccountService.AddFamilyMember", name);
+    const member = await call("AccountService.AddFamilyMember", name);
     input.value = "";
     await reloadAccounts();
-    showStatus(`已添加成员 ${name}`);
+    familyMemberAddPanel.close();
+    showStatus(`已添加成员 ${member?.name || name}`);
   } catch (error) {
-    showFamilyError(familyMemberError, errorText(error));
+    showFamilyError(familyMemberAddError, errorText(error));
   } finally {
     familyBusy = false;
   }
+});
+
+familyMemberAddForm.querySelector(".edit-close").addEventListener("click", () => familyMemberAddPanel.close());
+familyMemberAddForm.querySelector(".family-member-cancel").addEventListener("click", () => familyMemberAddPanel.close());
+familyMemberAddPanel.addEventListener("cancel", (event) => {
+  if (familyBusy) event.preventDefault();
+});
+familyMemberAddPanel.addEventListener("click", (event) => {
+  if (event.target === familyMemberAddPanel && !familyBusy) familyMemberAddPanel.close();
+});
+familyMemberAddPanel.addEventListener("close", () => {
+  document.getElementById("account-member-add-open")?.focus();
 });
 
 familyMemberRenameForm.querySelector(".edit-close").addEventListener("click", () => familyMemberPanel.close());
@@ -3170,6 +3251,7 @@ familyMemberRenameForm.addEventListener("submit", async (event) => {
   try {
     await call("AccountService.RenameFamilyMember", member.id, name);
     if (overviewScope === member.name) overviewScope = name;
+    if (accountScope === member.name) accountScope = name;
     await reloadAccounts();
     familyMemberPanel.close();
     showStatus("成员已重命名");
@@ -3207,9 +3289,10 @@ function renderAccountTree(tree) {
   accountsTree.replaceChildren();
   if (!tree.accounts.length) {
     const emptyState = efundNode("div", "empty compact");
+    const emptyText = accountScopeEmptyText(accountScope, tree.members || []);
     emptyState.append(
-      efundNode("strong", "", "还没有账户"),
-      efundNode("span", "", "点上方「新建账户」开始，再添加组合。"),
+      efundNode("strong", "", emptyText.title),
+      efundNode("span", "", emptyText.body),
     );
     accountsTree.append(emptyState);
     return;
@@ -3232,7 +3315,7 @@ function renderAccountTree(tree) {
     if (item.archived) name.append(efundNode("span", "tag", "已归档"));
     if (item.has_snapshots && item.latest_value_cents == null) name.append(efundNode("span", "tag", "有快照"));
     const shortcuts = efundNode("span", "manage-shortcuts");
-    if (index != null && accountLayout.mode === "manual") {
+    if (index != null && accountLayout.mode === "manual" && !accountScope) {
       addAccountDrag(row, slot, group, index);
       appendMoveButtons(shortcuts, group, index);
     }
@@ -3326,7 +3409,8 @@ function fillOwnerSelect(selected = "") {
 function fillAccountOptions(tree) {
   const parent = portfolioCreateForm.elements.parent_id;
   parent.replaceChildren();
-  for (const top of tree.accounts.filter((item) => item.type !== "liability" && !item.archived && !item.has_snapshots)) {
+  const scoped = scopedAccountTree(tree);
+  for (const top of scoped.accounts.filter((item) => item.type !== "liability" && !item.archived && !item.has_snapshots)) {
     const option = document.createElement("option");
     option.value = top.id;
     option.textContent = top.name;
@@ -3425,7 +3509,7 @@ function openAccountEditor(id = "") {
     text("#account-edit-title", "新建账户");
     document.getElementById("account-owner-note").hidden = true;
     accountEditForm.elements.type.value = defaultAccountType;
-    fillOwnerSelect(defaultAccountOwner(accountTree?.members || []));
+    fillOwnerSelect(defaultAccountOwner(accountTree?.members || [], accountScope));
     const purpose = accountEditForm.elements.purpose;
     purpose.replaceChildren(...(accountTree?.purposes || []).map(p => new Option(p.name, p.id)));
     purpose.value = "unclassified";
@@ -3467,8 +3551,10 @@ async function reloadAccounts() {
   text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
   setPendingCount(overview.pending_count);
   accountTree = { ...tree, overviewAccounts: overview.accounts };
+  accountScope = resolveAccountScope(accountScope, currentAccountScopeTabs(accountTree));
   renderFamilyMembers(accountTree);
-  renderAccountTree(accountTree);
+  renderAccountScopeTabs(accountTree);
+  renderAccountTree(scopedAccountTree(accountTree));
   fillAccountOptions(accountTree);
   if (efundPreview && !efundBusy) {
     const token = efundPreview.token;

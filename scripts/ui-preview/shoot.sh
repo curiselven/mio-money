@@ -120,7 +120,7 @@ run_with_timeout() {
 }
 
 failed=""
-for shot in home home-green-up home-member import import-done accounts account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+for shot in home home-green-up home-member import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes plans plans-index plans-nobase plans-link indexes indexes-green-up indexes-empty settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="$shot"
   content_off=0
   if [[ "$page" == *-content-off ]]; then
@@ -137,7 +137,7 @@ for shot in home home-green-up home-member import import-done accounts account-e
   if [[ -n "$colors" ]]; then url+="&colors=$colors"; fi
   png="$out/$shot.png"
   budget=15000
-  if [[ "$shot" == board-moved ]]; then budget=2500; fi # 在成功提示收起前截图。
+  if [[ "$shot" == board-moved || "$shot" == accounts-add-success ]]; then budget=2500; fi # 在成功提示收起前截图。
   for attempt in 1 2 3; do
     rm -f "$png"
     page_rc=0

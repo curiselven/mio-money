@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {
   FAMILY_SCOPE, UNOWNED_SCOPE, memberBreakdownRows, memberBreakdownVisible,
-  overviewEmptyText, overviewScopeTabs, resolveOverviewScope,
+  overviewEmptyText, overviewScopeTabs, resolveOverviewScope, scopeMatchesOwner, scopeTabs,
 } from "./overview_scope.mjs";
 
 const members = [
@@ -17,6 +17,15 @@ assert.deepEqual(overviewScopeTabs(members), [
   { scope: UNOWNED_SCOPE, label: "未归属", family: false, unowned: true },
 ]);
 assert.deepEqual(overviewScopeTabs([]), [{ scope: "", label: "全家", family: true, unowned: false }]);
+assert.deepEqual(scopeTabs([], "全部"), [{ scope: "", label: "全部", family: true, unowned: false }]);
+
+assert.equal(scopeMatchesOwner("", "示例成员A"), true);
+assert.equal(scopeMatchesOwner("", ""), true);
+assert.equal(scopeMatchesOwner("示例成员A", " 示例成员a "), true);
+assert.equal(scopeMatchesOwner("示例成员A", "示例成员B"), false);
+assert.equal(scopeMatchesOwner(UNOWNED_SCOPE, ""), true);
+assert.equal(scopeMatchesOwner(UNOWNED_SCOPE, "  "), true);
+assert.equal(scopeMatchesOwner(UNOWNED_SCOPE, "示例成员A"), false);
 
 assert.equal(memberBreakdownVisible([]), false);
 assert.equal(memberBreakdownVisible([members[0]]), false);

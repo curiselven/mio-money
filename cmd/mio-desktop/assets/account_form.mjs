@@ -1,4 +1,5 @@
 import { yuanToCents } from "./purposes.mjs";
+import { UNOWNED_SCOPE } from "./overview_scope.mjs";
 
 const manageableTypes = new Set(["fund", "mixed", "cash", "stock", "other", "liability"]);
 
@@ -39,8 +40,14 @@ export function accountPortfolioView(account, portfolios) {
   return { items, count, showCount: count > 0 };
 }
 
-export function defaultAccountOwner(members = []) {
+export function defaultAccountOwner(members = [], scope = "") {
   const names = (members || []).map((member) => member?.name).filter(Boolean);
+  const target = String(scope ?? "").trim();
+  if (target === UNOWNED_SCOPE) return "";
+  if (target) {
+    const match = names.find((name) => name.toLowerCase() === target.toLowerCase());
+    if (match) return match;
+  }
   return names.includes("我") ? "我" : (names[0] || "");
 }
 

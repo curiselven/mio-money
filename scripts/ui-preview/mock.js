@@ -1590,9 +1590,37 @@
           .find(row => row.textContent.includes("虚构消费"));
         consumer.querySelector('[data-action="link"]').click();
         await waitFor(() => document.getElementById("plan-link-dialog").open);
-      } else if (["accounts", "pending", "settings", "purposes", "plans"].includes(page)) {
+      } else if (page.startsWith("accounts")) {
+        await openPage("accounts");
+        await waitFor(() => document.querySelector("#accounts-scope .scope-tab"));
+        if (page === "accounts-member") {
+          const scope = params.get("scope") || "示例成员A";
+          const tab = document.querySelector(`#accounts-scope .scope-tab[data-scope="${CSS.escape(scope)}"]`);
+          if (!tab) throw new Error("找不到成员范围按钮");
+          tab.click();
+          await waitFor(() => document.querySelector("#accounts-tree .manage-group") &&
+            !document.querySelector('#accounts-tree [data-account-row="acc_cash"]'));
+        } else if (page === "accounts-add-empty") {
+          document.getElementById("account-member-add-open").click();
+          await waitFor(() => document.getElementById("family-member-add-panel").open);
+          document.querySelector("#family-member-add [type=submit]").click();
+          await waitFor(() => !document.getElementById("family-member-add-error").hidden);
+        } else if (page === "accounts-add-success") {
+          document.getElementById("account-member-add-open").click();
+          await waitFor(() => document.getElementById("family-member-add-panel").open);
+          const input = document.querySelector('#family-member-add [name="name"]');
+          input.value = "示例成员C";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          document.querySelector("#family-member-add [type=submit]").click();
+          await waitFor(() => document.querySelector('#accounts-scope .scope-tab[data-scope="示例成员C"]'));
+          document.querySelector('#accounts-scope .scope-tab[data-scope="示例成员C"]').click();
+          await waitFor(() => document.querySelector("#accounts-tree .empty.compact")?.textContent.includes("示例成员C还没有账户"));
+        } else {
+          await waitFor(() => document.querySelector("#accounts-tree .manage-group"));
+        }
+      } else if (["pending", "settings", "purposes", "plans"].includes(page)) {
         await openPage(page);
-        const selector = { accounts: "#accounts-tree .manage-group", pending: "#list .account",
+        const selector = { pending: "#list .account",
           settings: "#module-content:enabled", purposes: "#purpose-rows tr", plans: "#plan-item-rows tr" }[page];
         await waitFor(() => document.querySelector(selector));
       } else if (page === "import" || page === "import-done") await loadImport();

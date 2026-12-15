@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { UNOWNED_SCOPE } from "./overview_scope.mjs";
 
 // 防止空输入生成零金额快照，也防止金额舍入或负数被放行；正负号由后端按账户类型决定。
 assert.equal(amountCents(" "), null);
@@ -51,6 +52,12 @@ assert.equal(accountOwnerNote({ owner: "示例成员A" }, accounts), "");
 assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "我" }]), "我");
 assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "示例成员B" }]), "示例成员A");
 assert.equal(defaultAccountOwner([]), "");
+// 账户管理按成员查看时，新建账户默认归属当前成员；未归属范围默认留空。
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "我" }], "示例成员B"), "我");
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }, { name: "我" }, { name: "示例成员B" }], "示例成员B"), "示例成员B");
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }], "示例成员A"), "示例成员A");
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }], UNOWNED_SCOPE), "");
+assert.equal(defaultAccountOwner([{ name: "示例成员A" }], "已删除成员"), "示例成员A");
 
 const portfolios = [
   { id: "p1", parent_id: "acc_a" },
