@@ -217,8 +217,16 @@
 
       <section id="plan-items-panel" class="panel" hidden>
         <div class="ph">
-          <h2>品种对比</h2>
-          <span>按类别分组，组内目标份数从大到小</span>
+          <div class="ph-copy">
+            <h2>品种对比</h2>
+            <span id="plan-items-sub">按类别分组，组内目标份数从大到小</span>
+          </div>
+          <div class="ph-actions">
+            <div id="plan-view-toggle" class="seg plan-view-toggle" role="group" aria-label="分组方式">
+              <button type="button" data-view-mode="category" class="on" aria-pressed="true">按类别</button>
+              <button type="button" data-view-mode="index" aria-pressed="false">按指数</button>
+            </div>
+          </div>
         </div>
         <div class="table-wrap plan-table-wrap">
           <table class="accounts-table plan-table">

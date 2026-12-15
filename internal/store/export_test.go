@@ -120,6 +120,11 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.UpsertFundIndex(ctx, &domain.FundIndex{
+		Code: "000001", IndexName: "沪深300", CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	mustExec(`INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at)
 		VALUES ('confirm', 'acc_active', 'snp_confirmed', '审计哨兵', '2026-11-01T00:00:00Z')`)
@@ -226,6 +231,15 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	if len(doc.PlanFundCategories) < 48 || !foundCategory {
 		t.Fatalf("plan fund categories = %+v", doc.PlanFundCategories)
 	}
+	foundIndex := false
+	for _, index := range doc.PlanFundIndexes {
+		if index.Code == "000001" && index.IndexName == "沪深300" {
+			foundIndex = true
+		}
+	}
+	if len(doc.PlanFundIndexes) < 33 || !foundIndex {
+		t.Fatalf("plan fund indexes = %+v", doc.PlanFundIndexes)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -236,8 +250,8 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantKeys := []string{"accounts", "exported_at", "format", "format_version", "loan_histories", "loans",
-		"plan_accounts", "plan_fund_categories", "plan_holding_links", "plan_targets", "plan_units",
-		"purposes", "schema_version", "snapshots"}
+		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
+		"plan_units", "purposes", "schema_version", "snapshots"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

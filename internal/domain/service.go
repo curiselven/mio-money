@@ -42,6 +42,10 @@ type Repo interface {
 	GetFundCategory(context.Context, string) (*FundCategory, error)
 	UpsertFundCategory(context.Context, *FundCategory) error
 	DeleteFundCategory(context.Context, string) (bool, error)
+	ListFundIndexes(context.Context) ([]FundIndex, error)
+	GetFundIndex(context.Context, string) (*FundIndex, error)
+	UpsertFundIndex(context.Context, *FundIndex) error
+	DeleteFundIndex(context.Context, string) (bool, error)
 
 	GetAccount(ctx context.Context, id string) (*Account, error)
 	UpsertAccount(ctx context.Context, a *Account) error

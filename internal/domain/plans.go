@@ -68,6 +68,15 @@ type FundCategory struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// FundIndex records the index one fund code tracks. It is global by code; no
+// row means the fund has no tracked index.
+type FundIndex struct {
+	Code      string    `json:"code"`
+	IndexName string    `json:"index_name"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 type PlanExternalHolding struct {
 	AccountID        string `json:"account_id"`
 	AccountName      string `json:"account_name"`
@@ -92,6 +101,7 @@ type PlanItemProgress struct {
 	Name             string                `json:"name"`
 	Category         int                   `json:"category"`
 	CategoryName     string                `json:"category_name"`
+	IndexName        string                `json:"index_name"`
 	TargetUnits      string                `json:"target_units"`
 	MyUnits          *string               `json:"my_units"`
 	MyUnitsNote      string                `json:"my_units_note,omitempty"`
@@ -107,12 +117,26 @@ type PlanItemProgress struct {
 	External         []PlanExternalHolding `json:"external,omitempty"`
 }
 
+// PlanIndexGroup rolls up every item tracking one index. An empty IndexName is
+// the 无指数 group, which is always present and ordered last.
+type PlanIndexGroup struct {
+	IndexName        string   `json:"index_name"`
+	TargetUnits      string   `json:"target_units"`
+	MyUnits          string   `json:"my_units"`
+	ExternalUnits    string   `json:"external_units"`
+	TotalUnits       string   `json:"total_units"`
+	GapUnits         string   `json:"gap_units"`
+	MarketValueCents int64    `json:"market_value_cents"`
+	Percent          *float64 `json:"percent,omitempty"`
+}
+
 // PlanProgress is one plan account with its live comparison table.
 type PlanProgress struct {
 	PlanAccount
 	Name            string             `json:"name"`
 	AccountArchived bool               `json:"account_archived,omitempty"`
 	Items           []PlanItemProgress `json:"items"`
+	IndexGroups     []PlanIndexGroup   `json:"index_groups"`
 	TargetUnits     string             `json:"target_units"`
 	MyUnits         string             `json:"my_units"`
 	ExternalUnits   string             `json:"external_units"`
@@ -165,9 +189,10 @@ type SetPlanTargetsInput struct {
 }
 
 const (
-	defaultUnitCents = int64(100000)
-	maxPlanNameRunes = 60
-	maxUnitNoteRunes = 500
+	defaultUnitCents  = int64(100000)
+	maxPlanNameRunes  = 60
+	maxUnitNoteRunes  = 500
+	maxFundIndexRunes = 60
 )
 
 // planCategoryNames is the fixed owner-defined order. The slice index plus one
@@ -249,6 +274,15 @@ func validateNote(value string) (string, error) {
 		return "", fmt.Errorf("备注最多 %d 个字且不含无效字符", maxUnitNoteRunes)
 	}
 	return note, nil
+}
+
+// validateIndexName trims the index name; an empty value means 无指数.
+func validateIndexName(value string) (string, error) {
+	name := strings.TrimSpace(value)
+	if strings.ContainsRune(name, '\x00') || utf8.RuneCountInString(name) > maxFundIndexRunes {
+		return "", fmt.Errorf("指数名称最多 %d 个字且不含无效字符", maxFundIndexRunes)
+	}
+	return name, nil
 }
 
 // normalizeBaseUnits returns nil for an empty value, which means the plan
@@ -373,6 +407,7 @@ type planContext struct {
 	linksByHolding map[string][]PlanHoldingLink
 	linkTotals     map[string]*big.Rat
 	categories     map[string]int
+	indexes        map[string]string
 }
 
 func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
@@ -404,6 +439,10 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 	if err != nil {
 		return nil, err
 	}
+	indexes, err := s.repo.ListFundIndexes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	pc := &planContext{
 		accounts:       make(map[string]Account, len(accounts)),
 		snapshots:      make(map[string]*Snapshot, len(snapshots)),
@@ -415,6 +454,7 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 		linksByHolding: make(map[string][]PlanHoldingLink, len(links)),
 		linkTotals:     make(map[string]*big.Rat, len(links)),
 		categories:     make(map[string]int, len(categories)),
+		indexes:        make(map[string]string, len(indexes)),
 	}
 	for _, account := range accounts {
 		pc.accounts[account.ID] = account
@@ -450,6 +490,9 @@ func (s *Service) loadPlanContext(ctx context.Context) (*planContext, error) {
 	}
 	for _, category := range categories {
 		pc.categories[category.Code] = category.Category
+	}
+	for _, index := range indexes {
+		pc.indexes[index.Code] = index.IndexName
 	}
 	return pc, nil
 }
@@ -495,6 +538,7 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		Name:            account.Name,
 		AccountArchived: !usablePlanAccount(account, pc.accounts),
 		Items:           []PlanItemProgress{},
+		IndexGroups:     []PlanIndexGroup{},
 	}
 	snapshotItems := map[string]Item{}
 	if snapshot := pc.snapshots[plan.AccountID]; snapshot != nil {
@@ -526,6 +570,13 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 		codes[link.PlanCode] = true
 	}
 	targetTotal, myTotal, externalTotal := new(big.Rat), new(big.Rat), new(big.Rat)
+	type indexTotal struct {
+		target           *big.Rat
+		my               *big.Rat
+		external         *big.Rat
+		marketValueCents int64
+	}
+	indexTotals := make(map[string]*indexTotal)
 	for code := range codes {
 		target := new(big.Rat)
 		name := ""
@@ -581,11 +632,13 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 			percent = percentOf(total, target)
 		}
 		category := pc.categories[code]
+		indexName := pc.indexes[code]
 		item := PlanItemProgress{
 			Code:             code,
 			Name:             name,
 			Category:         category,
 			CategoryName:     planCategoryName(category),
+			IndexName:        indexName,
 			TargetUnits:      formatUnits(target),
 			MyUnits:          myUnitsText,
 			MyUnitsNote:      myNote,
@@ -603,6 +656,15 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 			item.CostCents = snapshotItem.CostCents
 		}
 		progress.Items = append(progress.Items, item)
+		bucket := indexTotals[indexName]
+		if bucket == nil {
+			bucket = &indexTotal{target: new(big.Rat), my: new(big.Rat), external: new(big.Rat)}
+			indexTotals[indexName] = bucket
+		}
+		bucket.target.Add(bucket.target, target)
+		bucket.my.Add(bucket.my, myUnits)
+		bucket.external.Add(bucket.external, externalUnits)
+		bucket.marketValueCents += item.MarketValueCents
 		targetTotal.Add(targetTotal, target)
 		myTotal.Add(myTotal, myUnits)
 		externalTotal.Add(externalTotal, externalUnits)
@@ -623,6 +685,42 @@ func buildPlanProgress(plan PlanAccount, account Account, pc *planContext) PlanP
 			return cmp > 0
 		}
 		return a.Code < b.Code
+	})
+	// Index groups roll up every fund tracking the same index. 无指数 is always
+	// present and ordered last, even when empty.
+	if _, ok := indexTotals[""]; !ok {
+		indexTotals[""] = &indexTotal{target: new(big.Rat), my: new(big.Rat), external: new(big.Rat)}
+	}
+	for indexName, bucket := range indexTotals {
+		total := new(big.Rat).Add(bucket.my, bucket.external)
+		group := PlanIndexGroup{
+			IndexName:        indexName,
+			TargetUnits:      formatUnits(bucket.target),
+			MyUnits:          formatUnits(bucket.my),
+			ExternalUnits:    formatUnits(bucket.external),
+			TotalUnits:       formatUnits(total),
+			GapUnits:         formatUnits(new(big.Rat).Sub(bucket.target, total)),
+			MarketValueCents: bucket.marketValueCents,
+		}
+		if hasBaseline {
+			group.Percent = percentOf(total, bucket.target)
+		}
+		progress.IndexGroups = append(progress.IndexGroups, group)
+	}
+	sort.SliceStable(progress.IndexGroups, func(i, j int) bool {
+		a, b := progress.IndexGroups[i], progress.IndexGroups[j]
+		if (a.IndexName == "") != (b.IndexName == "") {
+			return b.IndexName == ""
+		}
+		targetA, targetB := storedUnits(a.TargetUnits), storedUnits(b.TargetUnits)
+		if cmp := targetA.Cmp(targetB); cmp != 0 {
+			return cmp > 0
+		}
+		totalA, totalB := storedUnits(a.TotalUnits), storedUnits(b.TotalUnits)
+		if cmp := totalA.Cmp(totalB); cmp != 0 {
+			return cmp > 0
+		}
+		return a.IndexName < b.IndexName
 	})
 	total := new(big.Rat).Add(myTotal, externalTotal)
 	progress.TargetUnits = formatUnits(targetTotal)
@@ -1076,6 +1174,39 @@ func (s *Service) SetFundCategory(ctx context.Context, code string, category int
 	}
 	if saved == nil {
 		saved = &FundCategory{Code: fundCode, Category: category, CreatedAt: now, UpdatedAt: now}
+	}
+	return saved, nil
+}
+
+// SetFundIndex assigns the global tracked index of one fund code. An empty name
+// clears the row so the fund shows as 无指数.
+func (s *Service) SetFundIndex(ctx context.Context, code, indexName string) (*FundIndex, error) {
+	fundCode, err := validateFundCode(code)
+	if err != nil {
+		return nil, err
+	}
+	name, err := validateIndexName(indexName)
+	if err != nil {
+		return nil, err
+	}
+	if name == "" {
+		if _, err := s.repo.DeleteFundIndex(ctx, fundCode); err != nil {
+			return nil, err
+		}
+		return &FundIndex{Code: fundCode, IndexName: ""}, nil
+	}
+	now := s.now().UTC()
+	if err := s.repo.UpsertFundIndex(ctx, &FundIndex{
+		Code: fundCode, IndexName: name, CreatedAt: now, UpdatedAt: now,
+	}); err != nil {
+		return nil, err
+	}
+	saved, err := s.repo.GetFundIndex(ctx, fundCode)
+	if err != nil {
+		return nil, err
+	}
+	if saved == nil {
+		saved = &FundIndex{Code: fundCode, IndexName: name, CreatedAt: now, UpdatedAt: now}
 	}
 	return saved, nil
 }

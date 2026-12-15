@@ -46,7 +46,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"list_accounts", "get_data_health", "get_holdings", "get_net_worth", "get_history", "explain_change", "list_pending",
 		"set_loan_terms", "get_loan", "set_loan_history", "get_loan_history",
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
-		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding", "set_fund_category",
+		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding", "set_fund_category", "set_fund_index",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))
@@ -218,6 +218,38 @@ func TestToolsRoundTrip(t *testing.T) {
 	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
 	if planOutput.Plans[0].Items[0].Category != 0 || planOutput.Plans[0].Items[0].CategoryName != "未分类" {
 		t.Fatalf("unclassified plan item = %+v", planOutput.Plans[0].Items[0])
+	}
+
+	// 指数按基金代码全局保存，get_plan_progress 返回品种指数和按指数汇总；空名称清除。
+	var index domain.FundIndex
+	call(t, session, "set_fund_index", map[string]any{"code": "000001", "index_name": "中证医疗"}, &index)
+	if index.Code != "000001" || index.IndexName != "中证医疗" {
+		t.Fatalf("set_fund_index = %+v", index)
+	}
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
+	if len(planOutput.Plans) != 1 || planOutput.Plans[0].Items[0].IndexName != "中证医疗" {
+		t.Fatalf("plan index = %+v", planOutput)
+	}
+	var planGroups []domain.PlanIndexGroup
+	for _, group := range planOutput.Plans[0].IndexGroups {
+		if group.IndexName == "中证医疗" {
+			planGroups = append(planGroups, group)
+		}
+	}
+	if len(planGroups) != 1 || planGroups[0].TargetUnits != "10" || planGroups[0].TotalUnits != "0.5" ||
+		planGroups[0].GapUnits != "9.5" {
+		t.Fatalf("plan index groups = %+v", planOutput.Plans[0].IndexGroups)
+	}
+	if last := planOutput.Plans[0].IndexGroups[len(planOutput.Plans[0].IndexGroups)-1]; last.IndexName != "" {
+		t.Fatalf("无指数 group is not last: %+v", planOutput.Plans[0].IndexGroups)
+	}
+	call(t, session, "set_fund_index", map[string]any{"code": "000001", "index_name": ""}, &index)
+	if index.IndexName != "" {
+		t.Fatalf("cleared index = %+v", index)
+	}
+	call(t, session, "get_plan_progress", map[string]any{"plan_name": secondPlan.Name}, &planOutput)
+	if planOutput.Plans[0].Items[0].IndexName != "" {
+		t.Fatalf("cleared plan index = %+v", planOutput.Plans[0].Items[0])
 	}
 
 	var create domain.PurposeChange

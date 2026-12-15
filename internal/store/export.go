@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 6
+const ExportFormatVersion = 7
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -33,6 +33,7 @@ type ExportDocument struct {
 	PlanUnits          []domain.PlanUnit        `json:"plan_units"`
 	PlanHoldingLinks   []domain.PlanHoldingLink `json:"plan_holding_links"`
 	PlanFundCategories []domain.FundCategory    `json:"plan_fund_categories"`
+	PlanFundIndexes    []domain.FundIndex       `json:"plan_fund_indexes"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -59,6 +60,7 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		PlanUnits:          []domain.PlanUnit{},
 		PlanHoldingLinks:   []domain.PlanHoldingLink{},
 		PlanFundCategories: []domain.FundCategory{},
+		PlanFundIndexes:    []domain.FundIndex{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -268,6 +270,24 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 			return nil, err
 		}
 		doc.PlanFundCategories = append(doc.PlanFundCategories, *category)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	rows, err = tx.QueryContext(ctx, selectFundIndex+` ORDER BY index_name, code`)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		index, err := scanFundIndex(rows)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		doc.PlanFundIndexes = append(doc.PlanFundIndexes, *index)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()

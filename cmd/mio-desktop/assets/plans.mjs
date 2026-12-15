@@ -86,15 +86,7 @@ export function groupPlanItems(items) {
     const rankA = categoryRank(a?.category);
     const rankB = categoryRank(b?.category);
     if (rankA !== rankB) return rankA - rankB;
-    const targetA = unitsHundredths(a?.target_units) ?? 0;
-    const targetB = unitsHundredths(b?.target_units) ?? 0;
-    if (targetA !== targetB) return targetB - targetA;
-    const totalA = unitsHundredths(a?.total_units) ?? 0;
-    const totalB = unitsHundredths(b?.total_units) ?? 0;
-    if (totalA !== totalB) return totalB - totalA;
-    const codeA = String(a?.code ?? "");
-    const codeB = String(b?.code ?? "");
-    return codeA < codeB ? -1 : codeA > codeB ? 1 : 0;
+    return comparePlanItems(a, b);
   });
   const groups = [];
   for (const item of sorted) {
@@ -120,6 +112,122 @@ export function groupPlanItems(items) {
     target_units: formatHundredths(group.targetHundredths),
     total_units: formatHundredths(group.totalHundredths),
   }));
+}
+
+function comparePlanItems(a, b) {
+  const targetA = unitsHundredths(a?.target_units) ?? 0;
+  const targetB = unitsHundredths(b?.target_units) ?? 0;
+  if (targetA !== targetB) return targetB - targetA;
+  const totalA = unitsHundredths(a?.total_units) ?? 0;
+  const totalB = unitsHundredths(b?.total_units) ?? 0;
+  if (totalA !== totalB) return totalB - totalA;
+  const codeA = String(a?.code ?? "");
+  const codeB = String(b?.code ?? "");
+  return codeA < codeB ? -1 : codeA > codeB ? 1 : 0;
+}
+
+export function planIndexLabel(indexName) {
+  const name = String(indexName ?? "").trim();
+  return name || "无指数（主动/未登记）";
+}
+
+// 指数下拉选项：无指数 + 所有计划里正在使用的指数名称。
+export function planIndexOptions(plans, current) {
+  const names = new Set();
+  const add = value => {
+    const name = String(value ?? "").trim();
+    if (name) names.add(name);
+  };
+  const collect = plan => {
+    for (const item of plan?.items || []) add(item?.index_name);
+    for (const group of plan?.index_groups || []) add(group?.index_name);
+  };
+  for (const plan of plans || []) collect(plan);
+  collect(current);
+  const sorted = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return [{ value: "", label: "无指数" }, ...sorted.map(name => ({ value: name, label: name }))];
+}
+
+function summarizeIndexGroup(indexName, items, summary) {
+  if (summary) {
+    return {
+      index_name: indexName,
+      label: planIndexLabel(indexName),
+      target_units: String(summary.target_units ?? "0"),
+      my_units: String(summary.my_units ?? "0"),
+      external_units: String(summary.external_units ?? "0"),
+      total_units: String(summary.total_units ?? "0"),
+      gap_units: String(summary.gap_units ?? "0"),
+      market_value_cents: Number(summary.market_value_cents) || 0,
+      percent: Number.isFinite(summary.percent) ? summary.percent : null,
+    };
+  }
+  let target = 0;
+  let my = 0;
+  let external = 0;
+  let marketValueCents = 0;
+  for (const item of items) {
+    target += unitsHundredths(item?.target_units) ?? 0;
+    my += unitsHundredths(item?.my_units) ?? 0;
+    external += unitsHundredths(item?.external_units) ?? 0;
+    marketValueCents += Number(item?.market_value_cents) || 0;
+  }
+  const total = my + external;
+  return {
+    index_name: indexName,
+    label: planIndexLabel(indexName),
+    target_units: formatHundredths(target),
+    my_units: formatHundredths(my),
+    external_units: formatHundredths(external),
+    total_units: formatHundredths(total),
+    gap_units: formatHundredths(target - total),
+    market_value_cents: marketValueCents,
+    percent: target ? (total / target) * 100 : null,
+  };
+}
+
+// 按指数归并品种：组顺序和组汇总优先采用后端 index_groups，前端只把品种
+// 挂到对应 index_name 下；空名称（无指数）始终排在最后。没有后端汇总时
+// 按品种逐项合计，便于测试和旧数据降级。
+export function groupPlanItemsByIndex(items, indexGroups = []) {
+  const byIndex = new Map();
+  for (const item of items || []) {
+    const indexName = String(item?.index_name ?? "").trim();
+    if (!byIndex.has(indexName)) byIndex.set(indexName, []);
+    byIndex.get(indexName).push(item);
+  }
+  const summaryByIndex = new Map();
+  for (const group of indexGroups || []) {
+    const indexName = String(group?.index_name ?? "").trim();
+    if (!summaryByIndex.has(indexName)) summaryByIndex.set(indexName, group);
+  }
+  const build = indexName => {
+    const groupItems = [...(byIndex.get(indexName) || [])].sort(comparePlanItems);
+    return { ...summarizeIndexGroup(indexName, groupItems, summaryByIndex.get(indexName)), items: groupItems };
+  };
+  const ordered = [];
+  const seen = new Set();
+  for (const group of indexGroups || []) {
+    const indexName = String(group?.index_name ?? "").trim();
+    if (seen.has(indexName) || !byIndex.has(indexName)) continue;
+    seen.add(indexName);
+    ordered.push(build(indexName));
+  }
+  const remaining = [...byIndex.keys()].filter(indexName => !seen.has(indexName));
+  remaining.sort((a, b) => {
+    if ((a === "") !== (b === "")) return a === "" ? 1 : -1;
+    const groupA = summarizeIndexGroup(a, byIndex.get(a));
+    const groupB = summarizeIndexGroup(b, byIndex.get(b));
+    const targetA = unitsHundredths(groupA.target_units) ?? 0;
+    const targetB = unitsHundredths(groupB.target_units) ?? 0;
+    if (targetA !== targetB) return targetB - targetA;
+    const totalA = unitsHundredths(groupA.total_units) ?? 0;
+    const totalB = unitsHundredths(groupB.total_units) ?? 0;
+    if (totalA !== totalB) return totalB - totalA;
+    return a < b ? -1 : a > b ? 1 : 0;
+  });
+  for (const indexName of remaining) ordered.push(build(indexName));
+  return ordered;
 }
 
 // 保存条按字段汇总未保存改动。

@@ -52,6 +52,12 @@ func (s *PlanService) SetCategory(code string, category int) (*domain.FundCatego
 	return s.svc.SetFundCategory(context.Background(), code, category)
 }
 
+// SetIndex assigns the global tracked index of one fund code. An empty name
+// clears it so the fund shows as 无指数.
+func (s *PlanService) SetIndex(code, indexName string) (*domain.FundIndex, error) {
+	return s.svc.SetFundIndex(context.Background(), code, indexName)
+}
+
 // Link adds or updates an external holding link. Empty units uses the cost or
 // market-value suggestion on the first link.
 func (s *PlanService) Link(planAccountID, planCode, accountID, code, units string) (*domain.PlanProgress, error) {

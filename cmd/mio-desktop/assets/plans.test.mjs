@@ -3,9 +3,10 @@ import { test } from "node:test";
 
 import {
   completion, eligiblePlanAccounts, formatHundredths, formatUnits, groupPlanItems,
-  gapState, linkedPlanLabel, planAccountInput, planCategoryOptions, planChangeSummary,
-  planChangeValue, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
-  suggestedUnits, unitsHundredths, unitsInput,
+  groupPlanItemsByIndex, gapState, linkedPlanLabel, planAccountInput, planCategoryOptions,
+  planChangeSummary, planChangeValue, planIndexLabel, planIndexOptions, planLinkFor,
+  planSetupState, remainingUnits, sameCodeCandidates, suggestedUnits, unitsHundredths,
+  unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -159,4 +160,68 @@ test("marking one plan account keeps the other accounts available", () => {
   assert.equal(finished.showAddButton, true);
   assert.equal(finished.canSubmit, false);
   assert.deepEqual(finished.options, []);
+});
+
+test("merges funds tracking the same index and keeps 无指数 last", () => {
+  const items = [
+    { code: "000001", name: "虚构沪深300A", index_name: "沪深300", target_units: "20", my_units: "8.5",
+      external_units: "3.25", total_units: "11.75", gap_units: "8.25", market_value_cents: 100000 },
+    { code: "000004", name: "虚构沪深300B", index_name: "沪深300", target_units: "5", my_units: "1",
+      external_units: "0.75", total_units: "1.75", gap_units: "3.25", market_value_cents: 50000 },
+    { code: "000003", name: "虚构稳健债券", index_name: "", target_units: "10", my_units: "2.5",
+      external_units: "0", total_units: "2.5", gap_units: "7.5", market_value_cents: 80000 },
+    { code: "000006", name: "虚构未登记", target_units: "1", my_units: "0.5",
+      external_units: "0", total_units: "0.5", gap_units: "0.5", market_value_cents: 0 },
+  ];
+  const indexGroups = [
+    { index_name: "沪深300", target_units: "25", my_units: "9.5", external_units: "4",
+      total_units: "13.5", gap_units: "11.5", market_value_cents: 150000, percent: 54 },
+    { index_name: "", target_units: "11", my_units: "3", external_units: "0",
+      total_units: "3", gap_units: "8", market_value_cents: 80000 },
+  ];
+  const groups = groupPlanItemsByIndex(items, indexGroups);
+  assert.deepEqual(groups.map(group => group.index_name), ["沪深300", ""]);
+  assert.equal(groups[0].label, "沪深300");
+  assert.deepEqual(groups[0].items.map(item => item.code), ["000001", "000004"]);
+  assert.equal(groups[0].target_units, "25");
+  assert.equal(groups[0].my_units, "9.5");
+  assert.equal(groups[0].external_units, "4");
+  assert.equal(groups[0].total_units, "13.5");
+  assert.equal(groups[0].gap_units, "11.5");
+  assert.equal(groups[0].market_value_cents, 150000);
+  assert.equal(groups[0].percent, 54);
+  assert.equal(groups[1].label, "无指数（主动/未登记）");
+  assert.deepEqual(groups[1].items.map(item => item.code), ["000003", "000006"]);
+  assert.equal(groups[1].percent, null);
+});
+
+test("computes index roll-ups from items when backend groups are absent", () => {
+  const groups = groupPlanItemsByIndex([
+    { code: "000001", index_name: "中证500", target_units: "0", my_units: "2", external_units: "0",
+      total_units: "2", gap_units: "-2", market_value_cents: 1000 },
+    { code: "000002", index_name: "沪深300", target_units: "10", my_units: "1.1", external_units: "2.2",
+      total_units: "3.3", gap_units: "6.7", market_value_cents: 50000 },
+    { code: "000003", index_name: "", target_units: "99", my_units: "1", external_units: "0",
+      total_units: "1", gap_units: "98", market_value_cents: 0 },
+  ]);
+  assert.deepEqual(groups.map(group => group.index_name), ["沪深300", "中证500", ""]);
+  assert.equal(groups[0].total_units, "3.3");
+  assert.ok(Math.abs(groups[0].percent - 33) < 1e-9);
+  assert.equal(groups[1].percent, null);
+  assert.equal(groups[1].gap_units, "-2");
+  assert.equal(groups[2].label, "无指数（主动/未登记）");
+  assert.equal(groups[2].target_units, "99");
+});
+
+test("index options list distinct names in use plus 无指数", () => {
+  const plans = [
+    { items: [{ index_name: "沪深300" }, { index_name: "中证500" }, { index_name: "" }],
+      index_groups: [{ index_name: "沪深300" }, { index_name: "中证500" }, { index_name: "" }] },
+    { items: [{ index_name: "中证500" }, { index_name: "恒生科技" }], index_groups: [] },
+  ];
+  const options = planIndexOptions(plans, plans[0]);
+  assert.deepEqual(options.map(option => option.value), ["", "中证500", "恒生科技", "沪深300"]);
+  assert.deepEqual(options.map(option => option.label), ["无指数", "中证500", "恒生科技", "沪深300"]);
+  assert.equal(planIndexLabel(" 沪深300 "), "沪深300");
+  assert.equal(planIndexLabel(""), "无指数（主动/未登记）");
 });

@@ -352,7 +352,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 func bindPlanReadTool(server *sdk.Server, svc *domain.Service) {
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_plan_progress",
-		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, its category (category and category_name), the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by category 1→8 with 未分类 last, then by target 份 largest first, then total 份 largest first, then fund code. Categories are global by fund code and can be changed with set_fund_category. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored outside snapshots; each link is keyed by external account + fund code + plan fund, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
+		Description: "长赢 plan progress per plan account (an existing 且慢 holding account marked as a plan). Each fund reports its current snapshot quantity and market value, its category (category and category_name), its tracked index (index_name, empty means 无指数), the E-大 target 份, the owner's manually counted 且慢 份, externally linked 份 broken down by account, total and gap (target - total); funds are ordered by category 1→8 with 未分类 last, then by target 份 largest first, then total 份 largest first, then fund code. Each plan also carries index_groups, rolling all funds tracking the same index into one row with target, manually counted, external, total, gap, market value and completion; groups are ordered by target 份 largest first, then total 份 largest first, then index name, with 无指数 last. Categories and tracked indexes are global by fund code and can be changed with set_fund_category and set_fund_index. completion is omitted when the plan account has no base 份 limit. Manual 份 and links are stored outside snapshots; each link is keyed by external account + fund code + plan fund, so new snapshots never erase them. External 份 are read from each linked account's latest confirmed snapshot by fund code; a holding that disappeared is flagged and excluded.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in PlanProgressInput) (*sdk.CallToolResult, PlanProgressOutput, error) {
 		if in.PlanID != "" || in.PlanName != "" {
 			plan, err := svc.ResolvePlanAccount(ctx, in.PlanID, in.PlanName)
@@ -438,6 +438,17 @@ func bindPlanTools(server *sdk.Server, svc *domain.Service) {
 		saved, err := svc.SetFundCategory(ctx, in.Code, in.Category)
 		if err != nil {
 			return nil, domain.FundCategory{}, err
+		}
+		return nil, *saved, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "set_fund_index",
+		Description: "Assign the global index a fund code tracks, e.g. 沪深300 or 中证500. An empty index_name clears it so the fund shows as 无指数 (active funds, money market, active bonds). The index is shared by every plan account with that code and get_plan_progress rolls funds tracking the same index into index_groups.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SetFundIndexInput) (*sdk.CallToolResult, domain.FundIndex, error) {
+		saved, err := svc.SetFundIndex(ctx, in.Code, in.IndexName)
+		if err != nil {
+			return nil, domain.FundIndex{}, err
 		}
 		return nil, *saved, nil
 	})

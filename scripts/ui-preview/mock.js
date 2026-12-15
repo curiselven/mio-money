@@ -795,6 +795,64 @@
     ],
   };
 
+  function mockUnits(text) {
+    const value = Number(text);
+    return Number.isFinite(value) ? value : 0;
+  }
+  function mockFormatUnits(value) {
+    return String(Math.round(value * 100) / 100);
+  }
+  const mockCategoryNames = {
+    1: "现金", 2: "A 股", 3: "境内债券", 4: "海外新兴市场股票",
+    5: "海外债券", 6: "海外成熟市场股票", 7: "原油", 8: "黄金",
+  };
+  function recomputeIndexGroups(plan) {
+    const buckets = new Map();
+    const ensure = name => {
+      if (!buckets.has(name)) {
+        buckets.set(name, {
+          index_name: name, target: 0, my: 0, external: 0, total: 0, gap: 0,
+          market_value_cents: 0,
+        });
+      }
+      return buckets.get(name);
+    };
+    for (const item of plan.items || []) {
+      const bucket = ensure(String(item.index_name ?? "").trim());
+      const target = mockUnits(item.target_units);
+      const my = mockUnits(item.my_units);
+      const external = mockUnits(item.external_units);
+      bucket.target += target;
+      bucket.my += my;
+      bucket.external += external;
+      bucket.total += my + external;
+      bucket.gap += target - (my + external);
+      bucket.market_value_cents += Number(item.market_value_cents) || 0;
+    }
+    ensure("");
+    const groups = [...buckets.values()].map(bucket => ({
+      index_name: bucket.index_name,
+      target_units: mockFormatUnits(bucket.target),
+      my_units: mockFormatUnits(bucket.my),
+      external_units: mockFormatUnits(bucket.external),
+      total_units: mockFormatUnits(bucket.total),
+      gap_units: mockFormatUnits(bucket.gap),
+      market_value_cents: bucket.market_value_cents,
+      ...(plan.base_units != null && bucket.target !== 0
+        ? { percent: (bucket.total / bucket.target) * 100 }
+        : {}),
+    }));
+    groups.sort((a, b) => {
+      if ((a.index_name === "") !== (b.index_name === "")) return a.index_name === "" ? 1 : -1;
+      const targetDiff = mockUnits(b.target_units) - mockUnits(a.target_units);
+      if (targetDiff) return targetDiff;
+      const totalDiff = mockUnits(b.total_units) - mockUnits(a.total_units);
+      if (totalDiff) return totalDiff;
+      return a.index_name < b.index_name ? -1 : a.index_name > b.index_name ? 1 : 0;
+    });
+    plan.index_groups = groups;
+    return plan;
+  }
   const planProgress = [
     {
       account_id: "acc_fund_core", name: "示例组合C · 长赢-150", base_units: "150", unit_cents: w(1000),
@@ -803,7 +861,7 @@
       gap_units: "23.95", percent: 42.98,
       items: [
         {
-          code: "000001", name: "虚构成长混合", category: 2, category_name: "A 股",
+          code: "000001", name: "虚构成长混合", category: 2, category_name: "A 股", index_name: "沪深300",
           target_units: "20", in_snapshot: true,
           my_units: "8.5", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "4.05", total_units: "12.55", gap_units: "7.45", percent: 62.75,
@@ -818,14 +876,14 @@
           ],
         },
         {
-          code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券",
+          code: "000003", name: "虚构稳健债券", category: 3, category_name: "境内债券", index_name: "",
           target_units: "10", in_snapshot: true,
           my_units: "2.5", my_units_note: "", my_units_updated_at: "2026-10-16T08:00:00Z",
           external_units: "0", total_units: "2.5", gap_units: "7.5", percent: 25,
           quantity: "68000", market_value_cents: w(820933.5), external: [],
         },
         {
-          code: "000002", name: "虚构消费", category: 0, category_name: "未分类",
+          code: "000002", name: "虚构消费", category: 0, category_name: "未分类", index_name: "沪深300",
           target_units: "12", in_snapshot: true,
           my_units: "3", my_units_note: "8 月对账", my_units_updated_at: "2026-10-17T09:00:00Z",
           external_units: "0", total_units: "3", gap_units: "9", percent: 25,
@@ -839,7 +897,7 @@
       target_units: "2", my_units: "1.5", external_units: "0.55", total_units: "2.05",
       gap_units: "-0.05",
       items: [{
-        code: "510002", name: "虚构红利ETF", category: 6, category_name: "海外成熟市场股票",
+        code: "510002", name: "虚构红利ETF", category: 6, category_name: "海外成熟市场股票", index_name: "中证红利",
         target_units: "2", in_snapshot: true,
         my_units: "1.5", external_units: "0.55", total_units: "2.05", gap_units: "-0.05",
         quantity: "188000", market_value_cents: w(612340.6),
@@ -855,6 +913,7 @@
       }],
     },
   ];
+  for (const plan of planProgress) recomputeIndexGroups(plan);
   const planCandidates = [
     { account_id: "acc_xueqiu", account_name: "虚构雪球账户", code: "000001", name: "虚构成长混合",
       as_of: "2026-10-18", market_value_cents: w(4800), cost_cents: w(3900), linked_units: "3.5",
@@ -1091,6 +1150,32 @@
             planProgress.push(created);
             return created;
           }
+          case "PlanService.SetCategory": {
+            const [code, category] = args;
+            const value = Number(category);
+            for (const plan of planProgress) {
+              for (const item of plan.items || []) {
+                if (item.code !== code) continue;
+                item.category = value;
+                item.category_name = value ? (mockCategoryNames[value] || "未分类") : "未分类";
+              }
+            }
+            return { code, category: value };
+          }
+          case "PlanService.SetIndex": {
+            const [code, indexName] = args;
+            const value = String(indexName || "").trim();
+            for (const plan of planProgress) {
+              let changed = false;
+              for (const item of plan.items || []) {
+                if (item.code !== code) continue;
+                item.index_name = value;
+                changed = true;
+              }
+              if (changed) recomputeIndexGroups(plan);
+            }
+            return { code, index_name: value };
+          }
           case "PlanService.SetTarget":
           case "PlanService.SetUnits":
           case "PlanService.Link":
@@ -1222,6 +1307,11 @@
         await openPage("pending");
         await waitFor(() => document.querySelector("#content-changes details[open] .content-added") &&
           document.querySelector("#content-changes .warn-tag"));
+      } else if (page === "plans-index") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        document.querySelector('#plan-view-toggle [data-view-mode="index"]').click();
+        await waitFor(() => document.querySelector(".plan-index-row"));
       } else if (page === "plans-nobase") {
         await openPage("plans");
         await waitFor(() => document.querySelector('[data-plan="acc_dividend"]'));

@@ -120,7 +120,7 @@ run_with_timeout() {
 }
 
 failed=""
-for shot in home import import-done accounts account-edit pending purposes plans plans-nobase plans-link settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
+for shot in home import import-done accounts account-edit pending purposes plans plans-index plans-nobase plans-link settings inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off; do
   page="${shot%-content-off}"
   url="http://127.0.0.1:$port/?page=$page"
   if [[ "$page" != "$shot" ]]; then url+="&content=off"; fi

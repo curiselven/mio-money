@@ -2180,7 +2180,11 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 }
 .plan-category-name { margin-right: var(--space-2); color: var(--ink-strong); font-weight: 600; }
 .plan-category-sum { font-variant-numeric: tabular-nums; }
-.plan-category-select {
+.plan-index-row td { white-space: normal; line-height: 1.7; }
+.plan-index-row td > span { display: inline-block; margin-right: var(--space-2); }
+.plan-view-toggle { flex: none; }
+.plan-category-select,
+.plan-index-select {
   width: 100%;
   max-width: 100%;
   margin-top: var(--space-1);
@@ -2192,6 +2196,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
   font: inherit;
   font-size: var(--text-sm);
 }
+.plan-index-select { margin-top: var(--space-0-5); }
 .plan-name-actions { margin-top: var(--space-1); }
 .plan-table .plan-inline { display: block; }
 .plan-table .plan-inline .in { width: 100%; }

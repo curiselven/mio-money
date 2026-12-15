@@ -173,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != 20 {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != 21 {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != 20 {
+	if version != 21 {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -806,5 +806,137 @@ func TestPlanFundCategoryMigrationSeedsCodes(t *testing.T) {
 	}
 	if got, err := st.GetFundCategory(ctx, "999999"); err != nil || got != nil {
 		t.Fatalf("category after delete = %+v, err = %v", got, err)
+	}
+}
+
+// 0021 seeds the owner's initial fund-code indexes from v20 without touching
+// existing plans, targets, units, links or categories, and lets codes change.
+func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v20.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 20 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.Exec(`INSERT INTO schema_version(version, applied_at) VALUES (20, '` + now + `')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`INSERT INTO accounts(id, name, type, currency, created_at, updated_at)
+			VALUES ('acc_plan', '虚构长赢-150', 'fund', 'CNY', '` + now + `', '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, currency, created_at, updated_at)
+			VALUES ('acc_ext', '虚构外部账户', 'fund', 'CNY', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_accounts(account_id, base_units, unit_cents, created_at, updated_at)
+			VALUES ('acc_plan', '150', 100000, '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_targets(account_id, code, name, target_units, created_at, updated_at)
+			VALUES ('acc_plan', '000051', '虚构沪深300', '20', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_units(account_id, code, units, note, created_at, updated_at)
+			VALUES ('acc_plan', '000051', '8.5', '虚构对账', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_holding_links(external_account_id, code, plan_account_id, plan_code, units, created_at, updated_at)
+			VALUES ('acc_ext', '000051', 'acc_plan', '000051', '1.2', '` + now + `', '` + now + `')`,
+		`INSERT INTO plan_fund_categories(code, category, created_at, updated_at)
+			VALUES ('999998', 4, '` + now + `', '` + now + `')`,
+	} {
+		if _, err := db.Exec(statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	version, err := st.SchemaVersion(ctx)
+	if err != nil || version != 21 {
+		t.Fatalf("version = %d, err = %v", version, err)
+	}
+	indexes, err := st.ListFundIndexes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(indexes) != 32 {
+		t.Fatalf("seeded indexes = %d, want 32", len(indexes))
+	}
+	byCode := map[string]string{}
+	for _, index := range indexes {
+		byCode[index.Code] = index.IndexName
+	}
+	for code, want := range map[string]string{
+		"000051": "沪深300", "020602": "中证红利低波动", "021550": "中证红利低波动100",
+		"006327": "中证海外中国互联网50", "164906": "中证海外中国互联网",
+		"001092": "纳斯达克生物科技", "000369": "标普全球1200医疗保健",
+		"501018": "原油", "000216": "黄金",
+	} {
+		if byCode[code] != want {
+			t.Fatalf("index %s = %q, want %q", code, byCode[code], want)
+		}
+	}
+	for _, code := range []string{"000509", "000727", "001257", "004424"} {
+		if _, ok := byCode[code]; ok {
+			t.Fatalf("active code %s was seeded with an index", code)
+		}
+	}
+
+	plan, err := st.GetPlanAccount(ctx, "acc_plan")
+	if err != nil || plan == nil || plan.BaseUnits == nil || *plan.BaseUnits != "150" {
+		t.Fatalf("plan account lost: %+v, err = %v", plan, err)
+	}
+	target, err := st.GetPlanTarget(ctx, "acc_plan", "000051")
+	if err != nil || target == nil || target.TargetUnits != "20" {
+		t.Fatalf("plan target lost: %+v, err = %v", target, err)
+	}
+	unit, err := st.GetPlanUnit(ctx, "acc_plan", "000051")
+	if err != nil || unit == nil || unit.Units != "8.5" || unit.Note != "虚构对账" {
+		t.Fatalf("plan unit lost: %+v, err = %v", unit, err)
+	}
+	link, err := st.GetPlanLink(ctx, "acc_ext", "000051", "acc_plan", "000051")
+	if err != nil || link == nil || link.Units != "1.2" {
+		t.Fatalf("plan link lost: %+v, err = %v", link, err)
+	}
+	category, err := st.GetFundCategory(ctx, "999998")
+	if err != nil || category == nil || category.Category != 4 {
+		t.Fatalf("category lost: %+v, err = %v", category, err)
+	}
+
+	saved := &domain.FundIndex{
+		Code: "999999", IndexName: "虚构指数", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC(),
+	}
+	if err := st.UpsertFundIndex(ctx, saved); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetFundIndex(ctx, "999999")
+	if err != nil || got == nil || got.IndexName != "虚构指数" {
+		t.Fatalf("new index = %+v, err = %v", got, err)
+	}
+	if removed, err := st.DeleteFundIndex(ctx, "999999"); err != nil || !removed {
+		t.Fatalf("delete index = %v, err = %v", removed, err)
+	}
+	if got, err := st.GetFundIndex(ctx, "999999"); err != nil || got != nil {
+		t.Fatalf("index after delete = %+v, err = %v", got, err)
 	}
 }

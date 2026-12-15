@@ -3,6 +3,7 @@ package domain_test
 import (
 	"context"
 	"math"
+	"math/big"
 	"strings"
 	"testing"
 
@@ -756,4 +757,265 @@ func TestPlanItemQuantityFromSnapshot(t *testing.T) {
 	if got.MyUnits == nil || *got.MyUnits != "2" {
 		t.Fatalf("manual units lost = %+v", got)
 	}
+}
+
+func planIndexGroup(t *testing.T, progress *domain.PlanProgress, name string) domain.PlanIndexGroup {
+	t.Helper()
+	for _, group := range progress.IndexGroups {
+		if group.IndexName == name {
+			return group
+		}
+	}
+	t.Fatalf("index group %q missing from %+v", name, progress.IndexGroups)
+	return domain.PlanIndexGroup{}
+}
+
+// 按指数汇总：同一指数的多只基金合并，外部关联份只按声明份数计一次，
+// 未登记或无指数的代码归入无指数并排在最后；目标为 0 时不给完成度。
+func TestPlanProgressGroupsByIndex(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	plan := newFundAccount(t, svc, "虚构长赢-150")
+	submitHolding(t, svc, plan.ID, "2026-11-01", []domain.Item{
+		{Name: "虚构沪深300A", Code: "000001", MarketValueCents: 100_000},
+		{Name: "虚构沪深300B", Code: "000004", MarketValueCents: 50_000},
+		{Name: "虚构稳健债券", Code: "000003", MarketValueCents: 80_000},
+		{Name: "虚构指数A", Code: "000010", MarketValueCents: 1_000},
+		{Name: "虚构指数B", Code: "000011", MarketValueCents: 2_000},
+	})
+	if _, err := svc.SetPlanAccount(ctx, plan.ID, true, stringp("150"), int64p(100_000)); err != nil {
+		t.Fatal(err)
+	}
+	targets := []domain.PlanTarget{
+		{Code: "000001", TargetUnits: "20"},
+		{Code: "000004", TargetUnits: "5"},
+		{Code: "000003", TargetUnits: "10"},
+		{Code: "000006", TargetUnits: "99"},
+		{Code: "000010", TargetUnits: "0"},
+		{Code: "000011", TargetUnits: "0"},
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: targets}); err != nil {
+		t.Fatal(err)
+	}
+	for code, units := range map[string]string{
+		"000001": "8.5", "000004": "1", "000003": "2.5", "000010": "2", "000011": "2",
+	} {
+		if _, err := svc.SetPlanUnits(ctx, plan.ID, code, units, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	xueqiu := newFundAccount(t, svc, "虚构雪球")
+	submitHolding(t, svc, xueqiu.ID, "2026-11-01", []domain.Item{
+		{Name: "虚构沪深300A", Code: "000001", MarketValueCents: 480_000},
+	})
+	if _, err := svc.LinkPlanHolding(ctx, xueqiu.ID, "000001", plan.ID, "000001", "3.25"); err != nil {
+		t.Fatal(err)
+	}
+	// 同一笔外部持仓再拆 0.75 份到同指数的另一只基金，只计一次且两份都进同组。
+	if _, err := svc.LinkPlanHolding(ctx, xueqiu.ID, "000001", plan.ID, "000004", "0.75"); err != nil {
+		t.Fatal(err)
+	}
+	for code, name := range map[string]string{
+		"000001": "沪深300", "000004": "沪深300", "000010": "测试指数A", "000011": "测试指数B",
+	} {
+		if _, err := svc.SetFundIndex(ctx, code, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cleared, err := svc.SetFundIndex(ctx, "000003", ""); err != nil || cleared.IndexName != "" {
+		t.Fatalf("cleared index = %+v, err = %v", cleared, err)
+	}
+
+	progress, err := svc.PlanProgress(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := progressItem(t, progress, "000001"); got.IndexName != "沪深300" {
+		t.Fatalf("item index = %+v", got)
+	}
+	if got := progressItem(t, progress, "000006"); got.IndexName != "" {
+		t.Fatalf("unseeded item index = %+v", got)
+	}
+	wantOrder := []string{"沪深300", "测试指数A", "测试指数B", ""}
+	if len(progress.IndexGroups) != len(wantOrder) {
+		t.Fatalf("index groups = %+v", progress.IndexGroups)
+	}
+	for i, name := range wantOrder {
+		if progress.IndexGroups[i].IndexName != name {
+			t.Fatalf("index group[%d] = %q, want %q (%+v)", i, progress.IndexGroups[i].IndexName, name, progress.IndexGroups)
+		}
+	}
+
+	hs300 := planIndexGroup(t, progress, "沪深300")
+	if hs300.TargetUnits != "25" || hs300.MyUnits != "9.5" || hs300.ExternalUnits != "4" ||
+		hs300.TotalUnits != "13.5" || hs300.GapUnits != "11.5" || hs300.MarketValueCents != 150_000 {
+		t.Fatalf("沪深300 group = %+v", hs300)
+	}
+	if hs300.Percent == nil || math.Abs(*hs300.Percent-54) > 1e-9 {
+		t.Fatalf("沪深300 percent = %v", hs300.Percent)
+	}
+
+	noIndex := planIndexGroup(t, progress, "")
+	if noIndex.TargetUnits != "109" || noIndex.MyUnits != "2.5" || noIndex.ExternalUnits != "0" ||
+		noIndex.TotalUnits != "2.5" || noIndex.GapUnits != "106.5" || noIndex.MarketValueCents != 80_000 {
+		t.Fatalf("无指数 group = %+v", noIndex)
+	}
+	if noIndex.Percent == nil || math.Abs(*noIndex.Percent-2.5*100/109) > 1e-9 {
+		t.Fatalf("无指数 percent = %v", noIndex.Percent)
+	}
+
+	zeroTarget := planIndexGroup(t, progress, "测试指数A")
+	if zeroTarget.TargetUnits != "0" || zeroTarget.TotalUnits != "2" ||
+		zeroTarget.GapUnits != "-2" || zeroTarget.Percent != nil || zeroTarget.MarketValueCents != 1_000 {
+		t.Fatalf("zero-target group = %+v", zeroTarget)
+	}
+
+	// 每组的数字必须等于组内品种逐项相加。
+	sums := map[string]struct {
+		target, my, external, total, gap string
+		market                           int64
+	}{}
+	for _, item := range progress.Items {
+		sum := sums[item.IndexName]
+		sum.target = addUnitsText(t, sum.target, item.TargetUnits)
+		if item.MyUnits != nil {
+			sum.my = addUnitsText(t, sum.my, *item.MyUnits)
+		}
+		sum.external = addUnitsText(t, sum.external, item.ExternalUnits)
+		sum.total = addUnitsText(t, sum.total, item.TotalUnits)
+		sum.gap = addUnitsText(t, sum.gap, item.GapUnits)
+		sum.market += item.MarketValueCents
+		sums[item.IndexName] = sum
+	}
+	for _, group := range progress.IndexGroups {
+		sum := sums[group.IndexName]
+		if group.TargetUnits != normalizeUnitsText(sum.target) ||
+			group.MyUnits != normalizeUnitsText(sum.my) ||
+			group.ExternalUnits != normalizeUnitsText(sum.external) ||
+			group.TotalUnits != normalizeUnitsText(sum.total) ||
+			group.GapUnits != normalizeUnitsText(sum.gap) ||
+			group.MarketValueCents != sum.market {
+			t.Fatalf("group %q does not match item sum: group=%+v sum=%+v", group.IndexName, group, sum)
+		}
+	}
+}
+
+// 没有基准份数时不返回分组完成度，与品种的完成度规则一致。
+func TestPlanIndexGroupPercentRequiresBase(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	plan := newFundAccount(t, svc, "虚构长赢-S")
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: plan.ID, Items: []domain.PlanTarget{
+		{Code: "000001", TargetUnits: "10"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanUnits(ctx, plan.ID, "000001", "2", ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetFundIndex(ctx, "000001", "沪深300"); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := svc.PlanProgress(ctx, plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, group := range progress.IndexGroups {
+		if group.Percent != nil {
+			t.Fatalf("group percent without base = %+v", group)
+		}
+	}
+	if got := planIndexGroup(t, progress, ""); got.TargetUnits != "0" || got.TotalUnits != "0" {
+		t.Fatalf("empty 无指数 group = %+v", got)
+	}
+}
+
+// 指数按基金代码全局保存，两个计划共用；空名称清除登记，过长名称被拒绝。
+func TestFundIndexIsGlobalAndClearable(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	first := newFundAccount(t, svc, "虚构长赢-150")
+	second := newFundAccount(t, svc, "虚构长赢-S")
+	for _, account := range []*domain.Account{first, second} {
+		if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: account.ID, Items: []domain.PlanTarget{{
+			Code: "000001", Name: "虚构医疗", TargetUnits: "10",
+		}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	saved, err := svc.SetFundIndex(ctx, " 000001 ", "  中证医疗  ")
+	if err != nil || saved.Code != "000001" || saved.IndexName != "中证医疗" {
+		t.Fatalf("saved index = %+v, err = %v", saved, err)
+	}
+	for _, account := range []*domain.Account{first, second} {
+		progress, err := svc.PlanProgress(ctx, account.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := progressItem(t, progress, "000001"); got.IndexName != "中证医疗" {
+			t.Fatalf("plan index = %+v", got)
+		}
+	}
+	if _, err := svc.SetFundIndex(ctx, "000001", ""); err != nil {
+		t.Fatal(err)
+	}
+	progress, err := svc.PlanProgress(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := progressItem(t, progress, "000001"); got.IndexName != "" {
+		t.Fatalf("cleared index = %+v", got)
+	}
+	if _, err := svc.SetFundIndex(ctx, "bad code!", "沪深300"); err == nil {
+		t.Fatal("invalid fund code was accepted")
+	}
+	tooLong := strings.Repeat("长", 61)
+	if _, err := svc.SetFundIndex(ctx, "000001", tooLong); err == nil {
+		t.Fatal("overlong index name was accepted")
+	}
+	if _, err := svc.SetFundIndex(ctx, "000001", "bad\x00name"); err == nil {
+		t.Fatal("index name with NUL was accepted")
+	}
+}
+
+func addUnitsText(t *testing.T, a, b string) string {
+	t.Helper()
+	parse := func(value string) *big.Rat {
+		if strings.TrimSpace(value) == "" {
+			return new(big.Rat)
+		}
+		rat, ok := new(big.Rat).SetString(strings.TrimSpace(value))
+		if !ok {
+			t.Fatalf("bad units %q", value)
+		}
+		return rat
+	}
+	return new(big.Rat).Add(parse(a), parse(b)).FloatString(2)
+}
+
+func normalizeUnitsText(value string) string {
+	rat, ok := new(big.Rat).SetString(strings.TrimSpace(value))
+	if !ok {
+		return "0"
+	}
+	scaled := new(big.Rat).Mul(rat, big.NewRat(100, 1))
+	num := scaled.Num()
+	if scaled.Denom().Cmp(big.NewInt(1)) == 0 {
+		digits := num.String()
+		negative := strings.HasPrefix(digits, "-")
+		digits = strings.TrimPrefix(digits, "-")
+		for len(digits) < 3 {
+			digits = "0" + digits
+		}
+		whole, fraction := digits[:len(digits)-2], digits[len(digits)-2:]
+		out := whole
+		if fraction != "00" {
+			out += "." + strings.TrimRight(fraction, "0")
+		}
+		if negative && out != "0" {
+			out = "-" + out
+		}
+		return out
+	}
+	return rat.FloatString(2)
 }

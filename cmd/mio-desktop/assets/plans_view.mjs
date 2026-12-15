@@ -1,7 +1,8 @@
 import {
-  completion, formatUnits, gapState, groupPlanItems, linkedPlanLabel, planAccountInput,
-  planCategoryOptions, planChangeSummary, planChangeValue, planLinkFor, planSetupState,
-  remainingUnits, sameCodeCandidates, suggestedUnits, unitsInput,
+  completion, formatUnits, gapState, groupPlanItems, groupPlanItemsByIndex, linkedPlanLabel,
+  planAccountInput, planCategoryOptions, planChangeSummary, planChangeValue, planIndexLabel,
+  planIndexOptions, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
+  suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -65,6 +66,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   let linkPool = [];
   let unmarkArmed = false;
   let setupOpen = false;
+  let viewMode = "category";
   // 未保存的编辑按「计划账户 + 字段 + 品种代码 + 外部账户」暂存，切换页签后仍保留。
   const dirty = new Map();
 
@@ -309,11 +311,29 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     return select;
   }
 
-  function nameCell(item) {
+  function indexSelect(item, options) {
+    const select = node("select", "plan-category-select plan-index-select");
+    select.dataset.index = "1";
+    select.dataset.code = item.code;
+    select.setAttribute("aria-label", `${item.name}跟踪指数`);
+    const current = String(item.index_name ?? "").trim();
+    const choices = [...options];
+    if (!choices.some(option => option.value === current)) {
+      choices.push({ value: current, label: current || "无指数" });
+    }
+    for (const option of choices) {
+      select.append(new Option(option.label, option.value));
+    }
+    select.value = current;
+    return select;
+  }
+
+  function nameCell(item, indexOptions = null) {
     const cell = node("td", "l account-name");
     cell.append(node("strong", "", item.name), node("small", "hint", item.code));
     if (!item.in_snapshot) cell.append(node("span", "efund-tag warn-tag", "当前快照中无"));
     cell.append(categorySelect(item));
+    if (indexOptions) cell.append(indexSelect(item, indexOptions));
     const actions = node("div", "plan-name-actions");
     actions.append(actionButton("关联外部", "link", item.code));
     cell.append(actions);
@@ -382,10 +402,57 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     nodes.itemHead.replaceChildren(row);
   }
 
+  function itemRow(plan, item, hasBase, indexOptions = null) {
+    const row = node("tr");
+    row.append(nameCell(item, indexOptions));
+    row.append(holdingCell(item));
+    const targetCell = node("td", "num");
+    const targetOriginal = item.target_units ?? "";
+    targetCell.append(inlineForm("target",
+      stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
+      item.code, item.name, `${item.name}目标份数`, plan.account_id));
+    row.append(targetCell);
+    row.append(myCell(item, plan.account_id));
+    row.append(externalCell(item, plan.account_id));
+    row.append(numCell(formatUnits(item.total_units), "strong"));
+    row.append(gapCell(item, hasBase));
+    return row;
+  }
+
+  function renderIndexHeader(group) {
+    const header = node("tr", "plan-category-row plan-index-row");
+    const cell = node("td");
+    cell.colSpan = 7;
+    cell.append(node("span", "plan-category-name", group.label || planIndexLabel(group.index_name)));
+    cell.append(node("span", "plan-category-sum",
+      `合计 ${formatUnits(group.total_units)} 份 · 目标 ${formatUnits(group.target_units)} 份`));
+    const gap = gapState(group.gap_units);
+    cell.append(node("span", `plan-category-sum plan-gap plan-gap-${gap.kind}`, `差额 ${gap.label}`));
+    cell.append(node("span", "plan-category-sum", `持仓 ${money(group.market_value_cents)}`));
+    if (Number.isFinite(group.percent)) {
+      const percent = group.percent.toLocaleString("zh-CN", { maximumFractionDigits: 2 });
+      cell.append(node("span", "plan-category-sum", `完成度 ${percent}%`));
+    }
+    header.append(cell);
+    return header;
+  }
+
   function renderItems(plan) {
     const hasBase = plan.base_units != null;
     renderHead();
     nodes.rows.replaceChildren();
+    if (viewMode === "index") {
+      const groups = groupPlanItemsByIndex(plan.items, plan.index_groups);
+      nodes.itemsEmpty.hidden = groups.length > 0;
+      const options = planIndexOptions(plans, plan);
+      for (const group of groups) {
+        nodes.rows.append(renderIndexHeader(group));
+        for (const item of group.items) {
+          nodes.rows.append(itemRow(plan, item, hasBase, options));
+        }
+      }
+      return;
+    }
     const groups = groupPlanItems(plan.items);
     nodes.itemsEmpty.hidden = groups.length > 0;
     for (const group of groups) {
@@ -399,26 +466,25 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       header.append(cell);
       nodes.rows.append(header);
       for (const item of group.items) {
-        const row = node("tr");
-        row.append(nameCell(item));
-        row.append(holdingCell(item));
-        const targetCell = node("td", "num");
-        const targetOriginal = item.target_units ?? "";
-        targetCell.append(inlineForm("target",
-          stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
-          item.code, item.name, `${item.name}目标份数`, plan.account_id));
-        row.append(targetCell);
-        row.append(myCell(item, plan.account_id));
-        row.append(externalCell(item, plan.account_id));
-        row.append(numCell(formatUnits(item.total_units), "strong"));
-        row.append(gapCell(item, hasBase));
-        nodes.rows.append(row);
+        nodes.rows.append(itemRow(plan, item, hasBase));
       }
     }
   }
 
+  function renderViewToggle() {
+    for (const button of nodes.viewToggle.querySelectorAll("[data-view-mode]")) {
+      const on = button.dataset.viewMode === viewMode;
+      button.classList.toggle("on", on);
+      button.setAttribute("aria-pressed", on ? "true" : "false");
+    }
+    nodes.itemsSub.textContent = viewMode === "index"
+      ? "按跟踪指数分组，组内目标份数从大到小"
+      : "按类别分组，组内目标份数从大到小";
+  }
+
   function render() {
     renderSetup();
+    renderViewToggle();
     nodes.tabs.replaceChildren();
     const hasPlans = plans.length > 0;
     nodes.tabs.hidden = !hasPlans;
@@ -605,20 +671,44 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (item) openLink(plan, item);
   });
 
+  nodes.viewToggle.addEventListener("click", event => {
+    const button = event.target.closest("[data-view-mode]");
+    if (!button) return;
+    viewMode = button.dataset.viewMode === "index" ? "index" : "category";
+    render();
+  });
+
   nodes.rows.addEventListener("change", event => {
-    const select = event.target.closest("[data-category]");
-    if (!select) return;
+    const category = event.target.closest("[data-category]");
+    const index = event.target.closest("[data-index]");
+    if (!category && !index) return;
     if (busy) {
-      // run() 会静默跳过进行中的写入；先把下拉框还原，避免显示未保存的类别。
-      const item = currentPlan()?.items.find(entry => entry.code === select.dataset.code);
-      select.value = String(item?.category ?? 0);
-      showStatus("正在保存，请稍后再改类别", "error");
+      // run() 会静默跳过进行中的写入；先把下拉框还原，避免显示未保存的选择。
+      const item = currentPlan()?.items.find(entry => entry.code === (category || index).dataset.code);
+      if (category) {
+        category.value = String(item?.category ?? 0);
+        showStatus("正在保存，请稍后再改类别", "error");
+      } else {
+        index.value = String(item?.index_name ?? "");
+        showStatus("正在保存，请稍后再改跟踪指数", "error");
+      }
       return;
     }
+    if (category) {
+      const value = Number(category.value);
+      void run(async () => {
+        await call("PlanService.SetCategory", category.dataset.code, value);
+        await reload();
+        showStatus(`已更新 ${category.dataset.code} 的类别`);
+      });
+      return;
+    }
+    const value = index.value;
+    const code = index.dataset.code;
     void run(async () => {
-      await call("PlanService.SetCategory", select.dataset.code, Number(select.value));
+      await call("PlanService.SetIndex", code, value);
       await reload();
-      showStatus(`已更新 ${select.dataset.code} 的类别`);
+      showStatus(value ? `已更新 ${code} 的跟踪指数` : `已清除 ${code} 的跟踪指数`);
     });
   });
 
@@ -692,6 +782,8 @@ export function planNodeIDs() {
     accountAdd: byID("plan-account-add"),
     accountEdit: byID("plan-account-edit"),
     itemsPanel: byID("plan-items-panel"),
+    viewToggle: byID("plan-view-toggle"),
+    itemsSub: byID("plan-items-sub"),
     itemHead: byID("plan-item-head"),
     rows: byID("plan-item-rows"),
     itemsEmpty: byID("plan-items-empty"),
