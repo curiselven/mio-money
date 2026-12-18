@@ -40,10 +40,11 @@ const (
 	MaxCashFlowBatch = 500
 	// MaxCashFlowCents caps one record at 10 billion yuan, far below int64
 	// overflow even for a full batch.
-	MaxCashFlowCents         = 1_000_000_000_000
-	maxCashFlowCategoryRunes = 40
-	maxCashFlowNoteRunes     = 200
-	maxCashFlowMemberRunes   = 30
+	MaxCashFlowCents           = 1_000_000_000_000
+	maxCashFlowCategoryRunes   = 40
+	maxCashFlowNoteRunes       = 200
+	maxCashFlowMemberRunes     = 30
+	maxCashFlowExternalIDRunes = 160
 )
 
 var cashFlowMonthPattern = regexp.MustCompile(`^\d{4}-(0[1-9]|1[0-2])$`)
@@ -62,12 +63,14 @@ type CashFlow struct {
 	AmountCents int64             `json:"amount_cents"`
 	Note        string            `json:"note,omitempty"`
 	Source      string            `json:"source"`
+	ExternalID  string            `json:"external_id,omitempty"`
 	CreatedAt   time.Time         `json:"created_at"`
 	UpdatedAt   time.Time         `json:"updated_at"`
 }
 
 // CashFlowInput is one submitted record. Source and timestamps are set by the
-// service.
+// service. ExternalID is set by CSV bill import so a repeated import skips the
+// same order; manual submissions leave it empty.
 type CashFlowInput struct {
 	Month       string `json:"month"`
 	OccurredOn  string `json:"occurred_on,omitempty"`
@@ -76,6 +79,15 @@ type CashFlowInput struct {
 	Category    string `json:"category"`
 	AmountCents int64  `json:"amount_cents"`
 	Note        string `json:"note,omitempty"`
+	ExternalID  string `json:"external_id,omitempty"`
+}
+
+// CashFlowImportResult is the outcome of one import batch. Imported holds the
+// rows actually written; Duplicates counts rows skipped because they matched an
+// existing record or an earlier row in the same batch.
+type CashFlowImportResult struct {
+	Imported   []CashFlow `json:"imported"`
+	Duplicates int        `json:"duplicates"`
 }
 
 // SubmitCashFlowsInput writes a batch of records from one source.
@@ -251,19 +263,39 @@ func validateCashFlowInput(in CashFlowInput, resolveMember func(string) (string,
 	if err != nil {
 		return CashFlow{}, err
 	}
+	externalID, err := validateCashFlowText("external_id", in.ExternalID, maxCashFlowExternalIDRunes, false)
+	if err != nil {
+		return CashFlow{}, err
+	}
 	return CashFlow{
 		Month: month, OccurredOn: occurredOn, Member: member, Direction: direction,
-		Category: category, AmountCents: in.AmountCents, Note: note,
+		Category: category, AmountCents: in.AmountCents, Note: note, ExternalID: externalID,
 	}, nil
+}
+
+// cashFlowExternalKey identifies an imported order. It combines the order id
+// with direction and amount because a refund can share the original order
+// number; a repeated import of the same file produces the same keys.
+func cashFlowExternalKey(row CashFlow) string {
+	return "id\x00" + row.ExternalID + "\x00" + string(row.Direction) + "\x00" + fmt.Sprint(row.AmountCents)
+}
+
+// cashFlowCompositeKey identifies a bank row without an order number by the
+// exact fields the import would write.
+func cashFlowCompositeKey(row CashFlow) string {
+	return "row\x00" + row.OccurredOn + "\x00" + fmt.Sprint(row.AmountCents) + "\x00" +
+		string(row.Direction) + "\x00" + strings.ToLower(row.Member) + "\x00" +
+		row.Category + "\x00" + row.Note
 }
 
 func validateCashFlowSource(value string) (string, error) {
 	return validateIndexSource(value)
 }
 
-// SubmitCashFlows validates the whole batch, then writes it in one
-// transaction. A rejected item leaves nothing written.
-func (s *Service) SubmitCashFlows(ctx context.Context, in SubmitCashFlowsInput) ([]CashFlow, error) {
+// prepareCashFlowRows validates every item of a batch and fills the service
+// owned fields. Both SubmitCashFlows and ImportCashFlows use it so a rejected
+// item never leaves a partial batch.
+func (s *Service) prepareCashFlowRows(ctx context.Context, in SubmitCashFlowsInput) ([]CashFlow, error) {
 	source, err := validateCashFlowSource(in.Source)
 	if err != nil {
 		return nil, err
@@ -291,10 +323,70 @@ func (s *Service) SubmitCashFlows(ctx context.Context, in SubmitCashFlowsInput) 
 		row.UpdatedAt = now
 		rows[i] = row
 	}
+	return rows, nil
+}
+
+// SubmitCashFlows validates the whole batch, then writes it in one
+// transaction. A rejected item leaves nothing written.
+func (s *Service) SubmitCashFlows(ctx context.Context, in SubmitCashFlowsInput) ([]CashFlow, error) {
+	rows, err := s.prepareCashFlowRows(ctx, in)
+	if err != nil {
+		return nil, err
+	}
 	if err := s.repo.InsertCashFlows(ctx, rows); err != nil {
 		return nil, err
 	}
 	return rows, nil
+}
+
+// ImportCashFlows validates a bill batch like SubmitCashFlows, then skips rows
+// that already exist. Rows with an order id match on (external_id, direction,
+// amount_cents); rows without one match on the full imported tuple. Skipped
+// rows are counted, not written, so importing the same file twice writes
+// nothing the second time.
+func (s *Service) ImportCashFlows(ctx context.Context, in SubmitCashFlowsInput) (*CashFlowImportResult, error) {
+	rows, err := s.prepareCashFlowRows(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.repo.ListCashFlows(ctx, CashFlowQuery{})
+	if err != nil {
+		return nil, err
+	}
+	seenExternal := map[string]bool{}
+	seenComposite := map[string]bool{}
+	for _, row := range existing {
+		if row.ExternalID != "" {
+			seenExternal[cashFlowExternalKey(row)] = true
+		}
+		seenComposite[cashFlowCompositeKey(row)] = true
+	}
+	kept := make([]CashFlow, 0, len(rows))
+	duplicates := 0
+	for _, row := range rows {
+		if row.ExternalID != "" {
+			key := cashFlowExternalKey(row)
+			if seenExternal[key] {
+				duplicates++
+				continue
+			}
+			seenExternal[key] = true
+		} else {
+			key := cashFlowCompositeKey(row)
+			if seenComposite[key] {
+				duplicates++
+				continue
+			}
+			seenComposite[key] = true
+		}
+		kept = append(kept, row)
+	}
+	if len(kept) > 0 {
+		if err := s.repo.InsertCashFlows(ctx, kept); err != nil {
+			return nil, err
+		}
+	}
+	return &CashFlowImportResult{Imported: kept, Duplicates: duplicates}, nil
 }
 
 func validateCashFlowQuery(q CashFlowQuery) (CashFlowQuery, error) {
@@ -423,6 +515,7 @@ func (s *Service) UpdateCashFlow(ctx context.Context, id string, in CashFlowInpu
 	}
 	merged.ID = current.ID
 	merged.Source = current.Source
+	merged.ExternalID = current.ExternalID
 	merged.CreatedAt = current.CreatedAt
 	merged.UpdatedAt = s.now().UTC()
 	if err := s.repo.UpdateCashFlow(ctx, &merged); err != nil {

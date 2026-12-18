@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 10
+const ExportFormatVersion = 11
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are

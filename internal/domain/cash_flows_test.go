@@ -55,6 +55,9 @@ func TestSubmitCashFlowsValidatesWholeBatch(t *testing.T) {
 			cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", domain.MaxCashFlowCents+1)}}, "amount_cents"},
 		{"unknown member", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
 			cashFlowInput("2026-11", "示例成员X", domain.CashFlowExpense, "生活", 1)}}, "不存在"},
+		{"external id too long", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{{
+			Month: "2026-11", Member: "示例成员A", Direction: "expense", Category: "生活", AmountCents: 1,
+			ExternalID: strings.Repeat("x", 161)}}}, "external_id"},
 		{"second item bad", domain.SubmitCashFlowsInput{Source: "手动", Items: []domain.CashFlowInput{
 			valid, cashFlowInput("2026-11", "示例成员A", domain.CashFlowExpense, "生活", -1)}}, "items[1]"},
 	} {
@@ -226,5 +229,127 @@ func TestSubmitCashFlowsBatchLimit(t *testing.T) {
 	if _, err := svc.SubmitCashFlows(context.Background(), domain.SubmitCashFlowsInput{Source: "手动", Items: items}); err == nil ||
 		!strings.Contains(err.Error(), "500") {
 		t.Fatalf("batch limit error = %v", err)
+	}
+}
+
+// 重复导入同一批账单不再写入；有单号的行按 (单号, 方向, 金额) 判重，
+// 没有单号的银行行按完整字段判重。
+func TestImportCashFlowsSkipsDuplicates(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	batch := domain.SubmitCashFlowsInput{Source: "微信账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+			Category: "商户消费", AmountCents: 1_250, Note: "虚构超市 虚构商品", ExternalID: "wechat:42001"},
+		{Month: "2026-11", OccurredOn: "2026-11-09", Member: "示例成员A", Direction: "income",
+			Category: "微信红包", AmountCents: 10_000, Note: "示例好友", ExternalID: "wechat:42002"},
+		{Month: "2026-11", OccurredOn: "2026-11-10", Member: "示例成员A", Direction: "expense",
+			Category: "生活", AmountCents: 500, Note: "无单号"},
+		{Month: "2026-11", OccurredOn: "2026-11-10", Member: "示例成员A", Direction: "expense",
+			Category: "生活", AmountCents: 500, Note: "无单号"},
+	}}
+
+	first, err := svc.ImportCashFlows(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Imported) != 3 || first.Duplicates != 1 {
+		t.Fatalf("first import = imported %d duplicates %d", len(first.Imported), first.Duplicates)
+	}
+	if first.Imported[0].Source != "微信账单" || first.Imported[0].ExternalID != "wechat:42001" {
+		t.Fatalf("imported row = %+v", first.Imported[0])
+	}
+
+	second, err := svc.ImportCashFlows(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Imported) != 0 || second.Duplicates != 4 {
+		t.Fatalf("second import = imported %d duplicates %d", len(second.Imported), second.Duplicates)
+	}
+
+	// 同一单号但方向或金额不同（退款）是另一笔，不按单号吞掉。
+	refund, err := svc.ImportCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "微信账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", OccurredOn: "2026-11-11", Member: "示例成员A", Direction: "income",
+			Category: "商户消费", AmountCents: 1_250, Note: "虚构超市 退款", ExternalID: "wechat:42001"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(refund.Imported) != 1 || refund.Duplicates != 0 {
+		t.Fatalf("refund import = %+v", refund)
+	}
+
+	// 无单号行改动任一字段就是新记录。
+	changed, err := svc.ImportCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "银行账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", OccurredOn: "2026-11-10", Member: "示例成员A", Direction: "expense",
+			Category: "生活", AmountCents: 500, Note: "不同备注"},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed.Imported) != 1 || changed.Duplicates != 0 {
+		t.Fatalf("changed import = %+v", changed)
+	}
+
+	list, err := svc.ListCashFlows(ctx, domain.CashFlowQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 5 {
+		t.Fatalf("stored rows = %d, want 5", len(list.Items))
+	}
+	externalIDs := 0
+	for _, row := range list.Items {
+		if row.ExternalID != "" {
+			externalIDs++
+		}
+	}
+	if externalIDs != 3 {
+		t.Fatalf("external ids stored = %d, want 3", externalIDs)
+	}
+}
+
+// 导入沿用整批校验：成员不存在或字段非法时一条都不写。
+func TestImportCashFlowsValidatesWholeBatch(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	_, err := svc.ImportCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "微信账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+			Category: "商户消费", AmountCents: 100, ExternalID: "wechat:1"},
+		{Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员X", Direction: "expense",
+			Category: "商户消费", AmountCents: 100, ExternalID: "wechat:2"},
+	}})
+	if err == nil || !strings.Contains(err.Error(), "items[1]") {
+		t.Fatalf("error = %v", err)
+	}
+	list, err := svc.ListCashFlows(ctx, domain.CashFlowQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("failed import wrote rows: %+v", list.Items)
+	}
+}
+
+// 编辑手工字段不改变导入时记录的外部单号。
+func TestUpdateCashFlowPreservesExternalID(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	result, err := svc.ImportCashFlows(ctx, domain.SubmitCashFlowsInput{Source: "微信账单", Items: []domain.CashFlowInput{{
+		Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+		Category: "商户消费", AmountCents: 1_250, ExternalID: "wechat:42001",
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := svc.UpdateCashFlow(ctx, result.Imported[0].ID, domain.CashFlowInput{
+		Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+		Category: "餐饮", AmountCents: 1_250,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.ExternalID != "wechat:42001" || updated.Category != "餐饮" {
+		t.Fatalf("updated = %+v", updated)
 	}
 }

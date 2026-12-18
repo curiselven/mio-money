@@ -184,3 +184,41 @@ func TestFamilyMemberRenameAndDeleteCarryCashFlows(t *testing.T) {
 		t.Fatal("member with cash flow rows must not be deleted")
 	}
 }
+
+// 外部单号随记录读写，非空单号唯一，空单号的手工记录不限条数。
+func TestCashFlowExternalIDRoundTripAndUnique(t *testing.T) {
+	ctx := context.Background()
+	st, err := Open(filepath.Join(t.TempDir(), "cash_ext.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	insertCashFlowFixture(t, st, domain.CashFlow{
+		ID: "cf_ext", Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A",
+		Direction: domain.CashFlowExpense, Category: "生活", AmountCents: 1_250,
+		Source: "微信账单", ExternalID: "wechat:42001",
+	})
+	got, err := st.GetCashFlow(ctx, "cf_ext")
+	if err != nil || got == nil || got.ExternalID != "wechat:42001" {
+		t.Fatalf("get = %+v, %v", got, err)
+	}
+	now := time.Now().UTC()
+	if err := st.InsertCashFlows(ctx, []domain.CashFlow{{
+		ID: "cf_dup", Month: "2026-11", Member: "示例成员A", Direction: domain.CashFlowExpense,
+		Category: "生活", AmountCents: 1_250, Source: "微信账单", ExternalID: "wechat:42001",
+		CreatedAt: now, UpdatedAt: now,
+	}}); err == nil {
+		t.Fatal("duplicate external_id was accepted")
+	}
+	for _, id := range []string{"cf_manual_1", "cf_manual_2"} {
+		insertCashFlowFixture(t, st, domain.CashFlow{
+			ID: id, Month: "2026-11", Member: "示例成员A",
+			Direction: domain.CashFlowExpense, Category: "生活", AmountCents: 100,
+		})
+	}
+	rows, err := st.ListCashFlows(ctx, domain.CashFlowQuery{})
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("rows = %+v, %v", rows, err)
+	}
+}

@@ -60,7 +60,7 @@ func TestIndexDailyMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowsSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if quotes, err := st.ListIndexQuotes(ctx, "沪深300"); err != nil || len(quotes) != 1 {

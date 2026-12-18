@@ -35,13 +35,28 @@ type CashFlowFormInput struct {
 	Category    string `json:"category"`
 	AmountCents int64  `json:"amount_cents"`
 	Note        string `json:"note,omitempty"`
+	ExternalID  string `json:"external_id,omitempty"`
 }
 
 func (f CashFlowFormInput) domainInput() domain.CashFlowInput {
 	return domain.CashFlowInput{
 		Month: f.Month, OccurredOn: f.OccurredOn, Member: f.Member,
 		Direction: f.Direction, Category: f.Category, AmountCents: f.AmountCents, Note: f.Note,
+		ExternalID: f.ExternalID,
 	}
+}
+
+// CashFlowImportInput is one bill-import batch from the desktop page. The
+// browser chunks large files into batches of at most 500 rows.
+type CashFlowImportInput struct {
+	Source string              `json:"source"`
+	Items  []CashFlowFormInput `json:"items"`
+}
+
+// CashFlowImportResult reports what an import batch wrote and skipped.
+type CashFlowImportResult struct {
+	Imported   int `json:"imported"`
+	Duplicates int `json:"duplicates"`
 }
 
 type CashFlowPage struct {
@@ -94,4 +109,22 @@ func (s *CashFlowService) Save(in CashFlowFormInput) (*domain.CashFlow, error) {
 
 func (s *CashFlowService) Delete(id string) error {
 	return s.svc.DeleteCashFlow(context.Background(), id)
+}
+
+// Import writes one batch of parsed bill rows. Validation and duplicate
+// skipping live in the domain service so the desktop and MCP rules stay
+// identical; already imported rows are counted as duplicates instead of
+// failing the batch.
+func (s *CashFlowService) Import(in CashFlowImportInput) (*CashFlowImportResult, error) {
+	items := make([]domain.CashFlowInput, len(in.Items))
+	for i, item := range in.Items {
+		items[i] = item.domainInput()
+	}
+	result, err := s.svc.ImportCashFlows(context.Background(), domain.SubmitCashFlowsInput{
+		Source: in.Source, Items: items,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &CashFlowImportResult{Imported: len(result.Imported), Duplicates: result.Duplicates}, nil
 }

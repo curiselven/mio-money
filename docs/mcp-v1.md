@@ -246,7 +246,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0027 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`），`set_index_code`、`submit_cash_flows`、`update_cash_flow` 和 `delete_cash_flow` 只在可写服务中提供。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0028 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow` 和 `delete_cash_flow` 只在可写服务中提供。
 
 ### 指数行情
 
@@ -347,7 +347,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 ### 家庭收支
 
-收支是主人自己记的家庭现金流，和资产快照分开：快照回答「有多少钱」，收支回答「这个月赚了多少、花了多少、钱花在哪」。当前是轻量的月度汇总版，按「一条记录一笔」保存（表 `cash_flows`），`month` 是归属月，`occurred_on` 预留给以后逐笔流水和 CSV 导入。
+收支是主人自己记的家庭现金流，和资产快照分开：快照回答「有多少钱」，收支回答「这个月赚了多少、花了多少、钱花在哪」。当前是轻量的月度汇总版，按「一条记录一笔」保存（表 `cash_flows`），`month` 是归属月，`occurred_on` 是实际发生日期；桌面端「导入账单」可从微信、支付宝或银行导出的 CSV 写入逐笔记录。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -359,12 +359,15 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | category | string | 类别自由文本，去空格后非空，最多 40 字；界面给常用建议 |
 | amount_cents | integer | 金额，正整数分，上限 1,000,000,000,000 分（100 亿元） |
 | note | string | 备注，可空，最多 200 字 |
-| source | string | 数据来源，由服务写入；桌面端为 `manual` |
+| source | string | 数据来源，由服务写入；手工记录为 `manual`，账单导入为 `微信账单`、`支付宝账单` 或 `银行账单` |
+| external_id | string \| null | CSV 账单导入的外部单号（`来源:单号`，例如 `wechat:4200...`），用于重复导入去重；手工记录和 MCP 写入为空 |
 | created_at / updated_at | datetime | 服务写入 |
 
 **内部转账的口径。** `direction: "transfer"` 表示家庭内部资金往来（例如给秋宝的账户转 5,000）。它照常保存、照常列在明细里，但**任何汇总都不把它算进收入、支出或结余**，只在 `transfer_cents` 里单独合计。把它记成支出会让家庭支出虚高，记成收入会虚增收入，两种都会让储蓄率失真。MVP 只记转出方 `member`，类别建议填「内部转账」；转入方放在 `note` 里。以后需要时可以加 `counterpart_member`，不用改现有行。
 
 整批写入前先整体校验：`source` 非空、`items` 非空且不超过 500 条、月份格式、`occurred_on` 合法且属于该月、`direction` 枚举、`category` 去空格后非空、`amount_cents` 为正且不超上限、`member` 存在于 `family_members`。任一项不合法时整批拒绝，错误信息以 `items[i]` 指出位置，一条都不会写入。`update_cash_flow` 用同一套校验，`id` 不存在时返回明确错误。
+
+桌面端「导入账单」在浏览器解析 CSV 后按 500 条分批走同一套校验写入，并跳过已有记录：有外部单号的行按 (单号, 方向, 金额) 判重，没有单号的银行行按 (日期, 金额, 方向, 成员, 类别, 备注) 判重。`submit_cash_flows` 不做去重，手工录入和 Agent 写入仍可提交完全相同的两笔。
 
 写入示例：
 

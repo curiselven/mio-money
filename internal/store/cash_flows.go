@@ -13,8 +13,27 @@ import (
 // at least this version.
 const CashFlowsSchemaVersion = 27
 
+// CashFlowExternalIDSchemaVersion is the migration that adds external_id to
+// cash_flows so CSV bill imports can skip rows that were imported before.
+const CashFlowExternalIDSchemaVersion = 28
+
 const selectCashFlow = `SELECT id, month, COALESCE(occurred_on, ''), member, direction, category,
-	amount_cents, note, source, created_at, updated_at FROM cash_flows`
+	amount_cents, note, source, external_id, created_at, updated_at FROM cash_flows`
+
+// selectCashFlowLegacy reads a database that has not yet applied migration
+// 0028, which read-only clients may still open. external_id is reported empty.
+const selectCashFlowLegacy = `SELECT id, month, COALESCE(occurred_on, ''), member, direction, category,
+	amount_cents, note, source, '' AS external_id, created_at, updated_at FROM cash_flows`
+
+// cashFlowSelect picks the external_id-aware query when the schema has the
+// column, so a read-only client can still list rows from a version 27 database.
+func (s *Store) cashFlowSelect(ctx context.Context) string {
+	version, err := s.SchemaVersion(ctx)
+	if err == nil && version >= CashFlowExternalIDSchemaVersion {
+		return selectCashFlow
+	}
+	return selectCashFlowLegacy
+}
 
 // InsertCashFlows writes every record in one transaction. The service has
 // already validated the whole batch.
@@ -28,8 +47,8 @@ func (s *Store) InsertCashFlows(ctx context.Context, rows []domain.CashFlow) err
 	}
 	defer tx.Rollback()
 	statement, err := tx.PrepareContext(ctx, `INSERT INTO cash_flows
-		(id, month, occurred_on, member, direction, category, amount_cents, note, source, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		(id, month, occurred_on, member, direction, category, amount_cents, note, source, external_id, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -37,7 +56,7 @@ func (s *Store) InsertCashFlows(ctx context.Context, rows []domain.CashFlow) err
 	for _, row := range rows {
 		if _, err := statement.ExecContext(ctx,
 			row.ID, row.Month, nullableText(row.OccurredOn), row.Member, string(row.Direction),
-			row.Category, row.AmountCents, row.Note, row.Source,
+			row.Category, row.AmountCents, row.Note, row.Source, row.ExternalID,
 			formatTime(row.CreatedAt), formatTime(row.UpdatedAt)); err != nil {
 			return err
 		}
@@ -48,7 +67,7 @@ func (s *Store) InsertCashFlows(ctx context.Context, rows []domain.CashFlow) err
 // ListCashFlows returns the filtered records newest month first, then newest
 // creation, so the detail list reads as a ledger.
 func (s *Store) ListCashFlows(ctx context.Context, q domain.CashFlowQuery) ([]domain.CashFlow, error) {
-	query := selectCashFlow + ` WHERE 1 = 1`
+	query := s.cashFlowSelect(ctx) + ` WHERE 1 = 1`
 	args := []any{}
 	if q.FromMonth != "" {
 		query += ` AND month >= ?`
@@ -91,7 +110,7 @@ func (s *Store) ListCashFlows(ctx context.Context, q domain.CashFlowQuery) ([]do
 
 // GetCashFlow returns nil, nil when the record does not exist.
 func (s *Store) GetCashFlow(ctx context.Context, id string) (*domain.CashFlow, error) {
-	row, err := scanCashFlow(s.db.QueryRowContext(ctx, selectCashFlow+` WHERE id = ?`, id))
+	row, err := scanCashFlow(s.db.QueryRowContext(ctx, s.cashFlowSelect(ctx)+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -139,7 +158,8 @@ func scanCashFlow(row rowScanner) (*domain.CashFlow, error) {
 	var flow domain.CashFlow
 	var direction, created, updated string
 	if err := row.Scan(&flow.ID, &flow.Month, &flow.OccurredOn, &flow.Member, &direction,
-		&flow.Category, &flow.AmountCents, &flow.Note, &flow.Source, &created, &updated); err != nil {
+		&flow.Category, &flow.AmountCents, &flow.Note, &flow.Source, &flow.ExternalID,
+		&created, &updated); err != nil {
 		return nil, err
 	}
 	flow.Direction = domain.CashFlowDirection(direction)

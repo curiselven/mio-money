@@ -322,10 +322,22 @@
     { id: "cf_preview_13", month: "2026-09", member: "示例成员A", direction: "expense", category: "医疗", amount_cents: w(1600), note: "虚构体检", source: "manual" },
     { id: "cf_preview_14", month: "2026-09", member: "示例成员B", direction: "expense", category: "人情", amount_cents: w(2000), note: "虚构礼金", source: "manual" },
     { id: "cf_preview_15", month: "2026-10", member: "示例成员A", direction: "income", category: "工资", amount_cents: w(28000), note: "虚构月薪", source: "manual", occurred_on: "2026-10-10" },
-    { id: "cf_preview_16", month: "2026-10", member: "示例成员A", direction: "expense", category: "生活", amount_cents: w(7100), note: "虚构换季采购", source: "manual" },
+    { id: "cf_preview_16", month: "2026-10", member: "示例成员A", direction: "expense", category: "生活", amount_cents: w(7100), note: "虚构换季采购", source: "manual", external_id: "wechat:4200000000000000099" },
     { id: "cf_preview_17", month: "2026-10", member: "示例成员A", direction: "expense", category: "交通", amount_cents: w(980), note: "", source: "manual" },
     { id: "cf_preview_18", month: "2026-10", member: "示例成员B", direction: "transfer", category: "内部转账", amount_cents: w(3000), note: "家庭共同账户", source: "manual" },
   ];
+
+  const wechatImportSample = `微信支付账单明细,,,,,,,,
+微信昵称：[示例昵称],,,,,,,,
+,,,,,,,,
+----------------------微信支付账单明细列表--------------------,,,,,,,,
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+2026-10-05 12:30:45,商户消费,虚构超市,"虚构商品,大包装",支出,¥28.50,零钱,支付成功,4200000000000000101,1000000101,/
+2026-10-08 20:10:00,商户消费,虚构商店,虚构大件,支出,¥7100.00,零钱,支付成功,4200000000000000099,1000000099,/
+2026-10-10 09:00:00,微信红包,示例好友,/,收入,¥200.00,零钱,已存入零钱,4200000000000000102,/,/
+2026-10-12 18:20:00,零钱通转入,零钱通,转入零钱通,不计收支,¥50.00,零钱,支付成功,4200000000000000103,/,/
+2026-10-99 12:00:00,商户消费,虚构小店,虚构商品,支出,¥10.00,零钱,支付成功,4200000000000000104,1000000104,/
+`;
 
   function cashFlowTotals(items) {
     const totals = { income_cents: 0, expense_cents: 0, net_cents: 0, transfer_cents: 0, entries: items.length };
@@ -1847,6 +1859,46 @@
             cashFlows.splice(index, 1);
             return null;
           }
+          case "CashFlowService.Import": {
+            const input = args[0] || {};
+            let imported = 0;
+            let duplicates = 0;
+            const externalKey = row => `${row.external_id || ""}\u0000${row.direction || ""}\u0000${Number(row.amount_cents) || 0}`;
+            const compositeKey = row => `${row.occurred_on || ""}\u0000${Number(row.amount_cents) || 0}\u0000${row.direction || ""}\u0000${String(row.member || "").trim().toLowerCase()}\u0000${row.category || ""}\u0000${row.note || ""}`;
+            const existingExternal = new Set(cashFlows.filter(row => row.external_id).map(externalKey));
+            const existingComposite = new Set(cashFlows.map(compositeKey));
+            for (const item of input.items || []) {
+              if (!item.month || !/^\d{4}-(0[1-9]|1[0-2])$/.test(item.month)) throw new Error("month 不是合法月份，格式为 YYYY-MM");
+              if (!String(item.category || "").trim()) throw new Error("category 不能为空");
+              if (!(item.amount_cents > 0)) throw new Error("amount_cents 须为正整数（分）");
+              if (!familyMembers.some(member => member.name === item.member)) throw new Error(`成员 "${item.member}" 不存在`);
+              if (item.external_id) {
+                const key = externalKey(item);
+                if (existingExternal.has(key)) {
+                  duplicates += 1;
+                  continue;
+                }
+                existingExternal.add(key);
+              } else {
+                const key = compositeKey(item);
+                if (existingComposite.has(key)) {
+                  duplicates += 1;
+                  continue;
+                }
+                existingComposite.add(key);
+              }
+              const created = {
+                id: "cf_preview_" + (cashFlows.length + 1), month: item.month,
+                occurred_on: item.occurred_on || "", member: item.member, direction: item.direction,
+                category: item.category, amount_cents: item.amount_cents, note: item.note || "",
+                source: input.source || "导入", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+              };
+              if (item.external_id) created.external_id = item.external_id;
+              cashFlows.push(created);
+              imported += 1;
+            }
+            return { imported, duplicates };
+          }
           case "PlanService.Plans":
             return planProgress;
           case "PlanService.IndexBoard":
@@ -2060,11 +2112,28 @@
         }
       } else if (page === "cash-flows" || page === "cash-flows-empty" || page === "cash-flows-add"
         || page === "cash-flows-add-error" || page === "cash-flows-member" || page === "cash-flows-detail"
-        || page === "cash-flows-delete") {
+        || page === "cash-flows-delete" || page === "cash-flows-import" || page === "cash-flows-import-done") {
         await openPage("cash-flows");
         await waitFor(() => document.querySelector("#cash-flow-cards .kpi"));
         if (page === "cash-flows-empty") {
           await waitFor(() => document.querySelector("#cash-flow-list-empty:not([hidden])"));
+        } else if (page === "cash-flows-import" || page === "cash-flows-import-done") {
+          document.getElementById("cash-flow-import").click();
+          await waitFor(() => document.getElementById("cash-flow-import-dialog").open
+            && document.querySelector("#cash-flow-import-member option"));
+          const input = document.getElementById("cash-flow-import-file");
+          const file = new File([wechatImportSample], "微信支付账单_2026-10.csv", { type: "text/csv" });
+          const transfer = new DataTransfer();
+          transfer.items.add(file);
+          input.files = transfer.files;
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          await waitFor(() => !document.getElementById("cash-flow-import-result").hidden
+            && document.getElementById("cash-flow-import-summary").textContent.includes("可导入 2 条"));
+          if (page === "cash-flows-import-done") {
+            document.getElementById("cash-flow-import-submit").click();
+            await waitFor(() => !document.getElementById("cash-flow-import-dialog").open
+              && document.getElementById("status").textContent === "已导入 2 条，跳过 3 条");
+          }
         } else if (page === "cash-flows-add" || page === "cash-flows-add-error") {
           document.getElementById("cash-flow-add").click();
           await waitFor(() => document.getElementById("cash-flow-dialog").open

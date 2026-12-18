@@ -123,14 +123,19 @@ func TestReadOnlyAcceptsIndexCodesSchema(t *testing.T) {
 	}
 }
 
-// 只读 CLI 接受含 cash_flows 的最新迁移 0027。
+// 只读 CLI 接受含 cash_flows 的迁移 0027 和含 external_id 的最新迁移 0028。
 func TestReadOnlyAcceptsCashFlowsSchema(t *testing.T) {
-	st, err := OpenReadOnly(writeSchemaDB(t, CashFlowsSchemaVersion, true))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	if err := st.CheckReadOnlySchema(t.Context()); err != nil {
-		t.Fatal(err)
+	for _, version := range []int{CashFlowsSchemaVersion, CashFlowExternalIDSchemaVersion} {
+		st, err := OpenReadOnly(writeSchemaDB(t, version, true))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.CheckReadOnlySchema(t.Context()); err != nil {
+			st.Close()
+			t.Fatal(err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

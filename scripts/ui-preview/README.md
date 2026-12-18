@@ -47,6 +47,8 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=cash-flows-add-error`（金额填 0 时就近显示「金额须为正数，最多两位小数」）
 - `?page=cash-flows-member`（成员筛选切到示例成员B，卡片、趋势、类别和明细一起刷新）
 - `?page=cash-flows-delete`（删除记录的二次确认弹窗）
+- `?page=cash-flows-import`（导入账单弹窗：选择微信账单 CSV 后展示来源、可导入/跳过/重复/无法解析统计和前几条明细）
+- `?page=cash-flows-import-done`（确认导入后的结果提示与刷新后的页面）
 - `?page=indexes`（指数情况：按 指数 | 行情 | 估值 | 近5年位置 | 持有 分组的 11 列表格，两行表头吸顶，名称旁显示指数代码；数据覆盖长名称、双计划持有、目标或持有为 0、债券无估值、整行无行情等真实形态；表下带未设指数品种的对账块，整行无行情的指数标「暂无行情」并在页头显示数量；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=indexes-scrolled`（把表格滚到中段，确认两行表头仍然吸顶）
 - `?page=indexes-narrow`（900px 窄窗口，表格在卡片内横向滚动、不挤压数字；截图为 `indexes-narrow.png`）

@@ -3,6 +3,12 @@ import {
   cashFlowRange, cashFlowRangeLabel, cashFlowRangePresets, cashFlowRow, categoryBreakdown,
   centsToYuanText, currentMonth, directionLabel, formatMoney, monthSummaryRows,
 } from "./cash_flows.mjs";
+import {
+  cashFlowImportBatches, decodeCsvBytes, defaultImportMember, parseCashFlowCsv,
+  previewCashFlowImport,
+} from "./cash_flow_import.mjs";
+
+const maxImportFileBytes = 32 * 1024 * 1024;
 
 const node = (tag, className = "", textContent = undefined) => {
   const element = document.createElement(tag);
@@ -59,6 +65,20 @@ export function cashFlowNodeIDs() {
     formError: byID("cash-flow-form-error"),
     submit: byID("cash-flow-submit"),
     categoryList: byID("cash-flow-categories"),
+    importButton: byID("cash-flow-import"),
+    importDialog: byID("cash-flow-import-dialog"),
+    importForm: byID("cash-flow-import-form"),
+    importFile: byID("cash-flow-import-file"),
+    importFileName: byID("cash-flow-import-file-name"),
+    importMember: byID("cash-flow-import-member"),
+    importSource: byID("cash-flow-import-source"),
+    importError: byID("cash-flow-import-error"),
+    importResult: byID("cash-flow-import-result"),
+    importSummary: byID("cash-flow-import-summary"),
+    importErrors: byID("cash-flow-import-errors"),
+    importPreview: byID("cash-flow-import-preview"),
+    importPreviewRows: byID("cash-flow-import-preview-rows"),
+    importSubmit: byID("cash-flow-import-submit"),
     deleteDialog: byID("cash-flow-delete-dialog"),
     deleteText: byID("cash-flow-delete-text"),
     deleteError: byID("cash-flow-delete-error"),
@@ -74,6 +94,14 @@ export function bindCashFlows(nodes, call, showStatus, errorText) {
   let editing = null;
   let deleting = null;
   let busy = false;
+  let importText = "";
+  let importParsed = null;
+  let importPreview = null;
+  let importExisting = [];
+  let importExistingError = "";
+  let importExistingPromise = Promise.resolve();
+  let importBusy = false;
+  let importFileSeq = 0;
 
   const form = nodes.form;
 
@@ -286,6 +314,204 @@ export function bindCashFlows(nodes, call, showStatus, errorText) {
     }
   }
 
+  function clearImportError() {
+    nodes.importError.textContent = "";
+    nodes.importError.hidden = true;
+  }
+
+  function showImportError(message) {
+    nodes.importError.textContent = message;
+    nodes.importError.hidden = false;
+  }
+
+  function fillImportMembers(selected) {
+    nodes.importMember.replaceChildren();
+    for (const member of page?.members || []) {
+      const option = node("option", "", member.name);
+      option.value = member.name;
+      if (member.name === selected) option.selected = true;
+      nodes.importMember.append(option);
+    }
+    if (!nodes.importMember.options.length) {
+      const option = node("option", "", "请先在账户管理里添加成员");
+      option.value = "";
+      nodes.importMember.append(option);
+    }
+  }
+
+  function clearImportPreview() {
+    importPreview = null;
+    nodes.importResult.hidden = true;
+    nodes.importSummary.replaceChildren();
+    nodes.importErrors.replaceChildren();
+    nodes.importErrors.hidden = true;
+    nodes.importPreviewRows.replaceChildren();
+    nodes.importPreview.hidden = true;
+    nodes.importSubmit.disabled = true;
+    nodes.importSubmit.textContent = "确认导入";
+  }
+
+  function resetImport() {
+    importFileSeq += 1;
+    importText = "";
+    importParsed = null;
+    importExistingError = "";
+    importBusy = false;
+    clearImportError();
+    clearImportPreview();
+    nodes.importFile.value = "";
+    nodes.importFileName.textContent = "未选择文件";
+    nodes.importSource.value = "auto";
+  }
+
+  function loadImportExisting() {
+    importExisting = [];
+    importExistingError = "";
+    importExistingPromise = call("CashFlowService.Get", {})
+      .then(result => {
+        importExisting = result?.list?.items || [];
+        if (importParsed) renderImportPreview();
+      })
+      .catch(error => {
+        importExistingError = errorText(error);
+        if (importParsed) renderImportPreview();
+      });
+  }
+
+  function renderImportResult(preview) {
+    nodes.importResult.hidden = false;
+    nodes.importSummary.replaceChildren();
+    const sourceLine = node("span", "cash-flow-import-source",
+      `来源：${preview.source_label} · 共 ${preview.total} 条，可导入 ${preview.importable_count} 条`
+      + `（收入 ${preview.income_count} 条共 ${formatMoney(preview.income_cents)}，`
+      + `支出 ${preview.expense_count} 条共 ${formatMoney(preview.expense_cents)}）`);
+    const skippedLine = node("span", "cash-flow-import-skipped",
+      `跳过 ${preview.skipped_total} 条（不计收支 ${preview.not_included} 条、`
+      + `重复跳过 ${preview.duplicates} 条、无法解析 ${preview.invalid.length} 条）`);
+    nodes.importSummary.append(sourceLine, skippedLine);
+
+    nodes.importErrors.replaceChildren();
+    const examples = preview.invalid.slice(0, 5);
+    for (const item of examples) {
+      nodes.importErrors.append(node("li", "", `第 ${item.line} 行：${item.reason}`));
+    }
+    const rest = preview.invalid.length - examples.length;
+    if (rest > 0) nodes.importErrors.append(node("li", "faint", `另有 ${rest} 行无法解析`));
+    nodes.importErrors.hidden = examples.length === 0;
+
+    nodes.importPreviewRows.replaceChildren();
+    for (const row of preview.preview_rows) {
+      const tr = node("tr");
+      tr.append(
+        node("td", "l num", row.occurred_on),
+        node("td", "l", directionLabel(row.direction)),
+        node("td", "l", row.category),
+        node("td", "num", formatMoney(row.amount_cents)),
+        node("td", "l cash-flow-import-note", row.note || "—"),
+      );
+      nodes.importPreviewRows.append(tr);
+    }
+    nodes.importPreview.hidden = preview.preview_rows.length === 0;
+    nodes.importSubmit.disabled = importBusy || preview.importable_count === 0 || !nodes.importMember.value;
+    nodes.importSubmit.textContent = "确认导入";
+  }
+
+  function renderImportPreview() {
+    if (!importParsed) {
+      clearImportPreview();
+      return;
+    }
+    if (importExistingError) {
+      clearImportPreview();
+      showImportError(`读取已有记录失败：${importExistingError}`);
+      return;
+    }
+    clearImportError();
+    importPreview = previewCashFlowImport(importParsed, {
+      member: nodes.importMember.value,
+      existing: importExisting,
+    });
+    renderImportResult(importPreview);
+  }
+
+  function parseImportText() {
+    clearImportError();
+    if (!importText) {
+      importParsed = null;
+      clearImportPreview();
+      return;
+    }
+    try {
+      importParsed = parseCashFlowCsv(importText, { source: nodes.importSource.value });
+      renderImportPreview();
+    } catch (error) {
+      importParsed = null;
+      clearImportPreview();
+      showImportError(errorText(error));
+    }
+  }
+
+  function openImport() {
+    resetImport();
+    fillImportMembers(defaultImportMember(page?.members || [], filter.member));
+    if (!nodes.importDialog.open) nodes.importDialog.showModal();
+    loadImportExisting();
+  }
+
+  function closeImport() {
+    if (importBusy) return;
+    if (nodes.importDialog.open) nodes.importDialog.close();
+  }
+
+  async function confirmImport() {
+    if (importBusy || !importPreview || importPreview.importable_count === 0) return;
+    if (importExistingError) {
+      showImportError(`读取已有记录失败：${importExistingError}`);
+      return;
+    }
+    const preview = importPreview;
+    importBusy = true;
+    nodes.importSubmit.disabled = true;
+    nodes.importSubmit.textContent = "正在导入…";
+    let imported = 0;
+    try {
+      for (const batch of cashFlowImportBatches(preview.importable, 500)) {
+        const items = batch.map(row => {
+          const item = {
+            month: row.month,
+            occurred_on: row.occurred_on,
+            member: row.member,
+            direction: row.direction,
+            category: row.category,
+            amount_cents: row.amount_cents,
+          };
+          if (row.note) item.note = row.note;
+          if (row.external_id) item.external_id = row.external_id;
+          return item;
+        });
+        const result = await call("CashFlowService.Import", { source: preview.source_label, items });
+        imported += Number(result?.imported) || 0;
+      }
+    } catch (error) {
+      importBusy = false;
+      nodes.importSubmit.disabled = false;
+      nodes.importSubmit.textContent = "确认导入";
+      const prefix = imported > 0 ? `已导入 ${imported} 条，` : "";
+      showImportError(`${prefix}${errorText(error)}`);
+      return;
+    }
+    importBusy = false;
+    closeImport();
+    const skipped = Math.max(0, preview.total - imported);
+    try {
+      await reload();
+    } catch (error) {
+      showStatus(`已导入 ${imported} 条，跳过 ${skipped} 条；刷新失败：${errorText(error)}`, "error");
+      return;
+    }
+    showStatus(`已导入 ${imported} 条，跳过 ${skipped} 条`);
+  }
+
   function applyPreset(value) {
     preset = value;
     filter = { ...filter, ...cashFlowRange(value) };
@@ -326,6 +552,53 @@ export function bindCashFlows(nodes, call, showStatus, errorText) {
     button.addEventListener("click", closeForm);
   }
   nodes.deleteCancel.addEventListener("click", closeDelete);
+
+  nodes.importButton.addEventListener("click", openImport);
+  nodes.importSubmit.addEventListener("click", confirmImport);
+  nodes.importForm.addEventListener("submit", event => {
+    event.preventDefault();
+    confirmImport();
+  });
+  nodes.importMember.addEventListener("change", () => {
+    if (importParsed) renderImportPreview();
+  });
+  nodes.importSource.addEventListener("change", () => {
+    if (importText) parseImportText();
+  });
+  for (const button of nodes.importDialog.querySelectorAll(".cash-flow-import-cancel")) {
+    button.addEventListener("click", closeImport);
+  }
+  nodes.importDialog.addEventListener("close", resetImport);
+  nodes.importDialog.addEventListener("cancel", event => {
+    if (importBusy) event.preventDefault();
+  });
+  nodes.importFile.addEventListener("change", async () => {
+    const file = nodes.importFile.files?.[0];
+    if (!file) return;
+    const seq = ++importFileSeq;
+    clearImportError();
+    importParsed = null;
+    importText = "";
+    clearImportPreview();
+    nodes.importFileName.textContent = file.name;
+    if (file.size > maxImportFileBytes) {
+      showImportError("文件过大：超过 32 MB 上限");
+      return;
+    }
+    try {
+      const buffer = await file.arrayBuffer();
+      if (seq !== importFileSeq) return;
+      importText = decodeCsvBytes(buffer);
+      await importExistingPromise;
+      if (seq !== importFileSeq) return;
+      parseImportText();
+    } catch (error) {
+      if (seq !== importFileSeq) return;
+      importParsed = null;
+      clearImportPreview();
+      showImportError(errorText(error));
+    }
+  });
 
   form.elements.direction.addEventListener("change", () => {
     fillCategories(form.elements.direction.value);

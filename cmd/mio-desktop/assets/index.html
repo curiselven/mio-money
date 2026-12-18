@@ -190,9 +190,10 @@
         <div>
           <p class="eyebrow">现金流</p>
           <h1>收支</h1>
-          <p class="page-sub">按月记录家庭收入和支出，算出收入、支出、结余和储蓄率。一条记录一笔，以后可扩展成逐笔流水或 CSV 导入；内部转账单列，不计入收支和结余。</p>
+          <p class="page-sub">按月记录家庭收入和支出，算出收入、支出、结余和储蓄率。一条记录一笔，可从微信、支付宝或银行导出的 CSV 账单导入；内部转账单列，不计入收支和结余。</p>
         </div>
         <div class="ph-actions">
+          <button id="cash-flow-import" class="btn small" type="button">导入账单</button>
           <button id="cash-flow-add" class="btn pri small" type="button">添加记录</button>
         </div>
       </header>
@@ -292,6 +293,53 @@
           <footer class="form-actions field-wide">
             <button class="btn cash-flow-cancel" type="button">取消</button>
             <button id="cash-flow-submit" class="btn pri" type="submit">保存</button>
+          </footer>
+        </form>
+      </dialog>
+
+      <dialog id="cash-flow-import-dialog" class="panel" aria-labelledby="cash-flow-import-title">
+        <form id="cash-flow-import-form" class="account-form cash-flow-form cash-flow-import-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="cash-flow-import-title">导入账单</h2>
+              <p class="hint">支持微信支付、支付宝和银行导出的 CSV 账单；文件只在本次会话内解析。</p>
+            </div>
+            <button class="btn edit-close cash-flow-import-cancel" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <div class="file-field field-wide">
+            <span class="field-label">账单文件（CSV）</span>
+            <div class="file-picker">
+              <label class="btn small" for="cash-flow-import-file">选择文件</label>
+              <input id="cash-flow-import-file" class="efund-file-input" type="file" accept=".csv,text/csv">
+              <span id="cash-flow-import-file-name" class="file-name muted">未选择文件</span>
+            </div>
+          </div>
+          <label>归属成员<select id="cash-flow-import-member" name="member" required></select></label>
+          <label>账单来源
+            <select id="cash-flow-import-source" name="source">
+              <option value="auto">自动识别</option>
+              <option value="wechat">微信支付</option>
+              <option value="alipay">支付宝</option>
+              <option value="bank">银行 / 通用</option>
+            </select>
+          </label>
+          <p id="cash-flow-import-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <div id="cash-flow-import-result" class="cash-flow-import-result field-wide" hidden>
+            <div id="cash-flow-import-summary" class="cash-flow-import-summary"></div>
+            <ul id="cash-flow-import-errors" class="cash-flow-import-errors" hidden></ul>
+            <div id="cash-flow-import-preview" class="cash-flow-import-preview" hidden>
+              <span class="hint">前 5 条可导入明细</span>
+              <div class="table-wrap">
+                <table class="accounts-table cash-flow-import-table">
+                  <thead><tr><th class="l">日期</th><th class="l">方向</th><th class="l">类别</th><th>金额</th><th class="l">备注</th></tr></thead>
+                  <tbody id="cash-flow-import-preview-rows"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+          <footer class="form-actions field-wide">
+            <button class="btn cash-flow-import-cancel" type="button">取消</button>
+            <button id="cash-flow-import-submit" class="btn pri" type="button" disabled>确认导入</button>
           </footer>
         </form>
       </dialog>

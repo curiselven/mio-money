@@ -96,3 +96,43 @@ func TestCashFlowServiceGetSaveAndDelete(t *testing.T) {
 		t.Fatalf("missing delete error = %v", err)
 	}
 }
+
+// 桌面导入走 domain 校验并按单号去重，第二次导入同一批全部计入重复。
+func TestCashFlowServiceImportSkipsDuplicates(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open("file:desktop_cash_import?mode=memory&cache=shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if _, err := st.AddFamilyMember(ctx, "示例成员A"); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewCashFlowService(domain.NewService(st, 0))
+	input := CashFlowImportInput{Source: "微信账单", Items: []CashFlowFormInput{{
+		Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+		Category: "商户消费", AmountCents: 1_250, Note: "虚构超市 虚构商品", ExternalID: "wechat:42001",
+	}}}
+	first, err := svc.Import(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Imported != 1 || first.Duplicates != 0 {
+		t.Fatalf("first import = %+v", first)
+	}
+	second, err := svc.Import(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Imported != 0 || second.Duplicates != 1 {
+		t.Fatalf("second import = %+v", second)
+	}
+	page, err := svc.Get(CashFlowFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.List.Items) != 1 || page.List.Items[0].ExternalID != "wechat:42001" ||
+		page.List.Items[0].Source != "微信账单" || page.List.Items[0].OccurredOn != "2026-11-08" {
+		t.Fatalf("stored = %+v", page.List.Items)
+	}
+}
