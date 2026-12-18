@@ -1,9 +1,9 @@
 import {
-  DEFAULT_INDEX_SORT, INDEX_MISSING_TEXT, formatIndexNumber, indexBoardEmpty, indexBoardMeta,
-  indexChange, indexDrawdown, indexFromLow, indexHistoryCoverage, indexHistoryCoverageTag,
-  indexHoldingTotal, indexLowZone, indexNumberMissing, indexPercentile, indexPlanBreakdown,
-  indexSortHeaders, indexTargetTotal, indexTotalIsZero, nextIndexSort, normalizeIndexSort,
-  sortIndexRows,
+  DEFAULT_INDEX_SORT, INDEX_MISSING_TEXT, INDEX_NO_QUOTE_LABEL, INDEX_NO_QUOTE_TITLE, formatIndexNumber,
+  indexBoardEmpty, indexBoardMeta, indexBoardUnindexed, indexChange, indexDrawdown, indexFromLow,
+  indexHistoryCoverage, indexHistoryCoverageTag, indexHoldingTotal, indexLowZone, indexMissingTitle,
+  indexNumberMissing, indexPercentile, indexPlanBreakdown, indexRowHasQuote, indexSortHeaders,
+  indexTargetTotal, indexTotalIsZero, nextIndexSort, normalizeIndexSort, sortIndexRows,
 } from "./index_board.mjs";
 
 const node = (tag, className = "", textContent = undefined) => {
@@ -14,10 +14,10 @@ const node = (tag, className = "", textContent = undefined) => {
 };
 
 // 缺数据的单元格统一用「—」：视觉克制，title 和 aria-label 保留完整说明。
-function missingCell(className = "") {
+function missingCell(className = "", title = "暂无数据") {
   const cell = node("td", `num muted ${className}`.trim(), INDEX_MISSING_TEXT);
-  cell.setAttribute("title", "暂无数据");
-  cell.setAttribute("aria-label", "暂无数据");
+  cell.setAttribute("title", title);
+  cell.setAttribute("aria-label", title);
   return cell;
 }
 
@@ -28,9 +28,9 @@ function numCell(value, extra = "") {
 }
 
 // 百分位进度条：宽度就是百分位本身，颜色沿用 .shbar 的金色。
-function percentileCell(value) {
+function percentileCell(value, missingTitle) {
   const percentile = indexPercentile(value);
-  if (percentile.value == null) return missingCell("index-percentile-cell");
+  if (percentile.value == null) return missingCell("index-percentile-cell", missingTitle);
   const cell = node("td", "num index-percentile-cell");
   cell.append(node("span", "index-percentile-label", percentile.label));
   const bar = node("span", "index-percentile-bar");
@@ -42,8 +42,8 @@ function percentileCell(value) {
 }
 
 // 低点单元格两行：最低点位 +「低点区域」标签；距低点涨幅与覆盖年数。
-function lowPointCell(stats) {
-  if (!stats || stats.low_5y == null) return missingCell("index-low-cell");
+function lowPointCell(stats, missingTitle) {
+  if (!stats || stats.low_5y == null) return missingCell("index-low-cell", missingTitle);
   const cell = node("td", "num index-low-cell");
   const head = node("div", "index-low-head");
   head.append(node("span", "index-low-value", formatIndexNumber(stats.low_5y)));
@@ -62,32 +62,39 @@ function lowPointCell(stats) {
 
 function quoteCells(row) {
   const quote = row.quote || null;
+  const missingTitle = indexMissingTitle(row, "quote");
   const close = indexNumberMissing(quote?.close)
-    ? missingCell("index-close-cell")
+    ? missingCell("index-close-cell", missingTitle)
     : numCell(formatIndexNumber(quote.close), "index-close-cell");
   const change = indexChange(quote?.change_pct);
   const changeCell = change.kind === "none"
-    ? missingCell("index-change")
+    ? missingCell("index-change", missingTitle)
     : node("td", `num index-change ${change.className}`.trim(), change.text);
   return [close, changeCell];
 }
 
 function valuationCells(row) {
   const quote = row.quote || null;
+  const missingTitle = indexMissingTitle(row, "quote");
   return [
-    indexNumberMissing(quote?.pe_ttm) ? missingCell("index-pe-cell") : numCell(formatIndexNumber(quote.pe_ttm), "index-pe-cell"),
-    indexNumberMissing(quote?.pb) ? missingCell("index-pb-cell") : numCell(formatIndexNumber(quote.pb), "index-pb-cell"),
-    percentileCell(quote?.pe_percentile_3y),
+    indexNumberMissing(quote?.pe_ttm)
+      ? missingCell("index-pe-cell", missingTitle)
+      : numCell(formatIndexNumber(quote.pe_ttm), "index-pe-cell"),
+    indexNumberMissing(quote?.pb)
+      ? missingCell("index-pb-cell", missingTitle)
+      : numCell(formatIndexNumber(quote.pb), "index-pb-cell"),
+    percentileCell(quote?.pe_percentile_3y, missingTitle),
   ];
 }
 
 function historyCells(row) {
   const stats = row.history_stats || null;
+  const missingTitle = indexMissingTitle(row, "history");
   const drawdown = indexDrawdown(stats?.drawdown_pct);
   const drawdownCell = drawdown.value == null
-    ? missingCell("index-drawdown-cell")
+    ? missingCell("index-drawdown-cell", missingTitle)
     : numCell(drawdown.text, "index-drawdown-cell");
-  return [drawdownCell, percentileCell(stats?.range_position_pct), lowPointCell(stats)];
+  return [drawdownCell, percentileCell(stats?.range_position_pct, missingTitle), lowPointCell(stats, missingTitle)];
 }
 
 // 合计份数粗体放在第一行；明细每个非 0 计划一行、不换行。合计为 0 时只留灰色「0 份」。
@@ -120,11 +127,43 @@ function nameCell(row) {
   nameLine.append(nameText);
   cell.append(nameLine);
   const meta = node("div", "index-name-meta");
+  if (!indexRowHasQuote(row)) {
+    const tag = node("span", "index-no-quote-tag", INDEX_NO_QUOTE_LABEL);
+    tag.setAttribute("title", INDEX_NO_QUOTE_TITLE);
+    tag.setAttribute("aria-label", INDEX_NO_QUOTE_TITLE);
+    meta.append(tag);
+  }
   if (row.index_code) meta.append(node("span", "index-code", row.index_code));
   const tracked = (row.holdings || []).length;
   meta.append(node("span", "index-tracked", tracked ? `${tracked} 个计划在跟踪` : "计划里暂无持有"));
   cell.append(meta);
   return cell;
+}
+
+// 未设指数的品种不进排序表，只在表下单独对账；没有这些品种时整块收起。
+function renderUnindexed(nodes, board) {
+  const container = nodes.unindexed;
+  if (!container) return;
+  const block = indexBoardUnindexed(board);
+  if (!block) {
+    container.hidden = true;
+    if (nodes.unindexedTitle) nodes.unindexedTitle.textContent = "";
+    if (nodes.unindexedTotals) nodes.unindexedTotals.textContent = "";
+    if (nodes.unindexedPlans) nodes.unindexedPlans.replaceChildren();
+    if (nodes.unindexedCompare) nodes.unindexedCompare.textContent = "";
+    return;
+  }
+  container.hidden = false;
+  if (nodes.unindexedTitle) nodes.unindexedTitle.textContent = block.title;
+  if (nodes.unindexedTotals) nodes.unindexedTotals.textContent = block.totals;
+  if (nodes.unindexedPlans) {
+    nodes.unindexedPlans.replaceChildren(...block.plans.map(plan => {
+      const item = node("span", "index-unindexed-plan", plan.text);
+      item.setAttribute("title", plan.title);
+      return item;
+    }));
+  }
+  if (nodes.unindexedCompare) nodes.unindexedCompare.textContent = block.compare;
 }
 
 function renderSortHeaders(nodes, sort) {
@@ -156,10 +195,11 @@ export function renderIndexBoard(board, nodes, sort = DEFAULT_INDEX_SORT) {
     nodes.emptyTitle.textContent = empty.title;
     nodes.emptyHint.textContent = empty.hint;
   }
+  renderUnindexed(nodes, board);
   nodes.rows.replaceChildren();
   for (const row of rows) {
     // 整行没有行情时弱化，但仍然保留这一行。
-    const tr = node("tr", row.quote ? "" : "index-row-no-quote");
+    const tr = node("tr", indexRowHasQuote(row) ? "" : "index-row-no-quote");
     tr.append(
       nameCell(row),
       ...quoteCells(row),
@@ -181,6 +221,11 @@ export function indexNodeIDs() {
     emptyHint: byID("index-empty-hint"),
     body: byID("index-body"),
     rows: byID("index-rows"),
+    unindexed: byID("index-unindexed"),
+    unindexedTitle: byID("index-unindexed-title"),
+    unindexedTotals: byID("index-unindexed-totals"),
+    unindexedPlans: byID("index-unindexed-plans"),
+    unindexedCompare: byID("index-unindexed-compare"),
     sortHeaders: [...document.querySelectorAll("#indexes-view th[data-sort-header]")].map(th => ({
       key: th.dataset.sortHeader,
       th,

@@ -1476,7 +1476,25 @@
       return a.index_name < b.index_name ? -1 : a.index_name > b.index_name ? 1 : 0;
     });
     const asOf = indexQuotes.reduce((latest, quote) => (quote.as_of > latest ? quote.as_of : latest), "");
-    return { as_of: asOf, sources: ["妙想（东方财富）"], rows };
+    // 未设指数的品种不在上表，但计入长赢份数页合计，单独对账。
+    const unindexed = {
+      item_count: 6,
+      target_units: "85", my_units: "27", external_units: "4", total_units: "31",
+      market_value_cents: w(31000),
+      plans: [
+        {
+          plan_account_id: "acc_fund_core", plan_name: "长赢-150", item_count: 3,
+          target_units: "61", my_units: "12", external_units: "2", total_units: "14",
+          market_value_cents: w(14000),
+        },
+        {
+          plan_account_id: "acc_dividend", plan_name: "长赢-S", item_count: 3,
+          target_units: "24", my_units: "15", external_units: "2", total_units: "17",
+          market_value_cents: w(17000),
+        },
+      ],
+    };
+    return { as_of: asOf, sources: ["妙想（东方财富）"], rows, unindexed };
   }
   for (const plan of planProgress) recomputeIndexGroups(plan);
   const planCandidates = [

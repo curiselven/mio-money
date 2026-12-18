@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  DEFAULT_INDEX_SORT, INDEX_MISSING_TEXT, INDEX_SORT_COLUMNS, formatIndexNumber,
-  indexBoardEmpty, indexBoardMeta, indexChange, indexDrawdown, indexFromLow, indexHistoryCoverage,
-  indexHistoryCoverageTag, indexHoldingTotal, indexLowZone, indexPercentile, indexPlanBreakdown,
-  indexRangePosition, indexSortHeaders, indexSortValue, indexTargetTotal, indexTotalIsZero,
-  nextIndexSort, normalizeIndexSort, sortIndexRows,
+  DEFAULT_INDEX_SORT, INDEX_FIELD_MISSING_TITLE, INDEX_HISTORY_MISSING_TITLE, INDEX_MISSING_TEXT,
+  INDEX_NO_QUOTE_LABEL, INDEX_NO_QUOTE_TITLE, INDEX_SORT_COLUMNS, formatIndexNumber,
+  indexBoardEmpty, indexBoardMeta, indexBoardUnindexed, indexChange, indexDrawdown, indexFromLow,
+  indexHistoryCoverage, indexHistoryCoverageTag, indexHoldingTotal, indexLowZone, indexMissingTitle,
+  indexPercentile, indexPlanBreakdown, indexRangePosition, indexRowHasQuote, indexSortHeaders,
+  indexSortValue, indexTargetTotal, indexTotalIsZero, nextIndexSort, normalizeIndexSort, sortIndexRows,
 } from "./index_board.mjs";
 
 test("formats quote numbers and falls back to the muted dash", () => {
@@ -63,17 +64,78 @@ test("breaks holdings down per plan, skips zero plans and keeps the total 份", 
 });
 
 test("states source and data date, or that no quote has synced yet", () => {
+  const quoted = { index_name: "沪深300", quote: { close: 4012.34 } };
   assert.equal(
-    indexBoardMeta({ as_of: "2026-12-15", sources: ["妙想（东方财富）"], rows: [{ index_name: "沪深300" }] }),
+    indexBoardMeta({ as_of: "2026-12-15", sources: ["妙想（东方财富）"], rows: [quoted] }),
     "数据来源：妙想（东方财富） · 截至 2026-12-15",
   );
   assert.equal(
-    indexBoardMeta({ as_of: "2026-12-15", sources: ["甲", "乙"], rows: [{ index_name: "沪深300" }] }),
+    indexBoardMeta({ as_of: "2026-12-15", sources: ["甲", "乙"], rows: [quoted] }),
     "数据来源：甲、乙 · 截至 2026-12-15",
+  );
+  assert.equal(
+    indexBoardMeta({
+      as_of: "2026-12-15", sources: ["妙想（东方财富）"],
+      rows: [quoted, { index_name: "中债1-3年国开债" }, { index_name: "标普全球1200医疗保健", quote: null }],
+    }),
+    "数据来源：妙想（东方财富） · 截至 2026-12-15 · 2 个暂无行情",
   );
   assert.match(indexBoardMeta({ rows: [] }), /还没有跟踪指数/);
   assert.match(indexBoardMeta({ rows: [{ index_name: "沪深300" }], sources: [] }), /还没有行情数据/);
   assert.match(indexBoardMeta({ rows: [{ index_name: "沪深300" }] }), /还没有行情数据/);
+});
+
+test("flags rows without a quote and explains each missing cell by reason", () => {
+  const quoted = { index_name: "标普500", quote: { close: 6984.58, pe_ttm: 22.29 } };
+  const withoutQuote = { index_name: "中债7-10年国开债", quote: null };
+  assert.equal(indexRowHasQuote(quoted), true);
+  assert.equal(indexRowHasQuote(withoutQuote), false);
+  assert.equal(indexMissingTitle(withoutQuote, "quote"), "暂无数据");
+  assert.equal(indexMissingTitle(withoutQuote, "history"), "暂无数据");
+  assert.equal(INDEX_FIELD_MISSING_TITLE, "暂无数据（数据源未提供该字段）");
+  assert.equal(indexMissingTitle(quoted, "quote"), INDEX_FIELD_MISSING_TITLE);
+  assert.equal(indexMissingTitle(quoted, "history"), INDEX_HISTORY_MISSING_TITLE);
+  assert.match(INDEX_HISTORY_MISSING_TITLE, /历史日线/);
+  assert.equal(indexMissingTitle({ ...quoted, history_stats: { full_5y: true } }, "history"), INDEX_FIELD_MISSING_TITLE);
+  assert.equal(INDEX_NO_QUOTE_LABEL, "暂无行情");
+  assert.match(INDEX_NO_QUOTE_TITLE, /Agent 每日同步/);
+  assert.match(INDEX_NO_QUOTE_TITLE, /数据源暂未覆盖/);
+  assert.match(INDEX_NO_QUOTE_TITLE, /不影响目标份数和持有份数/);
+});
+
+test("reconciles unindexed funds with the table totals", () => {
+  assert.equal(indexBoardUnindexed({ rows: [] }), null);
+  assert.equal(indexBoardUnindexed({ rows: [], unindexed: { item_count: 0, plans: [] } }), null);
+  const block = indexBoardUnindexed({
+    rows: [
+      { target_units: "38.8", total_units: "45" },
+      { target_units: "50.2", total_units: "38.8" },
+    ],
+    unindexed: {
+      item_count: 6, target_units: "61", total_units: "31",
+      plans: [
+        { plan_account_id: "a", plan_name: "长赢-150", item_count: 4, target_units: "61", total_units: "14" },
+        { plan_account_id: "b", plan_name: "长赢-S", item_count: 2, target_units: "24", total_units: "17" },
+      ],
+    },
+  });
+  assert.equal(block.title, "未设指数的品种（6 个）");
+  assert.equal(block.totals, "E大目标 61 份 · 我的持有 31 份");
+  assert.deepEqual(block.plans.map(plan => plan.text), [
+    "长赢-150 目标 61 份 / 持有 14 份",
+    "长赢-S 目标 24 份 / 持有 17 份",
+  ]);
+  assert.match(block.plans[0].title, /长赢-150 共 4 个未设指数的品种/);
+  assert.equal(block.compare,
+    "两页合计：E大目标 150 份（上表 89 份 + 未设指数 61 份）；我的持有 114.8 份（上表 83.8 份 + 未设指数 31 份）");
+
+  // Decimal sums stay clean instead of showing floating point tails.
+  const tiny = indexBoardUnindexed({
+    rows: [{ target_units: "0.1", total_units: "0.2" }],
+    unindexed: { item_count: 1, target_units: "0.2", total_units: "0.1", plans: [] },
+  });
+  assert.match(tiny.compare, /E大目标 0\.3 份（上表 0\.1 份 \+ 未设指数 0\.2 份）/);
+  assert.match(tiny.compare, /我的持有 0\.3 份（上表 0\.2 份 \+ 未设指数 0\.1 份）/);
 });
 
 test("empty state only appears without rows", () => {

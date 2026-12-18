@@ -134,6 +134,139 @@ func TestIndexBoardJoinsQuotesAndHoldings(t *testing.T) {
 	if bond.Quote == nil || bond.Quote.PETTM != nil || bond.Quote.PEPercentile3Y != nil {
 		t.Fatalf("bond quote = %+v", bond.Quote)
 	}
+	if board.Unindexed == nil || board.Unindexed.ItemCount != 1 ||
+		board.Unindexed.TargetUnits != "2" || board.Unindexed.TotalUnits != "0" {
+		t.Fatalf("unindexed = %+v", board.Unindexed)
+	}
+}
+
+// 核心需求：未设指数的品种不进指数行，但汇总成 unindexed 并随看板返回，
+// 让「指数页合计 + 未设指数 = 长赢份数页合计」能对上；口径与各计划的
+// 无指数 index_groups 一致。
+func TestIndexBoardUnindexedReconcilesPlanHoldings(t *testing.T) {
+	svc := newTestService(t)
+	ctx := context.Background()
+	planA := newFundAccount(t, svc, "虚构长赢-150")
+	planB := newFundAccount(t, svc, "虚构长赢-S")
+	external := newFundAccount(t, svc, "虚构雪球账户")
+	submitHolding(t, svc, planA.ID, "2026-12-01", []domain.Item{
+		{Name: "虚构沪深300", Code: "000051", MarketValueCents: 500_000},
+		{Name: "虚构钱袋子", Code: "990001", MarketValueCents: 300_000},
+		{Name: "虚构主动混合", Code: "990002", MarketValueCents: 100_000},
+	})
+	submitHolding(t, svc, planB.ID, "2026-12-01", []domain.Item{
+		{Name: "虚构钱袋子", Code: "990001", MarketValueCents: 100_000},
+		{Name: "虚构纯债", Code: "990003", MarketValueCents: 50_000},
+	})
+	submitHolding(t, svc, external.ID, "2026-12-01", []domain.Item{
+		{Name: "虚构钱袋子", Code: "990001", MarketValueCents: 50_000},
+	})
+	for _, id := range []string{planA.ID, planB.ID} {
+		if _, err := svc.SetPlanAccount(ctx, id, true, nil, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: planA.ID, Items: []domain.PlanTarget{
+		{Code: "000051", Name: "虚构沪深300", TargetUnits: "20"},
+		{Code: "990001", Name: "虚构钱袋子", TargetUnits: "30"},
+		{Code: "990002", Name: "虚构主动混合", TargetUnits: "31"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetPlanTargets(ctx, domain.SetPlanTargetsInput{PlanID: planB.ID, Items: []domain.PlanTarget{
+		{Code: "990001", Name: "虚构钱袋子", TargetUnits: "10"},
+		{Code: "990003", Name: "虚构纯债", TargetUnits: "14"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, units := range []struct{ planID, code, value string }{
+		{planA.ID, "000051", "8.5"}, {planA.ID, "990001", "8"}, {planA.ID, "990002", "2"},
+		{planB.ID, "990001", "10"}, {planB.ID, "990003", "4"},
+	} {
+		if _, err := svc.SetPlanUnits(ctx, units.planID, units.code, units.value, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "990001", planA.ID, "", "1.5"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.LinkPlanHolding(ctx, external.ID, "990001", planB.ID, "", "3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SetFundIndex(ctx, "000051", "沪深300"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SubmitIndexQuotes(ctx, domain.SubmitIndexQuotesInput{
+		Source: "虚构行情源",
+		Items:  []domain.IndexQuoteInput{{IndexName: "沪深300", AsOf: "2026-12-15", Close: float64p(4012)}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	board, err := svc.IndexBoard(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(board.Rows) != 1 || board.Rows[0].IndexName != "沪深300" {
+		t.Fatalf("rows = %+v", board.Rows)
+	}
+	unindexed := board.Unindexed
+	if unindexed == nil {
+		t.Fatal("unindexed is nil")
+	}
+	if unindexed.ItemCount != 4 || unindexed.TargetUnits != "85" || unindexed.MyUnits != "24" ||
+		unindexed.ExternalUnits != "4.5" || unindexed.TotalUnits != "28.5" ||
+		unindexed.MarketValueCents != 550_000 {
+		t.Fatalf("unindexed totals = %+v", unindexed)
+	}
+	if len(unindexed.Plans) != 2 {
+		t.Fatalf("unindexed plans = %+v", unindexed.Plans)
+	}
+	byAccount := map[string]domain.IndexBoardUnindexedPlan{}
+	for _, plan := range unindexed.Plans {
+		byAccount[plan.PlanAccountID] = plan
+	}
+	wantA := domain.IndexBoardUnindexedPlan{
+		PlanAccountID: planA.ID, PlanName: "虚构长赢-150", ItemCount: 2,
+		TargetUnits: "61", MyUnits: "10", ExternalUnits: "1.5", TotalUnits: "11.5",
+		MarketValueCents: 400_000,
+	}
+	if got := byAccount[planA.ID]; got != wantA {
+		t.Fatalf("plan A unindexed = %+v, want %+v", got, wantA)
+	}
+	if got := byAccount[planB.ID]; got.PlanName != "虚构长赢-S" || got.ItemCount != 2 ||
+		got.TargetUnits != "24" || got.MyUnits != "14" || got.ExternalUnits != "3" ||
+		got.TotalUnits != "17" || got.MarketValueCents != 150_000 {
+		t.Fatalf("plan B unindexed = %+v", got)
+	}
+	// The same totals appear as each plan's 无指数 index group on 长赢份数.
+	planTotals, err := svc.Plans(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, plan := range planTotals {
+		want, ok := byAccount[plan.AccountID]
+		if !ok {
+			t.Fatalf("plan %s has no unindexed breakdown", plan.Name)
+		}
+		items := 0
+		for _, item := range plan.Items {
+			if item.IndexName == "" {
+				items++
+			}
+		}
+		var group *domain.PlanIndexGroup
+		for i := range plan.IndexGroups {
+			if plan.IndexGroups[i].IndexName == "" {
+				group = &plan.IndexGroups[i]
+			}
+		}
+		if group == nil || items != want.ItemCount || group.TargetUnits != want.TargetUnits ||
+			group.MyUnits != want.MyUnits || group.ExternalUnits != want.ExternalUnits ||
+			group.TotalUnits != want.TotalUnits || group.MarketValueCents != want.MarketValueCents {
+			t.Fatalf("plan %s unindexed group %+v (%d items) != board %+v", plan.Name, group, items, want)
+		}
+	}
 }
 
 // 行情还没同步时，指数仍按计划映射列出，只是没有 quote；改名后旧名称不再出现。
@@ -167,6 +300,9 @@ func TestIndexBoardWithoutQuotesFollowsRenames(t *testing.T) {
 	}
 	if len(board.Rows) != 1 || board.Rows[0].IndexName != "沪深300" || board.Rows[0].Quote == nil {
 		t.Fatalf("board = %+v", board.Rows)
+	}
+	if board.Unindexed != nil {
+		t.Fatalf("unindexed without unindexed funds = %+v", board.Unindexed)
 	}
 	if _, err := svc.SetFundIndex(ctx, "000051", "中证A500"); err != nil {
 		t.Fatal(err)

@@ -2631,6 +2631,9 @@ body:has(#plans-view:not([hidden])) .wrap {
 /* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换。
    表格在卡片内滚动并固定两行表头，长表也不会丢掉列名。 */
 #indexes-view > .panel { margin-top: var(--space-3); }
+/* meta 文案比来源和日期长，窄窗口时换到下一行而不是溢出右侧。 */
+#indexes-view .page-head { flex-wrap: wrap; }
+#indexes-view .page-head > div:first-child { min-width: 0; }
 .index-table-wrap { max-height: calc(100vh - 380px); min-height: 200px; }
 .index-table { table-layout: fixed; min-width: 1020px; }
 .index-table th { white-space: nowrap; }
@@ -2723,8 +2726,18 @@ body:has(#plans-view:not([hidden])) .wrap {
   font-size: var(--text-xs);
   white-space: nowrap;
 }
-.index-code { font-family: var(--font-mono); letter-spacing: 0.2px; }
+.index-code { flex: none; font-family: var(--font-mono); letter-spacing: 0.2px; }
 .index-tracked { overflow: hidden; text-overflow: ellipsis; }
+/* 整行没有行情时名称下方的克制标签；完整说明放 title / aria-label。 */
+.index-no-quote-tag {
+  flex: none;
+  padding: 0 var(--space-1-5);
+  border-radius: var(--radius-pill);
+  background: var(--surface-muted);
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
 
 /* 数字列：右对齐、等宽数字、不换行。 */
 .index-table td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -2794,6 +2807,41 @@ body:has(#plans-view:not([hidden])) .wrap {
 /* 整行没有行情时整体弱化，但不隐藏行。 */
 .index-table tr.index-row-no-quote td { color: var(--faint); }
 .index-table tr.index-row-no-quote .index-name-text { color: var(--muted); }
+
+/* 未设指数的品种对账：不进排序表，固定在卡片底部；没有这些品种时隐藏。 */
+.index-unindexed {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-2-5) var(--space-3-5);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-xl) var(--radius-xl);
+  background: var(--hover-sub);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.index-unindexed[hidden] { display: none; }
+.index-unindexed-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1-5) var(--space-2-5);
+}
+.index-unindexed-title { color: var(--ink-strong); font-weight: 600; }
+.index-unindexed-totals { color: var(--ink-warm); }
+.index-unindexed-plans {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2-5);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.index-unindexed-plan { white-space: nowrap; }
+.index-unindexed-compare {
+  margin: 0;
+  color: var(--faint);
+  font-size: var(--text-xs);
+}
 
 #indexes-view .empty { display: grid; gap: var(--space-1); padding: var(--space-7) var(--space-4); text-align: center; }
 

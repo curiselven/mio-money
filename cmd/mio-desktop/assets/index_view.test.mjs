@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { bindIndexBoard, renderIndexBoard } from "./index_view.mjs";
-import { DEFAULT_INDEX_SORT as DEFAULT_SORT } from "./index_board.mjs";
+import {
+  DEFAULT_INDEX_SORT as DEFAULT_SORT, INDEX_FIELD_MISSING_TITLE, INDEX_HISTORY_MISSING_TITLE,
+  INDEX_NO_QUOTE_TITLE,
+} from "./index_board.mjs";
 
 function element(tag = "div") {
   const classes = new Set();
@@ -75,6 +78,12 @@ const board = {
       holdings: [],
     },
   ],
+  unindexed: {
+    item_count: 3, target_units: "6", my_units: "2", external_units: "1", total_units: "3",
+    plans: [
+      { plan_account_id: "a", plan_name: "长赢-150", item_count: 3, target_units: "6", total_units: "3" },
+    ],
+  },
 };
 
 function setup() {
@@ -85,6 +94,11 @@ function setup() {
     emptyHint: element("span"),
     body: element("div"),
     rows: element("tbody"),
+    unindexed: element("div"),
+    unindexedTitle: element("strong"),
+    unindexedTotals: element("span"),
+    unindexedPlans: element("div"),
+    unindexedCompare: element("p"),
     sortHeaders: [
       header("name"), header("close"), header("change_pct"), header("drawdown_pct"),
       header("range_position_pct"), header("from_low_pct"), header("pe_ttm"), header("pb"),
@@ -156,8 +170,8 @@ test("renders sorted rows with aria-sort, indicators, codes and E 大 targets", 
   assert.equal(bondTarget.children.length, 1, "zero total hides the per-plan breakdown");
   const lowCell = cellByClass(bond, "index-low-cell");
   assert.equal(textOf(lowCell).trim(), "—");
-  assert.equal(lowCell.attrs.title, "暂无数据");
-  assert.equal(lowCell.attrs["aria-label"], "暂无数据");
+  assert.equal(lowCell.attrs.title, INDEX_HISTORY_MISSING_TITLE);
+  assert.equal(lowCell.attrs["aria-label"], INDEX_HISTORY_MISSING_TITLE);
 
   // 低点列第一行点位，第二行距低点涨幅；有历史日线时不再整格「—」。
   const hsLow = cellByClass(first, "index-low-cell");
@@ -216,6 +230,69 @@ test("weakens a row without any quote but keeps it visible", () => {
   const closeCell = cellByClass(row, "index-close-cell");
   assert.equal(closeCell.textContent, "—");
   assert.equal(closeCell.attrs.title, "暂无数据");
+  assert.equal(nodes.unindexed.hidden, true);
+});
+
+test("shows the unindexed reconciliation under the table and hides it when empty", () => {
+  const { nodes } = setup();
+  renderIndexBoard(board, nodes, DEFAULT_SORT);
+  assert.equal(nodes.unindexed.hidden, false);
+  assert.equal(nodes.unindexedTitle.textContent, "未设指数的品种（3 个）");
+  assert.equal(nodes.unindexedTotals.textContent, "E大目标 6 份 · 我的持有 3 份");
+  assert.deepEqual(nodes.unindexedPlans.children.map(item => item.textContent),
+    ["长赢-150 目标 6 份 / 持有 3 份"]);
+  assert.match(nodes.unindexedPlans.children[0].attrs.title, /长赢-150 共 3 个未设指数的品种/);
+  assert.equal(nodes.unindexedCompare.textContent,
+    "两页合计：E大目标 34 份（上表 28 份 + 未设指数 6 份）；我的持有 24.5 份（上表 21.5 份 + 未设指数 3 份）");
+  assert.equal(nodes.rows.children.length, 3, "unindexed funds never enter the sort table");
+
+  renderIndexBoard({ as_of: "", sources: [], rows: [] }, nodes, DEFAULT_SORT);
+  assert.equal(nodes.unindexed.hidden, true);
+  assert.equal(nodes.unindexedTitle.textContent, "");
+  assert.equal(nodes.unindexedPlans.children.length, 0);
+});
+
+test("labels a row without any quote and explains missing cells by reason", () => {
+  const { nodes } = setup();
+  renderIndexBoard({
+    as_of: "2026-12-15", sources: ["妙想（虚构）"],
+    rows: [
+      {
+        index_name: "标普500", total_units: "0", target_units: "1",
+        quote: { close: 6984.58, change_pct: -1.15, pe_ttm: 22.29, pb: 4.95 },
+        holdings: [{ plan_account_id: "a", plan_name: "长赢-150", target_units: "1", total_units: "0" }],
+      },
+      {
+        index_name: "中债7-10年国开债", total_units: "0", target_units: "2",
+        quote: null,
+        holdings: [{ plan_account_id: "a", plan_name: "长赢-150", target_units: "2", total_units: "0" }],
+      },
+    ],
+  }, nodes, DEFAULT_SORT);
+  assert.equal(nodes.meta.textContent, "数据来源：妙想（虚构） · 截至 2026-12-15 · 1 个暂无行情");
+
+  const rowByName = name => nodes.rows.children.find(row => row.children[0].children[0].children[0].textContent === name);
+  const sp500 = rowByName("标普500");
+  const bond = rowByName("中债7-10年国开债");
+  assert.ok(!sp500.classList.contains("index-row-no-quote"));
+  assert.equal(sp500.children[0].children[1].children[0].className, "index-tracked",
+    "a quoted row keeps only the tracked count in its meta line");
+  const pePercentile = sp500.children[5];
+  assert.equal(pePercentile.textContent, "—");
+  assert.equal(pePercentile.attrs.title, INDEX_FIELD_MISSING_TITLE);
+  assert.equal(pePercentile.attrs["aria-label"], INDEX_FIELD_MISSING_TITLE);
+  assert.equal(sp500.children[7].attrs.title, INDEX_HISTORY_MISSING_TITLE);
+  assert.equal(sp500.children[8].attrs.title, INDEX_HISTORY_MISSING_TITLE);
+
+  assert.ok(bond.classList.contains("index-row-no-quote"));
+  const bondMeta = bond.children[0].children[1];
+  const tag = bondMeta.children[0];
+  assert.equal(tag.className, "index-no-quote-tag");
+  assert.equal(tag.textContent, "暂无行情");
+  assert.equal(tag.attrs.title, INDEX_NO_QUOTE_TITLE);
+  assert.equal(tag.attrs["aria-label"], INDEX_NO_QUOTE_TITLE);
+  assert.equal(bond.children[1].attrs.title, "暂无数据");
+  assert.equal(bond.children[1].attrs["aria-label"], "暂无数据");
 });
 
 test("renders empty state and keeps header state", () => {

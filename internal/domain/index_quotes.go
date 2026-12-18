@@ -74,12 +74,41 @@ type IndexBoardRow struct {
 	Holdings         []IndexBoardHolding `json:"holdings"`
 }
 
+// IndexBoardUnindexedPlan is one plan account's share of the funds with no
+// tracked index, counted from that plan's 无指数 index group and items.
+type IndexBoardUnindexedPlan struct {
+	PlanAccountID    string `json:"plan_account_id"`
+	PlanName         string `json:"plan_name"`
+	ItemCount        int    `json:"item_count"`
+	TargetUnits      string `json:"target_units"`
+	MyUnits          string `json:"my_units"`
+	ExternalUnits    string `json:"external_units"`
+	TotalUnits       string `json:"total_units"`
+	MarketValueCents int64  `json:"market_value_cents"`
+}
+
+// IndexBoardUnindexed reconciles the 指数 page with 长赢份数: funds with an
+// empty tracked index still count toward each plan's target and holdings but
+// have no index row. Totals use the same index_groups basis, so TotalUnits is
+// MyUnits plus linked ExternalUnits.
+type IndexBoardUnindexed struct {
+	ItemCount        int                       `json:"item_count"`
+	TargetUnits      string                    `json:"target_units"`
+	MyUnits          string                    `json:"my_units"`
+	ExternalUnits    string                    `json:"external_units"`
+	TotalUnits       string                    `json:"total_units"`
+	MarketValueCents int64                     `json:"market_value_cents"`
+	Plans            []IndexBoardUnindexedPlan `json:"plans"`
+}
+
 // IndexBoard is the read model behind the desktop 指数 page. AsOf and Source
-// describe the newest stored quote across every row.
+// describe the newest stored quote across every row. Unindexed is omitted when
+// no plan item lacks a tracked index.
 type IndexBoard struct {
-	AsOf    string          `json:"as_of,omitempty"`
-	Sources []string        `json:"sources"`
-	Rows    []IndexBoardRow `json:"rows"`
+	AsOf      string               `json:"as_of,omitempty"`
+	Sources   []string             `json:"sources"`
+	Rows      []IndexBoardRow      `json:"rows"`
+	Unindexed *IndexBoardUnindexed `json:"unindexed,omitempty"`
 }
 
 const maxIndexSourceRunes = 60
@@ -236,9 +265,33 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 		order = append(order, name)
 		return created
 	}
+	unindexedTarget, unindexedMy, unindexedExternal := new(big.Rat), new(big.Rat), new(big.Rat)
+	unindexedCount := 0
+	unindexedMarketValue := int64(0)
+	unindexedPlans := []IndexBoardUnindexedPlan{}
 	for _, plan := range plans {
+		itemCount := 0
+		for _, item := range plan.Items {
+			if item.IndexName == "" {
+				itemCount++
+			}
+		}
 		for _, group := range plan.IndexGroups {
 			if group.IndexName == "" {
+				if itemCount == 0 {
+					continue
+				}
+				unindexedTarget.Add(unindexedTarget, storedUnits(group.TargetUnits))
+				unindexedMy.Add(unindexedMy, storedUnits(group.MyUnits))
+				unindexedExternal.Add(unindexedExternal, storedUnits(group.ExternalUnits))
+				unindexedCount += itemCount
+				unindexedMarketValue += group.MarketValueCents
+				unindexedPlans = append(unindexedPlans, IndexBoardUnindexedPlan{
+					PlanAccountID: plan.AccountID, PlanName: plan.Name, ItemCount: itemCount,
+					TargetUnits: group.TargetUnits, MyUnits: group.MyUnits,
+					ExternalUnits: group.ExternalUnits, TotalUnits: group.TotalUnits,
+					MarketValueCents: group.MarketValueCents,
+				})
 				continue
 			}
 			entry := ensure(group.IndexName)
@@ -300,6 +353,23 @@ func (s *Service) IndexBoard(ctx context.Context) (*IndexBoard, error) {
 		}
 		return a.IndexName < b.IndexName
 	})
+	if unindexedCount > 0 {
+		sort.SliceStable(unindexedPlans, func(i, j int) bool {
+			if unindexedPlans[i].PlanName != unindexedPlans[j].PlanName {
+				return unindexedPlans[i].PlanName < unindexedPlans[j].PlanName
+			}
+			return unindexedPlans[i].PlanAccountID < unindexedPlans[j].PlanAccountID
+		})
+		board.Unindexed = &IndexBoardUnindexed{
+			ItemCount:        unindexedCount,
+			TargetUnits:      formatUnits(unindexedTarget),
+			MyUnits:          formatUnits(unindexedMy),
+			ExternalUnits:    formatUnits(unindexedExternal),
+			TotalUnits:       formatUnits(new(big.Rat).Add(unindexedMy, unindexedExternal)),
+			MarketValueCents: unindexedMarketValue,
+			Plans:            unindexedPlans,
+		}
+	}
 	return board, nil
 }
 

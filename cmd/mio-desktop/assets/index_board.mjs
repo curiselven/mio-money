@@ -21,12 +21,34 @@ function finiteNumber(value) {
   return Number.isFinite(number) ? number : null;
 }
 
-// 表格里缺数据统一显示「—」，完整说明「暂无数据」放在单元格的 title 和
-// aria-label 上，避免一屏「暂无数据」刷屏。
+// 表格里缺数据统一显示「—」，完整说明放在单元格的 title 和 aria-label 上，
+// 避免一屏「暂无数据」刷屏。
 export const INDEX_MISSING_TEXT = "—";
+
+// 有行情但某个格子为空：数据源没有提供该字段，不是在等同步。
+export const INDEX_FIELD_MISSING_TITLE = "暂无数据（数据源未提供该字段）";
+// 有行情但还没有历史日线：等 Agent 每日同步，不是数据源缺字段。
+export const INDEX_HISTORY_MISSING_TITLE = "暂无数据（历史日线还没同步）";
+// 整行没有行情时名称旁的小标签说明：克制、不报警，说清原因和影响范围。
+export const INDEX_NO_QUOTE_LABEL = "暂无行情";
+export const INDEX_NO_QUOTE_TITLE =
+  "暂无行情：行情由 Agent 每日同步写入；数据源暂未覆盖的指数会一直为空；不影响目标份数和持有份数。";
 
 export function indexNumberMissing(value) {
   return finiteNumber(value) == null;
+}
+
+// 行有没有行情只有这一个判断，弱化行、标签、meta 计数和缺格说明共用。
+export function indexRowHasQuote(row) {
+  return Boolean(row?.quote);
+}
+
+// 「—」的 title：没有行情的行统一「暂无数据」；有行情时区分是数据源没给
+// 这个字段，还是历史日线还没同步。
+export function indexMissingTitle(row, source) {
+  if (!indexRowHasQuote(row)) return "暂无数据";
+  if (source === "history" && !row?.history_stats) return INDEX_HISTORY_MISSING_TITLE;
+  return INDEX_FIELD_MISSING_TITLE;
 }
 
 export function formatIndexNumber(value, digits = 2) {
@@ -124,14 +146,68 @@ export function indexTotalIsZero(total) {
   return number == null || number === 0;
 }
 
-// 表头脚注：数据来源与数据日期取最新一条行情。没有映射时先提示去登记指数，
-// 有映射但没有行情时说明等 Agent 同步。
+// 表头脚注：数据来源与数据日期取最新一条行情；有行没有行情时追加数量，
+// 让「—」不至于看起来像整页没数据。没有映射时先提示去登记指数，有映射但
+// 还没有任何行情时说明等 Agent 同步。
 export function indexBoardMeta(board) {
+  const rows = board?.rows || [];
   const asOf = String(board?.as_of ?? "").trim();
   const sources = (board?.sources || []).map(source => String(source ?? "").trim()).filter(Boolean);
-  if (!(board?.rows || []).length) return "计划里还没有跟踪指数";
+  if (!rows.length) return "计划里还没有跟踪指数";
   if (!asOf || !sources.length) return "还没有行情数据，Agent 同步后自动显示";
-  return `数据来源：${sources.join("、")} · 截至 ${asOf}`;
+  const base = `数据来源：${sources.join("、")} · 截至 ${asOf}`;
+  const missing = rows.filter(row => !indexRowHasQuote(row)).length;
+  return missing ? `${base} · ${missing} 个暂无行情` : base;
+}
+
+// 份数合计在百分之一上取整相加，避免浮点尾数把 83.8 + 31.2 显示成 115.00000000000001。
+function unitsHundredths(value) {
+  const number = finiteNumber(value);
+  return number == null ? 0 : Math.round(number * 100);
+}
+
+function formatHundredths(hundredths) {
+  const rounded = Math.round(hundredths);
+  const sign = rounded < 0 ? "-" : "";
+  const abs = Math.abs(rounded);
+  const whole = Math.floor(abs / 100);
+  const fraction = abs % 100;
+  if (!fraction) return `${sign}${whole}`;
+  return `${sign}${whole}.${String(fraction).padStart(2, "0").replace(/0+$/, "")}`;
+}
+
+function sumIndexUnits(values) {
+  return (values || []).reduce((sum, value) => sum + unitsHundredths(value), 0);
+}
+
+// 未设指数的品种对账：这些品种没有跟踪指数，不进上面的排序表，但计入
+// 长赢份数页合计。block 为 null 时页面不显示这一块。
+export function indexBoardUnindexed(board) {
+  const unindexed = board?.unindexed;
+  const count = finiteNumber(unindexed?.item_count) || 0;
+  if (!unindexed || count <= 0) return null;
+  const rows = Array.isArray(board?.rows) ? board.rows : [];
+  const tableTarget = sumIndexUnits(rows.map(row => row?.target_units));
+  const tableHolding = sumIndexUnits(rows.map(row => row?.total_units));
+  const unindexedTarget = unitsHundredths(unindexed.target_units);
+  const unindexedHolding = unitsHundredths(unindexed.total_units);
+  const plans = (Array.isArray(unindexed.plans) ? unindexed.plans : []).map(plan => {
+    const name = String(plan?.plan_name ?? "").trim() || String(plan?.plan_account_id ?? "").trim();
+    const planCount = finiteNumber(plan?.item_count) || 0;
+    const target = formatHundredths(unitsHundredths(plan?.target_units));
+    const holding = formatHundredths(unitsHundredths(plan?.total_units));
+    return {
+      text: `${name} 目标 ${target} 份 / 持有 ${holding} 份`,
+      title: `${name} 共 ${planCount} 个未设指数的品种`,
+    };
+  });
+  return {
+    count,
+    title: `未设指数的品种（${count} 个）`,
+    totals: `E大目标 ${formatHundredths(unindexedTarget)} 份 · 我的持有 ${formatHundredths(unindexedHolding)} 份`,
+    plans,
+    compare: `两页合计：E大目标 ${formatHundredths(tableTarget + unindexedTarget)} 份（上表 ${formatHundredths(tableTarget)} 份 + 未设指数 ${formatHundredths(unindexedTarget)} 份）；我的持有 ${formatHundredths(tableHolding + unindexedHolding)} 份（上表 ${formatHundredths(tableHolding)} 份 + 未设指数 ${formatHundredths(unindexedHolding)} 份）`,
+  };
 }
 
 // 计划里没有任何跟踪指数时才显示空状态；有映射但没行情时仍然列出每行。
