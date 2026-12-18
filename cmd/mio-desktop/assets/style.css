@@ -2296,6 +2296,8 @@ body:has(#plans-view:not([hidden])) .wrap {
 }
 .plan-category-select:hover,
 .plan-index-select:hover { border-color: var(--border-strong); }
+.plan-category-select[aria-invalid="true"],
+.plan-index-select[aria-invalid="true"] { border-color: var(--red); }
 .plan-category-select:focus-visible,
 .plan-index-select:focus-visible {
   outline: 2px solid var(--clay-focus);
@@ -2319,8 +2321,23 @@ body:has(#plans-view:not([hidden])) .wrap {
 }
 .plan-table td.num .hint { display: block; margin-top: 0; font-size: var(--text-xs); }
 .plan-total-cell { color: var(--ink-strong); font-size: var(--text-md); font-weight: 700; }
-.plan-inline { display: flex; gap: var(--space-1); align-items: center; justify-content: flex-end; }
+.plan-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-0-5) var(--space-1);
+  align-items: center;
+  justify-content: flex-end;
+}
 .plan-inline .in { width: 6.5em; }
+.plan-inline .in[aria-invalid="true"],
+.plan-link-units .in[aria-invalid="true"] { border-color: var(--red); }
+.plan-inline-error {
+  flex-basis: 100%;
+  color: var(--red);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  text-align: right;
+}
 /* 长赢份数页的份数输入框更紧凑；首页持仓行的份数输入框保持原尺寸。 */
 #plans-view .plan-inline .in {
   width: 64px;
@@ -2421,9 +2438,10 @@ body:has(#plans-view:not([hidden])) .wrap {
 }
 .plan-external-info .hint { margin-top: 0; }
 .plan-external-info .efund-tag { margin-left: 0; justify-self: start; }
-.plan-link-units { display: flex; gap: var(--space-1); align-items: center; }
+.plan-link-units { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
 .plan-link-units .in { flex: 1 1 3.5em; width: auto; min-width: 0; height: 28px; }
 .plan-link-units .btn { flex: none; white-space: nowrap; }
+.plan-link-units .plan-inline-error { text-align: left; }
 .plan-holding-cell .plan-inline { justify-content: flex-end; }
 .plan-holding-cell .hint { display: block; margin-top: var(--space-0-5); }
 

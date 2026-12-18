@@ -1,7 +1,8 @@
 import {
-  completion, formatUnits, gapState, groupPlanItems, groupPlanItemsByIndex, linkedPlanLabel,
-  planAccountInput, planCategoryOptions, planChangeSummary, planChangeValue, planIndexLabel,
-  planIndexOptions, planLinkFor, planSetupState, remainingUnits, sameCodeCandidates,
+  commitPlanChanges, completion, formatUnits, gapState, groupPlanItems, groupPlanItemsByIndex,
+  linkedPlanLabel, planAccountInput, planCategoryOptions, planChangeKey, planChangeSummary,
+  planChangeWrite, planIndexLabel, planIndexOptions, planInputChanged, planLinkFor, planMyUnitsInput,
+  planMyUnitsRecorded, planSetupState, prunePlanChanges, remainingUnits, sameCodeCandidates,
   suggestedUnits, unitsInput,
 } from "./plans.mjs";
 
@@ -55,7 +56,10 @@ function inlineForm(kind, value, original, code, name, ariaLabel, planID, hint =
   input.value = value ?? "";
   input.setAttribute("aria-label", ariaLabel);
   if (hint) input.title = hint;
-  form.append(input);
+  const error = node("small", "plan-inline-error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  form.append(input, error);
   return form;
 }
 
@@ -71,8 +75,12 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   let viewMode = "category";
   // 外部关联明细按品种代码记住展开状态，保存后重新渲染不收起。
   const openExternal = new Set();
-  // 未保存的编辑按「计划账户 + 字段 + 品种代码 + 外部账户」暂存，切换页签后仍保留。
+  // 未保存的编辑按「计划账户 + 字段 + 品种代码 + 外部账户」暂存；类别和跟踪指数按
+  // 基金代码全局暂存，同一代码在不同计划账户显示同一暂存值。切换页签后仍保留。
   const dirty = new Map();
+  // 校验或写入失败的就近提示，按同一改动键记录；重新渲染后仍按暂存状态显示。
+  const fieldErrors = new Map();
+  const controls = new WeakMap();
 
   const setupForm = nodes.setupForm;
   const accountForm = nodes.accountForm;
@@ -85,11 +93,31 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   }
 
   function changeKey(planID, kind, code, planCode = "", account = "") {
-    return [planID, kind, code, planCode, account].join("\u0000");
+    return planChangeKey(planID, kind, code, planCode, account);
   }
 
   function stagedValue(planID, kind, code, planCode, account, fallback) {
     return dirty.get(changeKey(planID, kind, code, planCode, account))?.raw ?? fallback;
+  }
+
+  function refreshControl(element) {
+    const info = controls.get(element);
+    if (!info) return;
+    const message = fieldErrors.get(info.key) || "";
+    if (info.input) info.input.setAttribute("aria-invalid", message ? "true" : "false");
+    if (info.error) {
+      info.error.textContent = message;
+      info.error.hidden = !message;
+    }
+  }
+
+  function bindControl(element, key, input, error) {
+    controls.set(element, { key, input, error });
+    refreshControl(element);
+  }
+
+  function syncFieldErrors() {
+    for (const element of nodes.rows.querySelectorAll("form, select")) refreshControl(element);
   }
 
   function renderSaveBar() {
@@ -109,7 +137,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const planCode = form.dataset.planCode || "";
     const account = form.dataset.account || "";
     const key = changeKey(planID, kind, code, planCode, account);
-    if (input.value.trim() === (form.dataset.original ?? "").trim()) {
+    fieldErrors.delete(key);
+    if (!planInputChanged(input.value, form.dataset.original)) {
       dirty.delete(key);
     } else {
       dirty.set(key, {
@@ -117,40 +146,53 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
         name: form.dataset.name || "", raw: input.value,
       });
     }
+    refreshControl(form);
     renderSaveBar();
+  }
+
+  function recordSelectChange(select) {
+    const kind = select.dataset.category ? "category" : "index";
+    const planID = select.dataset.plan || "";
+    const code = select.dataset.code || "";
+    const key = changeKey(planID, kind, code);
+    fieldErrors.delete(key);
+    if (!planInputChanged(select.value, select.dataset.original)) {
+      dirty.delete(key);
+    } else {
+      dirty.set(key, {
+        key, plan_id: planID, kind, code, plan_code: "", account: "",
+        name: select.dataset.name || "", raw: select.value,
+      });
+    }
+    refreshControl(select);
+    renderSaveBar();
+  }
+
+  function pruneDirty() {
+    const kept = new Set(prunePlanChanges([...dirty.values()], plans).map(change => change.key));
+    for (const key of [...dirty.keys()]) {
+      if (kept.has(key)) continue;
+      dirty.delete(key);
+      fieldErrors.delete(key);
+    }
   }
 
   async function saveChanges() {
     if (!dirty.size) return;
     await run(async () => {
       renderSaveBar();
-      let writes;
-      try {
-        writes = [...dirty.values()].map(change => ({
-          ...change, value: planChangeValue(change.kind, change.raw),
-        }));
-      } catch (error) {
-        showStatus(`有改动未保存：${errorText(error)}`, "error");
-        return;
+      const snapshot = [...dirty.values()];
+      const result = await commitPlanChanges(snapshot, change => planChangeWrite(change, call));
+      for (const saved of result.saved) {
+        if (dirty.get(saved.key) === saved) dirty.delete(saved.key);
+        fieldErrors.delete(saved.key);
       }
-      let saved = 0;
-      let failure = null;
-      for (const change of writes) {
-        try {
-          if (change.kind === "target") {
-            await call("PlanService.SetTarget", change.plan_id, change.code, change.name, change.value);
-          } else if (change.kind === "link") {
-            await call("PlanService.SetLinkUnits", change.plan_id, change.plan_code,
-              change.account, change.code, change.value);
-          } else {
-            await call("PlanService.SetUnits", change.plan_id, change.code, change.value, "");
-          }
-          dirty.delete(change.key);
-          saved += 1;
-        } catch (error) {
-          failure = error;
-          break;
-        }
+      for (const invalid of result.errors) fieldErrors.set(invalid.key, invalid.message);
+      if (result.failed) fieldErrors.set(result.failed.key, errorText(result.failure));
+      syncFieldErrors();
+      if (result.errors.length) {
+        showStatus(`有改动未保存：${result.errors[0].message}`, "error");
+        return;
       }
       let refreshError = null;
       try {
@@ -159,15 +201,15 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
         refreshError = error;
       }
       let message;
-      if (failure) {
-        message = saved
-          ? `已保存 ${saved} 处改动，其余未保存：${errorText(failure)}`
-          : `保存失败，改动仍保留：${errorText(failure)}`;
+      if (result.failure) {
+        message = result.saved.length
+          ? `已保存 ${result.saved.length} 处改动，其余未保存：${errorText(result.failure)}`
+          : `保存失败，改动仍保留：${errorText(result.failure)}`;
       } else {
-        message = `已保存 ${saved} 处改动`;
+        message = `已保存 ${result.saved.length} 处改动`;
       }
       showStatus(refreshError ? `${message}。刷新失败：${errorText(refreshError)}` : message,
-        failure || refreshError ? "error" : "ok");
+        result.failure || refreshError ? "error" : "ok");
     });
   }
 
@@ -211,6 +253,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     candidates = holdings || [];
     accounts = tree || { accounts: [], portfolios: [] };
     if (!plans.some(plan => plan.account_id === selected)) selected = plans[0]?.account_id ?? "";
+    pruneDirty();
     render();
   }
 
@@ -234,7 +277,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function renderStats(plan) {
     nodes.stats.replaceChildren();
-    const hasManual = (plan.items || []).some(item => item.my_units != null);
+    const hasManual = (plan.items || []).some(item => planMyUnitsRecorded(item));
     const hasExternal = (plan.items || []).some(item => (item.external || []).length);
     nodes.stats.append(stat("E 大目标", `${formatUnits(plan.target_units)} 份`));
     nodes.stats.append(stat("且慢份数", hasManual ? `${formatUnits(plan.my_units)} 份` : "未填写"));
@@ -282,7 +325,11 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       unlink.dataset.planCode = planCode;
       unlink.dataset.account = holding.account_id;
       unlink.dataset.code = holding.code;
-      form.append(input, unlink);
+      const error = node("small", "plan-inline-error");
+      error.setAttribute("role", "alert");
+      error.hidden = true;
+      form.append(input, unlink, error);
+      bindControl(form, changeKey(planID, "link", holding.code, planCode, holding.account_id), input, error);
       block.append(form);
 
       if (holding.linked_total_units && holding.linked_total_units !== holding.units) {
@@ -299,36 +346,48 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     return list;
   }
 
-  function categorySelect(item) {
+  function categorySelect(item, planID) {
     const select = node("select", "plan-category-select");
+    const original = String(item.category ?? 0);
     select.dataset.category = "1";
+    select.dataset.plan = planID;
     select.dataset.code = item.code;
+    select.dataset.name = item.name || "";
+    select.dataset.original = original;
     select.setAttribute("aria-label", `${item.name}类别`);
     for (const option of planCategoryOptions()) {
       select.append(new Option(option.label, String(option.value)));
     }
-    select.value = String(item.category ?? 0);
+    select.value = String(stagedValue(planID, "category", item.code, "", "", original));
+    bindControl(select, changeKey(planID, "category", item.code), select, null);
     return select;
   }
 
-  function indexSelect(item, options) {
+  function indexSelect(item, options, planID) {
     const select = node("select", "plan-category-select plan-index-select");
+    const original = String(item.index_name ?? "").trim();
+    const staged = String(stagedValue(planID, "index", item.code, "", "", original));
     select.dataset.index = "1";
+    select.dataset.plan = planID;
     select.dataset.code = item.code;
+    select.dataset.name = item.name || "";
+    select.dataset.original = original;
     select.setAttribute("aria-label", `${item.name}跟踪指数`);
-    const current = String(item.index_name ?? "").trim();
     const choices = [...options];
-    if (!choices.some(option => option.value === current)) {
-      choices.push({ value: current, label: current || "无指数" });
+    for (const value of [original, staged]) {
+      if (!choices.some(option => option.value === value)) {
+        choices.push({ value, label: value || "无指数" });
+      }
     }
     for (const option of choices) {
       select.append(new Option(option.label, option.value));
     }
-    select.value = current;
+    select.value = staged;
+    bindControl(select, changeKey(planID, "index", item.code), select, null);
     return select;
   }
 
-  function nameCell(item, indexOptions = null) {
+  function nameCell(item, planID, indexOptions = null) {
     const cell = node("td", "l plan-name-cell");
     const title = node("div", "plan-name-line");
     title.append(node("strong", "plan-name", item.name));
@@ -336,8 +395,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     if (!item.in_snapshot) title.append(node("span", "efund-tag warn-tag plan-flag", "快照中无"));
     cell.append(title);
     const meta = node("div", "plan-meta-line");
-    meta.append(categorySelect(item));
-    if (indexOptions) meta.append(indexSelect(item, indexOptions));
+    meta.append(categorySelect(item, planID));
+    if (indexOptions) meta.append(indexSelect(item, indexOptions, planID));
     meta.append(actionButton("关联外部", "link", item.code));
     cell.append(meta);
     return cell;
@@ -359,14 +418,19 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function myCell(item, planID) {
     const cell = node("td", "num plan-input-cell");
-    const original = item.my_units ?? "";
+    const original = planMyUnitsInput(item);
     const notes = [];
-    if (item.my_units_note) notes.push(item.my_units_note);
-    const at = formatDateTime(item.my_units_updated_at);
-    if (at) notes.push(`最近修改 ${at}`);
-    cell.append(inlineForm("units",
+    if (planMyUnitsRecorded(item)) {
+      if (item.my_units_note) notes.push(item.my_units_note);
+      const at = formatDateTime(item.my_units_updated_at);
+      if (at) notes.push(`最近修改 ${at}`);
+    }
+    const form = inlineForm("units",
       stagedValue(planID, "units", item.code, "", "", original), original, item.code, item.name,
-      `${item.name}且慢份数`, planID, notes.join(" · ")));
+      `${item.name}且慢份数`, planID, notes.join(" · "));
+    bindControl(form, changeKey(planID, "units", item.code), form.querySelector("input"),
+      form.querySelector(".plan-inline-error"));
+    cell.append(form);
     return cell;
   }
 
@@ -430,13 +494,16 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function itemRows(plan, item, hasBase, rowID, indexOptions = null) {
     const row = node("tr", "plan-item-row");
-    row.append(nameCell(item, indexOptions));
+    row.append(nameCell(item, plan.account_id, indexOptions));
     row.append(holdingCell(item));
     const targetCell = node("td", "num plan-input-cell");
     const targetOriginal = item.target_units ?? "";
-    targetCell.append(inlineForm("target",
+    const targetForm = inlineForm("target",
       stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
-      item.code, item.name, `${item.name}目标份数`, plan.account_id));
+      item.code, item.name, `${item.name}目标份数`, plan.account_id);
+    bindControl(targetForm, changeKey(plan.account_id, "target", item.code),
+      targetForm.querySelector("input"), targetForm.querySelector(".plan-inline-error"));
+    targetCell.append(targetForm);
     row.append(targetCell);
     row.append(myCell(item, plan.account_id));
     row.append(externalCell(item, rowID));
@@ -671,7 +738,9 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     void run(async () => {
       await call("PlanService.SetAccount", plan.account_id, false, "", 0);
       for (const [key, change] of dirty) {
-        if (change.plan_id === plan.account_id) dirty.delete(key);
+        if (change.plan_id !== plan.account_id) continue;
+        dirty.delete(key);
+        fieldErrors.delete(key);
       }
       selected = "";
       hideDialog(nodes.accountDialog);
@@ -699,8 +768,10 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       void run(async () => {
         await call("PlanService.Unlink", unlink.dataset.plan, unlink.dataset.planCode,
           unlink.dataset.account, unlink.dataset.code);
-        dirty.delete(changeKey(unlink.dataset.plan, "link", unlink.dataset.code,
-          unlink.dataset.planCode, unlink.dataset.account));
+        const linkKey = changeKey(unlink.dataset.plan, "link", unlink.dataset.code,
+          unlink.dataset.planCode, unlink.dataset.account);
+        dirty.delete(linkKey);
+        fieldErrors.delete(linkKey);
         await reload();
         showStatus("已解除外部持仓关联");
       });
@@ -721,37 +792,9 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   });
 
   nodes.rows.addEventListener("change", event => {
-    const category = event.target.closest("[data-category]");
-    const index = event.target.closest("[data-index]");
-    if (!category && !index) return;
-    if (busy) {
-      // run() 会静默跳过进行中的写入；先把下拉框还原，避免显示未保存的选择。
-      const item = currentPlan()?.items.find(entry => entry.code === (category || index).dataset.code);
-      if (category) {
-        category.value = String(item?.category ?? 0);
-        showStatus("正在保存，请稍后再改类别", "error");
-      } else {
-        index.value = String(item?.index_name ?? "");
-        showStatus("正在保存，请稍后再改跟踪指数", "error");
-      }
-      return;
-    }
-    if (category) {
-      const value = Number(category.value);
-      void run(async () => {
-        await call("PlanService.SetCategory", category.dataset.code, value);
-        await reload();
-        showStatus(`已更新 ${category.dataset.code} 的类别`);
-      });
-      return;
-    }
-    const value = index.value;
-    const code = index.dataset.code;
-    void run(async () => {
-      await call("PlanService.SetIndex", code, value);
-      await reload();
-      showStatus(value ? `已更新 ${code} 的跟踪指数` : `已清除 ${code} 的跟踪指数`);
-    });
+    const select = event.target.closest("[data-category], [data-index]");
+    if (!select) return;
+    recordSelectChange(select);
   });
 
   nodes.rows.addEventListener("input", event => {

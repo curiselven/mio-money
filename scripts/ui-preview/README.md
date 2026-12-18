@@ -63,8 +63,9 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=plans-index-external`（按指数分组并展开第一行的外部关联）
 - `?page=plans-narrow`（把工作区收窄到 700px，预览窄窗口下卡片内横向滚动）
 - `?page=plans-scrolled`（品种对比表滚到底部，确认表头仍吸顶、最后一行可见且页面外层不滚动）
-- `?page=plans-savebar`（改一处目标份数，确认底部悬浮保存条正常显示）
-- `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度）
+- `?page=plans-savebar`（改一处目标份数和一处类别，确认底部悬浮保存条汇总 2 处未保存改动）
+- `?page=plans-saved`（改类别后点底部保存，确认保存条消失并按新类别重新分组）
+- `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度；未记录且慢份数的品种显示 0）
 - `?page=plans-link`（关联外部持仓弹窗）
 - `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
 - `?page=board-moved` 演示把「纸桥的跨度」从选题拖到草稿，截图为 `board.png` 和 `board-moved.png`。

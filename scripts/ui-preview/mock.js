@@ -1153,8 +1153,8 @@
     {
       account_id: "acc_dividend", name: "示例组合B · 长赢-S", base_units: null, unit_cents: w(1000),
       created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
-      target_units: "8", my_units: "3.5", external_units: "0.55", total_units: "4.05",
-      gap_units: "3.95",
+      target_units: "9", my_units: "3.5", external_units: "0.55", total_units: "4.05",
+      gap_units: "4.95",
       items: [{
         code: "510002", name: "虚构红利ETF", category: 6, category_name: "海外成熟市场股票", index_name: "中证红利",
         target_units: "2", in_snapshot: true,
@@ -1174,6 +1174,12 @@
         target_units: "6", in_snapshot: true,
         my_units: "2", external_units: "0", total_units: "2", gap_units: "4",
         quantity: "10000", market_value_cents: w(40000), external: [],
+      }, {
+        code: "000999", name: "虚构未记录份数", category: 3, category_name: "境内债券",
+        index_name: "中债1-3年国开债",
+        target_units: "1", in_snapshot: false,
+        my_units: null, external_units: "0", total_units: "0", gap_units: "1",
+        market_value_cents: 0, external: [],
       }],
     },
   ];
@@ -2137,7 +2143,32 @@
         const input = document.querySelector("#plan-item-rows input");
         input.value = String(Number(input.value || 0) + 1);
         input.dispatchEvent(new Event("input", { bubbles: true }));
+        const category = document.querySelector("#plan-item-rows [data-category]");
+        category.value = category.value === "8" ? "7" : String(Number(category.value) + 1);
+        category.dispatchEvent(new Event("change", { bubbles: true }));
+        await waitFor(() => document.getElementById("plan-savebar-text").textContent.includes("类别 1 处"));
+      } else if (page === "plans-saved") {
+        await openPage("plans");
+        await waitFor(() => document.querySelector("#plan-item-rows tr"));
+        const category = document.querySelector("#plan-item-rows [data-category]");
+        const code = category.dataset.code;
+        const next = category.value === "8" ? "7" : String(Number(category.value) + 1);
+        const label = [...category.options].find(option => option.value === next)?.textContent || "";
+        category.value = next;
+        category.dispatchEvent(new Event("change", { bubbles: true }));
         await waitFor(() => !document.getElementById("plan-savebar").hidden);
+        document.getElementById("plan-save").click();
+        const inNewGroup = () => {
+          const row = [...document.querySelectorAll("#plan-item-rows .plan-item-row")]
+            .find(entry => entry.querySelector(`[data-category][data-code="${code}"]`));
+          if (!row) return false;
+          let prev = row.previousElementSibling;
+          while (prev && !prev.classList.contains("plan-category-row")) prev = prev.previousElementSibling;
+          return Boolean(prev && prev.textContent.includes(`${next} ${label}`));
+        };
+        await waitFor(() => document.getElementById("plan-savebar").hidden
+          && document.querySelector(`#plan-item-rows [data-category][data-code="${code}"]`)?.value === next
+          && inNewGroup());
       } else if (page.startsWith("accounts")) {
         await openPage("accounts");
         await waitFor(() => document.querySelector("#accounts-scope .scope-tab"));

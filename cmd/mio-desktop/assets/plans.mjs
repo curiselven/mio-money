@@ -230,11 +230,33 @@ export function groupPlanItemsByIndex(items, indexGroups = []) {
   return ordered;
 }
 
+// 没有 plan_units 记录的品种按 0 显示，和已记录为 0 的品种一致；用户不改就不算改动。
+export function planMyUnitsInput(item) {
+  const text = String(item?.my_units ?? "").trim();
+  return text === "" ? "0" : text;
+}
+
+// 只有存在 plan_units 记录（即使是 0）才显示备注和最近修改时间。
+export function planMyUnitsRecorded(item) {
+  return String(item?.my_units ?? "").trim() !== "";
+}
+
+export function planInputChanged(raw, original) {
+  return String(raw ?? "").trim() !== String(original ?? "").trim();
+}
+
+// 类别和跟踪指数后端按基金代码全局保存，暂存键也只按代码区分，
+// 同一只基金在每个计划账户 tab 里看到同一份暂存值，保存时只写一次。
+export function planChangeKey(planID, kind, code, planCode = "", account = "") {
+  if (kind === "category" || kind === "index") return [kind, code].join("\u0000");
+  return [planID, kind, code, planCode, account].join("\u0000");
+}
+
 // 保存条按字段汇总未保存改动。
 export function planChangeSummary(changes) {
   const list = [...(changes || [])];
   if (!list.length) return "";
-  const counts = { target: 0, units: 0, link: 0 };
+  const counts = { target: 0, units: 0, link: 0, category: 0, index: 0 };
   for (const change of list) {
     if (change?.kind in counts) counts[change.kind] += 1;
   }
@@ -242,14 +264,122 @@ export function planChangeSummary(changes) {
   if (counts.target) parts.push(`目标份数 ${counts.target} 处`);
   if (counts.units) parts.push(`且慢份数 ${counts.units} 处`);
   if (counts.link) parts.push(`外部份数 ${counts.link} 处`);
+  if (counts.category) parts.push(`类别 ${counts.category} 处`);
+  if (counts.index) parts.push(`跟踪指数 ${counts.index} 处`);
   return `有 ${list.length} 处未保存改动${parts.length ? `（${parts.join("，")}）` : ""}`;
 }
 
 // 统一保存时的校验：目标份数和外部份数不能为空，且慢份数留空按 0。
+// 类别按后端同一范围校验，指数只接收名称字符串（空字符串表示无指数）。
 export function planChangeValue(kind, raw) {
+  if (kind === "category") {
+    const text = String(raw ?? "").trim();
+    const value = Number(text);
+    if (text === "" || !Number.isInteger(value) || value < 0 || value > planCategories.length) {
+      throw new Error(`类别须为 0（未分类）或 1-${planCategories.length}`);
+    }
+    return value;
+  }
+  if (kind === "index") return String(raw ?? "").trim();
   const text = String(raw ?? "").trim();
   if (kind === "units") return unitsInput(text || "0");
   return unitsInput(text);
+}
+
+// 一次保存的结果：先校验全部改动，再逐项写入。校验失败时不写任何一项；
+// 写入失败时停在第一项，已成功的条目在 saved，其余仍留在 remaining。
+export async function commitPlanChanges(changes, write) {
+  const list = [...(changes || [])];
+  const prepared = [];
+  const errors = [];
+  for (const change of list) {
+    try {
+      prepared.push({ change, write: { ...change, value: planChangeValue(change.kind, change.raw) } });
+    } catch (error) {
+      errors.push({ key: change.key, change, message: error.message });
+    }
+  }
+  if (errors.length) {
+    return { saved: [], remaining: list, errors, failure: null, failed: null };
+  }
+  const saved = [];
+  let failure = null;
+  let failed = null;
+  for (const entry of prepared) {
+    try {
+      await write(entry.write);
+      saved.push(entry.change);
+    } catch (error) {
+      failure = error;
+      failed = entry.change;
+      break;
+    }
+  }
+  const savedSet = new Set(saved);
+  return {
+    saved,
+    remaining: list.filter(change => !savedSet.has(change)),
+    errors: [],
+    failure,
+    failed,
+  };
+}
+
+// 保存时按改动类型调用现有 PlanService 接口。
+export function planChangeWrite(change, call) {
+  switch (change.kind) {
+    case "target":
+      return call("PlanService.SetTarget", change.plan_id, change.code, change.name, change.value);
+    case "link":
+      return call("PlanService.SetLinkUnits", change.plan_id, change.plan_code,
+        change.account, change.code, change.value);
+    case "category":
+      return call("PlanService.SetCategory", change.code, change.value);
+    case "index":
+      return call("PlanService.SetIndex", change.code, change.value);
+    default:
+      return call("PlanService.SetUnits", change.plan_id, change.code, change.value, "");
+  }
+}
+
+// 保存成功后重新拉取数据，把已经和最新原值一致的暂存条目丢掉。
+// 例如类别按代码全局生效，另一个计划里同一代码的旧暂存值应随之消失。
+export function prunePlanChanges(changes, plans) {
+  const originalFor = change => {
+    if (change.kind === "category" || change.kind === "index") {
+      for (const plan of plans || []) {
+        const item = (plan.items || []).find(entry => entry.code === change.code);
+        if (!item) continue;
+        return change.kind === "category"
+          ? String(item.category ?? 0).trim()
+          : String(item.index_name ?? "").trim();
+      }
+      return null;
+    }
+    const plan = (plans || []).find(entry => entry.account_id === change.plan_id);
+    if (!plan) return null;
+    if (change.kind === "link") {
+      for (const item of plan.items || []) {
+        const holding = (item.external || []).find(entry =>
+          entry.account_id === change.account && entry.code === change.code &&
+          (entry.plan_code || item.code) === change.plan_code);
+        if (holding) return String(holding.units ?? "").trim();
+      }
+      return null;
+    }
+    const item = (plan.items || []).find(entry => entry.code === change.code);
+    if (!item) return null;
+    switch (change.kind) {
+      case "target": return String(item.target_units ?? "").trim();
+      case "units": return planMyUnitsInput(item);
+      default: return null;
+    }
+  };
+  return (changes || []).filter(change => {
+    const original = originalFor(change);
+    if (original == null) return true;
+    return planInputChanged(change.raw, original);
+  });
 }
 
 // 找到一笔外部持仓在指定计划品种上的那条关联。

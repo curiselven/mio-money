@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
-  completion, eligiblePlanAccounts, formatHundredths, formatUnits, groupPlanItems,
-  groupPlanItemsByIndex, gapState, linkedPlanLabel, planAccountInput, planCategoryOptions,
-  planChangeSummary, planChangeValue, planIndexLabel, planIndexOptions, planLinkFor,
-  planSetupState, remainingUnits, sameCodeCandidates, suggestedUnits, unitsHundredths,
-  unitsInput,
+  commitPlanChanges, completion, eligiblePlanAccounts, formatHundredths, formatUnits,
+  groupPlanItems, groupPlanItemsByIndex, gapState, linkedPlanLabel, planAccountInput,
+  planCategoryOptions, planChangeKey, planChangeSummary, planChangeValue, planChangeWrite,
+  planIndexLabel,
+  planIndexOptions, planInputChanged, planLinkFor, planMyUnitsInput, planMyUnitsRecorded,
+  planSetupState, prunePlanChanges, remainingUnits, sameCodeCandidates, suggestedUnits,
+  unitsHundredths, unitsInput,
 } from "./plans.mjs";
 
 test("parses and formats 份 with at most two decimals", () => {
@@ -70,16 +72,126 @@ test("groups by category 1→8, then target 份 and total 份 descending, then c
   assert.equal(groups[2].total_units, "99");
 });
 
+test("shows missing my_units as 0 without counting it as a change", () => {
+  const missing = { code: "000999", my_units: null };
+  const recordedZero = { code: "000998", my_units: "0", my_units_note: "已对账",
+    my_units_updated_at: "2026-10-17T09:00:00Z" };
+  assert.equal(planMyUnitsInput(missing), "0");
+  assert.equal(planMyUnitsInput(recordedZero), "0");
+  assert.equal(planMyUnitsInput({ my_units: "8.50" }), "8.50");
+  assert.equal(planMyUnitsRecorded(missing), false);
+  assert.equal(planMyUnitsRecorded(recordedZero), true);
+  assert.equal(planInputChanged(planMyUnitsInput(missing), "0"), false);
+  assert.equal(planInputChanged("0", planMyUnitsInput(missing)), false);
+  assert.equal(planInputChanged("0.5", planMyUnitsInput(missing)), true);
+  assert.equal(planInputChanged(" 0 ", "0"), false);
+});
+
 test("summarizes and validates staged plan edits", () => {
   assert.equal(planChangeSummary([]), "");
   assert.equal(planChangeSummary([
     { kind: "target" }, { kind: "units" }, { kind: "link" },
   ]), "有 3 处未保存改动（目标份数 1 处，且慢份数 1 处，外部份数 1 处）");
+  assert.equal(planChangeSummary([
+    { kind: "category" }, { kind: "index" }, { kind: "category" },
+  ]), "有 3 处未保存改动（类别 2 处，跟踪指数 1 处）");
   assert.equal(planChangeValue("units", ""), "0");
   assert.equal(planChangeValue("target", "3.50"), "3.5");
   assert.equal(planChangeValue("link", "1.20"), "1.2");
+  assert.equal(planChangeValue("category", "6"), 6);
+  assert.equal(planChangeValue("category", "0"), 0);
+  assert.equal(planChangeValue("index", " 沪深300 "), "沪深300");
+  assert.equal(planChangeValue("index", "  "), "");
   assert.throws(() => planChangeValue("target", ""), /份数/);
   assert.throws(() => planChangeValue("link", ""), /份数/);
+  assert.throws(() => planChangeValue("category", "9"), /类别/);
+  assert.throws(() => planChangeValue("category", ""), /类别/);
+});
+
+test("stages category and index changes globally by fund code", () => {
+  assert.equal(planChangeKey("plan_a", "category", "000001"), planChangeKey("plan_b", "category", "000001"));
+  assert.equal(planChangeKey("plan_a", "index", "000001", "", "x"), planChangeKey("plan_b", "index", "000001"));
+  assert.notEqual(planChangeKey("plan_a", "category", "000001"), planChangeKey("plan_a", "index", "000001"));
+  assert.notEqual(planChangeKey("plan_a", "category", "000001"), planChangeKey("plan_a", "category", "000002"));
+  assert.notEqual(planChangeKey("plan_a", "target", "000001"), planChangeKey("plan_b", "target", "000001"));
+  assert.notEqual(planChangeKey("plan_a", "units", "000001"), planChangeKey("plan_b", "units", "000001"));
+  assert.notEqual(planChangeKey("plan_a", "link", "000001", "p", "a"),
+    planChangeKey("plan_b", "link", "000001", "p", "a"));
+
+  const staged = new Map();
+  staged.set(planChangeKey("plan_a", "category", "000001"), {
+    key: planChangeKey("plan_a", "category", "000001"), plan_id: "plan_a",
+    kind: "category", code: "000001", raw: "3",
+  });
+  staged.set(planChangeKey("plan_b", "category", "000001"), {
+    key: planChangeKey("plan_b", "category", "000001"), plan_id: "plan_b",
+    kind: "category", code: "000001", raw: "3",
+  });
+  assert.equal(staged.size, 1);
+});
+
+test("commits staged edits by kind and keeps unsaved changes on failure", async () => {
+  const calls = [];
+  const call = async (method, ...args) => {
+    calls.push([method, ...args]);
+    return null;
+  };
+  const changes = [
+    { key: "cat", plan_id: "p1", kind: "category", code: "000001", raw: "3" },
+    { key: "idx", plan_id: "p1", kind: "index", code: "000001", raw: " 沪深300 " },
+    { key: "unit", plan_id: "p1", kind: "units", code: "000001", raw: "2.50" },
+  ];
+  await commitPlanChanges(changes, change => planChangeWrite(change, call));
+  assert.deepEqual(calls, [
+    ["PlanService.SetCategory", "000001", 3],
+    ["PlanService.SetIndex", "000001", "沪深300"],
+    ["PlanService.SetUnits", "p1", "000001", "2.5", ""],
+  ]);
+
+  const written = [];
+  const result = await commitPlanChanges(changes, async change => {
+    written.push(change.key);
+    if (change.key === "idx") throw new Error("网络失败");
+  });
+  assert.deepEqual(written, ["cat", "idx"]);
+  assert.deepEqual(result.saved.map(change => change.key), ["cat"]);
+  assert.equal(result.failure.message, "网络失败");
+  assert.equal(result.failed.key, "idx");
+  assert.deepEqual(result.remaining.map(change => change.key), ["idx", "unit"]);
+  assert.deepEqual(result.errors, []);
+
+  let wrote = false;
+  const invalid = await commitPlanChanges([
+    { key: "cat", plan_id: "p1", kind: "category", code: "000001", raw: "3" },
+    { key: "unit", plan_id: "p1", kind: "units", code: "000002", raw: "bad" },
+  ], async () => { wrote = true; });
+  assert.equal(wrote, false);
+  assert.deepEqual(invalid.saved, []);
+  assert.deepEqual(invalid.remaining.map(change => change.key), ["cat", "unit"]);
+  assert.equal(invalid.errors.length, 1);
+  assert.equal(invalid.errors[0].key, "unit");
+  assert.match(invalid.errors[0].message, /份数/);
+});
+
+test("prunes stale staged edits after fresh plan data arrives", () => {
+  const plans = [{
+    account_id: "p1",
+    items: [{
+      code: "000001", target_units: "5", category: 2, index_name: "沪深300",
+      my_units: null, external: [{ account_id: "a1", code: "000009", plan_code: "000001", units: "1" }],
+    }],
+  }];
+  const kept = prunePlanChanges([
+    { key: "same-cat", plan_id: "p2", kind: "category", code: "000001", raw: "2" },
+    { key: "diff-cat", plan_id: "p2", kind: "category", code: "000001", raw: "3" },
+    { key: "same-index", plan_id: "p1", kind: "index", code: "000001", raw: " 沪深300 " },
+    { key: "diff-units", plan_id: "p1", kind: "units", code: "000001", raw: "0.5" },
+    { key: "same-units", plan_id: "p1", kind: "units", code: "000001", raw: "0" },
+    { key: "same-link", plan_id: "p1", kind: "link", code: "000009", plan_code: "000001",
+      account: "a1", raw: "1" },
+    { key: "missing-item", plan_id: "p1", kind: "target", code: "999999", raw: "1" },
+  ], plans);
+  assert.deepEqual(kept.map(change => change.key), ["diff-cat", "diff-units", "missing-item"]);
 });
 
 test("finds an existing link and prefills only the unlinked remainder", () => {
