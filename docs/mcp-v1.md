@@ -163,11 +163,11 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | 工具 | 作用 |
 |---|---|
 | `list_accounts()` | 账户列表及各自最近快照日期 |
-| `get_data_health(stale_after_days?)` | 各活跃账户最新已确认快照日期、距今天数与 fresh/stale/missing 状态，以及待确认快照和用途变更数量。阈值默认 30 天 |
+| `get_data_health(stale_after_days?)` | 各活跃账户最新已确认快照日期、距今天数与 fresh/stale/missing 状态，以及待确认快照和用途变更数量。阈值默认 14 天 |
 | `get_holdings(account_id?)` | 当前持仓，可按账户过滤。有计划的贷款按下方余额规则估值 |
 | `get_net_worth(as_of?, exclude_real_estate?)` | 默认包含房产和房贷。传 true 后，总额及分组排除标记的不动产账户树。MCP 默认口径独立于桌面勾选框 |
-| `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列 |
-| `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填 |
+| `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列。每个点带 `onboarding_cents`（当日首次出现快照的账户带来的金额）和 `comparable_change_cents`（剔除新账户后与上一有数据日相比的变化） |
+| `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填。区间内首次出现快照的账户标记 `onboarded`，其金额另计为 `onboarding_cents`，`comparable_change_cents` 已剔除 |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
@@ -181,7 +181,16 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 ### 数据新鲜度
 
-`get_data_health` 只列出活跃账户，归档账户和归档账户下的组合除外。账户的有效日期取它自己与其下级组合中最近的一次已确认快照，因为余额按账户树汇总。日期正好等于阈值算 `fresh`；超过阈值算 `stale`；整棵树都没有快照算 `missing`，此时不返回 `days_since`。`stale_after_days` 默认 30，可设为 1-3650。返回中的 `pending_snapshots` 和 `pending_purpose_changes` 是尚未确认的数量。
+`get_data_health` 只列出活跃账户，归档账户和归档账户下的组合除外。账户的有效日期取它自己与其下级组合中最近的一次已确认快照，因为余额按账户树汇总。日期正好等于阈值算 `fresh`；超过阈值算 `stale`；整棵树都没有快照算 `missing`，此时不返回 `days_since`。`stale_after_days` 默认 14，可设为 1-3650。返回中的 `pending_snapshots` 和 `pending_purpose_changes` 是尚未确认的数量。
+
+### 净资产走势与同口径变化
+
+`get_history` 的每个点保留 `as_of` 和 `value_cents`（截至该日的有效净资产，含贷款计划余额），并新增两个字段区分「新账户入账」和真实涨跌：
+
+- `onboarding_cents`：该日首次出现快照的账户带来的金额（首次出现按账户在整条已确认快照历史里第一次出现判断，贷款计划生成的首个余额不计入）。没有新账户时省略。
+- `comparable_change_cents`：`value_cents` 减去上一有数据日的 `value_cents`，再减去当日 `onboarding_cents`，即剔除新账户入账后的同口径变化。最早一个历史点没有更早的日期可比，不返回该字段。使用 `from` 过滤时，窗口内第一个点仍与 `from` 之前最近的有数据日比较，且之前已出现过的账户不会再次算作入账。
+
+两个字段与 `account_id`、`exclude_real_estate` 口径一致。`explain_change` 同步返回 `onboarding_cents`（区间内没有期初余额、期末才首次出现的账户金额）和 `comparable_change_cents`，对应账户带 `onboarded: true`。
 
 ### 变化解释
 

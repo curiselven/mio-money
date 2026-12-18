@@ -195,6 +195,14 @@ func calculateNetWorth(asOf string, accounts []Account, snaps []*Snapshot, inclu
 type HistoryPoint struct {
 	AsOf       string `json:"as_of"`
 	ValueCents int64  `json:"value_cents"`
+	// OnboardingCents is the value that accounts first observed on this date
+	// brought in. Scheduled loan balances never count, because a plan exists
+	// from its anchor date and did not enter the portfolio here.
+	OnboardingCents int64 `json:"onboarding_cents,omitempty"`
+	// ComparableChangeCents is ValueCents minus the previous dated point minus
+	// OnboardingCents, so a newly added account no longer reads as growth. It
+	// is absent on the first dated point, where there is no previous date.
+	ComparableChangeCents *int64 `json:"comparable_change_cents,omitempty"`
 }
 
 type History struct {
@@ -232,7 +240,25 @@ func (s *Service) HistoryInScope(ctx context.Context, accountID, from, to string
 	included := includedAccounts(accounts, include, scope)
 	out := &History{AccountID: accountID, Points: []HistoryPoint{}}
 	last := map[string]int64{}
+	seen := map[string]bool{}
 	var total int64
+	var current, previous *HistoryPoint
+	flush := func() {
+		if current == nil {
+			return
+		}
+		// The earliest date in the whole stream has nothing to compare against;
+		// a from filter keeps comparing with the date before it.
+		if previous != nil {
+			change := current.ValueCents - previous.ValueCents - current.OnboardingCents
+			current.ComparableChangeCents = &change
+		}
+		previous = current
+		if current.AsOf >= from {
+			out.Points = append(out.Points, *current)
+		}
+		current = nil
+	}
 	for _, sn := range snaps {
 		if accountID == "" || scope.restricted() {
 			if _, ok := included[sn.AccountID]; !ok {
@@ -242,16 +268,21 @@ func (s *Service) HistoryInScope(ctx context.Context, accountID, from, to string
 		value := sn.TotalCents()
 		total += value - last[sn.AccountID]
 		last[sn.AccountID] = value
-		if sn.AsOf < from {
-			continue
-		}
-		point := HistoryPoint{AsOf: sn.AsOf, ValueCents: total}
-		if n := len(out.Points); n > 0 && out.Points[n-1].AsOf == sn.AsOf {
-			out.Points[n-1] = point
+		// An account counts as onboarded on the first date it appears in the
+		// stream, even before from, so a filtered window never reports it twice.
+		first := !seen[sn.AccountID]
+		seen[sn.AccountID] = true
+		if current == nil || current.AsOf != sn.AsOf {
+			flush()
+			current = &HistoryPoint{AsOf: sn.AsOf, ValueCents: total}
 		} else {
-			out.Points = append(out.Points, point)
+			current.ValueCents = total
+		}
+		if first && sn.Source != SourceLoan {
+			current.OnboardingCents += value
 		}
 	}
+	flush()
 	return out, nil
 }
 

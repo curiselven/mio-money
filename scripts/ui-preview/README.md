@@ -31,6 +31,8 @@ python3 -m http.server 8765 --directory "$site"
 
 - `?page=home`（可切换组内顺序、折叠分组，预览偏好保存在浏览器本地；顶部可切换「全家」与成员；加 `&colors=green_up` 切换为绿涨红跌）
 - `?page=home-member`（直接打开成员视图；也可用 `&scope=示例成员B` 或 `&scope=__unowned__` 指定范围）
+- `?page=home-hide-zero`（勾选「隐藏 0 元账户」，验证隐藏 0 元账户与账户数提示）
+- `?page=home-change`（打开「为什么变了」弹窗，含起止日期选择和区间新账户入账提示）
 - `?page=import`
 - `?page=import-done`
 - `?page=accounts`（分组列表，和首页共用排序、组内顺序与折叠状态）

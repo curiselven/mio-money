@@ -4,12 +4,12 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { overviewEmptyText, overviewScopeTabs, memberBreakdownRows, memberBreakdownVisible, resolveOverviewScope } from "./overview_scope.mjs";
 import { accountScopeEmptyText, accountScopeTabs, filterAccountTree, filterOverviewAccounts, resolveAccountScope } from "./account_scope.mjs";
-import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
+import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder, hiddenZeroAccounts } from "./account_tree.mjs";
 import { ASSET_CLASS_COLORS, assetClassPercent, assetClassSlices, donutSlicePath, selectedAssetClass, selectedAssetClassData } from "./asset_classes.mjs";
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
-import { daysBetween, staleAccounts } from "./stale.mjs";
-import { changeAccountRows, periodText, topMovers } from "./change_explain.mjs";
+import { daysBetween, staleAccounts, DEFAULT_STALE_AFTER_DAYS } from "./stale.mjs";
+import { changeAccountRows, periodText, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints } from "./change_explain.mjs";
 import { applyUpDownColors, directionClass, normalizeUpDownColors } from "./direction.mjs";
 
 import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
@@ -48,6 +48,7 @@ const memberBreakdownBody = document.getElementById("member-breakdown-body");
 const manageSort = document.getElementById("manage-sort");
 const manageHint = document.getElementById("manage-hint");
 const accountSort = document.getElementById("account-sort");
+const accountHideZero = document.getElementById("account-hide-zero");
 const accountsBody = document.getElementById("accounts");
 const chartBox = document.getElementById("chart");
 const chartNote = document.getElementById("chart-note");
@@ -62,7 +63,10 @@ const changeButton = document.getElementById("change-explain");
 const changeClose = document.getElementById("change-close");
 const changeDialog = document.getElementById("change-dialog");
 const changePeriod = document.getElementById("change-period");
+const changeFrom = document.getElementById("change-from");
+const changeTo = document.getElementById("change-to");
 const changeTotal = document.getElementById("change-total");
+const changeOnboarding = document.getElementById("change-onboarding");
 const changeMovers = document.getElementById("change-movers");
 const changeAccounts = document.getElementById("change-accounts");
 const changeNote = document.getElementById("change-note");
@@ -130,7 +134,7 @@ let lastAssetClasses = { total_cents: 0, classes: [] };
 let selectedAssetClassCategory = null;
 let savingLayout = false;
 let accountDrag = null;
-let staleAfterDays = 30;
+let staleAfterDays = DEFAULT_STALE_AFTER_DAYS;
 let loanAccount = null;
 let previewSeq = 0;
 let previewTimer = 0;
@@ -298,7 +302,7 @@ function renderOverview(overview) {
     return;
   }
   renderMemberBreakdown(overview);
-  staleAfterDays = overview.stale_after_days || 30;
+  staleAfterDays = overview.stale_after_days || DEFAULT_STALE_AFTER_DAYS;
 
   includeRealEstate.checked = overview.include_real_estate;
   includeRealEstate.disabled = false;
@@ -310,14 +314,21 @@ function renderOverview(overview) {
   const liabilityAccounts = overview.accounts.filter((a) => !a.excluded && a.type === "liability");
   assetCount.textContent = `${assetAccounts.length} 个账户`;
   liabilityCount.textContent = `${liabilityAccounts.length} 个账户`;
-  accountCount.textContent = `${overview.accounts.length} 个账户`;
 
-  if (overview.change_cents == null) {
+  const summary = netChangeSummary(overview);
+  if (summary == null) {
     netChange.hidden = true;
   } else {
-    const percent = overview.change_percent == null ? "" : `（${signedPercent(overview.change_percent)}）`;
-    netChange.textContent = `${overview.change_cents >= 0 ? "▲" : "▼"} ${signedMoney(overview.change_cents)}${percent} · 较上一有数据日期`;
-    netChange.className = `delta num ${directionClass(overview.change_cents)}`.trim();
+    const percent = summary.percent == null ? "" : `（${signedPercent(summary.percent)}）`;
+    let text = `${summary.cents >= 0 ? "▲" : "▼"} ${signedMoney(summary.cents)}${percent} · 较上一有数据日期`;
+    if (summary.onboardingCents !== 0) {
+      text += `（同口径）；新账户入账 ${signedMoney(summary.onboardingCents)}`;
+    }
+    netChange.textContent = text;
+    netChange.className = `delta num ${directionClass(summary.cents)}`.trim();
+    netChange.title = summary.onboardingCents !== 0
+      ? "同口径已剔除当日首次出现快照的新账户入账"
+      : "";
     netChange.hidden = false;
   }
   lastHistory = overview.history || [];
@@ -375,6 +386,13 @@ function changeAccountBlock(account) {
   head.className = "change-account-head";
   const name = document.createElement("h3");
   name.textContent = account.name;
+  if (account.onboarded) {
+    const tag = document.createElement("span");
+    tag.className = "tag change-onboarded-tag";
+    tag.textContent = "新账户入账";
+    tag.title = "该账户在区间内首次出现快照，整笔金额计入新账户入账，不是涨跌";
+    name.append(tag);
+  }
   const amount = document.createElement("span");
   amount.className = `num ${account.changeClass || directionClass(account.changeCents)}`.trim();
   amount.textContent = signedMoney(account.changeCents);
@@ -398,6 +416,14 @@ function renderChangeDialog(explanation) {
   const direction = total > 0 ? "增加" : total < 0 ? "减少" : "不变";
   changeTotal.textContent = `${signedMoney(total)} · ${direction}`;
   changeTotal.className = `change-total num ${directionClass(total)}`.trim();
+  const onboarding = onboardingExplanation(explanation);
+  if (onboarding) {
+    changeOnboarding.textContent = `区间内含新账户首次入账 ${signedMoney(onboarding.cents)}，不是涨跌；剔除后同口径变化 ${signedMoney(onboarding.comparableCents)}`;
+    changeOnboarding.hidden = false;
+  } else {
+    changeOnboarding.textContent = "";
+    changeOnboarding.hidden = true;
+  }
   const movers = topMovers(explanation);
   changeMovers.textContent = movers.length > 0
     ? `主要变动：${movers.map((mover) => `${mover.name} ${signedMoney(mover.changeCents)}`).join("、")}`
@@ -407,30 +433,68 @@ function renderChangeDialog(explanation) {
   changeError.hidden = true;
 }
 
-async function openChangeDialog() {
-  if (lastHistory.length < 2) return;
-  const from = lastHistory.at(-2).as_of;
-  const to = lastHistory.at(-1).as_of;
+function fillChangeRange() {
+  const dates = historyDates(lastHistory);
+  for (const select of [changeFrom, changeTo]) {
+    select.replaceChildren(...dates.map((date) => {
+      const option = document.createElement("option");
+      option.value = date;
+      option.textContent = date;
+      return option;
+    }));
+  }
+  const range = defaultChangeRange(lastHistory);
+  if (!range) return null;
+  changeFrom.value = range.from;
+  changeTo.value = range.to;
+  return range;
+}
+
+let changeRequest = 0;
+async function explainChangeRange(from, to) {
+  const seq = ++changeRequest;
   changePeriod.textContent = "正在计算…";
   changeTotal.textContent = "";
   changeTotal.className = "change-total num";
+  changeOnboarding.hidden = true;
+  changeOnboarding.textContent = "";
   changeMovers.textContent = "";
   changeAccounts.replaceChildren();
   changeNote.textContent = "";
   changeError.hidden = true;
-  changeButton.disabled = true;
-  changeDialog.showModal();
   try {
     const explanation = await call("ChangeService.Explain", from, to, includeRealEstate.checked, overviewScope);
-    renderChangeDialog(explanation);
+    if (seq === changeRequest) renderChangeDialog(explanation);
   } catch (error) {
+    if (seq !== changeRequest) return;
     changeError.textContent = errorText(error);
     changeError.hidden = false;
+  }
+}
+
+async function openChangeDialog() {
+  if (lastHistory.length < 2) return;
+  const range = fillChangeRange();
+  if (!range) return;
+  changeDialog.showModal();
+  changeButton.disabled = true;
+  try {
+    await explainChangeRange(range.from, range.to);
   } finally {
     changeButton.disabled = false;
   }
 }
 
+function onRangeChange() {
+  const range = normalizeChangeRange(historyDates(lastHistory), changeFrom.value, changeTo.value);
+  if (!range) return;
+  changeFrom.value = range.from;
+  changeTo.value = range.to;
+  explainChangeRange(range.from, range.to);
+}
+
+changeFrom.addEventListener("change", onRangeChange);
+changeTo.addEventListener("change", onRangeChange);
 changeButton.addEventListener("click", openChangeDialog);
 changeClose.addEventListener("click", () => changeDialog.close());
 changeDialog.addEventListener("click", (event) => {
@@ -458,6 +522,8 @@ function loanGroup(label, value, strong = true) {
 function syncAccountSort() {
   accountSort.value = accountLayout.mode;
   accountSort.disabled = savingLayout;
+  accountHideZero.checked = Boolean(accountLayout.hide_zero);
+  accountHideZero.disabled = savingLayout;
   for (const button of manageSort.querySelectorAll("button")) {
     const selected = button.dataset.seg === accountLayout.mode;
     button.classList.toggle("on", selected);
@@ -492,6 +558,7 @@ async function updateAccountLayout(changes, focusSelector) {
 }
 
 accountSort.addEventListener("change", () => updateAccountLayout({ mode: accountSort.value }));
+accountHideZero.addEventListener("change", () => updateAccountLayout({ hide_zero: accountHideZero.checked }));
 manageSort.addEventListener("click", event => {
   const mode = event.target.closest("button")?.dataset.seg;
   if (mode && mode !== accountLayout.mode) updateAccountLayout({ mode });
@@ -586,6 +653,11 @@ function renderAccounts(accounts) {
   syncAccountSort();
   accountsBody.replaceChildren();
   staleCount.hidden = true;
+  const rows = accountRows(accounts, expandedAccounts);
+  const hidden = accountLayout.hide_zero ? hiddenZeroAccounts(accounts, rows) : new Set();
+  accountCount.textContent = hidden.size > 0
+    ? `${accounts.length} 个账户（隐藏 ${hidden.size} 个 0 元账户）`
+    : `${accounts.length} 个账户`;
   if (accounts.length === 0) {
     const row = document.createElement("tr");
     const td = cell(row, "还没有账户", "l muted");
@@ -594,18 +666,31 @@ function renderAccounts(accounts) {
     accountsBody.append(row);
     return;
   }
-  const rows = accountRows(accounts, expandedAccounts);
-  const stale = staleAccounts(accounts, rows, localToday(), staleAfterDays);
+  const shown = hidden.size > 0 ? accounts.filter((account) => !hidden.has(account.account_id)) : accounts;
+  if (shown.length === 0) {
+    const row = document.createElement("tr");
+    const td = cell(row, `已隐藏 ${hidden.size} 个 0 元账户`, "l muted");
+    td.colSpan = 5;
+    row.append(td);
+    accountsBody.append(row);
+    return;
+  }
+  const stale = staleAccounts(shown, rows, localToday(), staleAfterDays);
   staleCount.hidden = stale.count === 0;
   staleCount.textContent = stale.count === 0 ? "" : `${stale.count} 个账户超过 ${staleAfterDays} 天未更新`;
   for (const group of accountGroups(accounts, rows, accountLayout)) {
+    if (!group.accounts.some((account) => !hidden.has(account.account_id))) continue;
     const collapsed = Boolean(accountLayout.collapsed?.[group.id]);
     appendGroupHeader(group, collapsed);
     if (collapsed) continue;
     for (const [index, account] of group.accounts.entries()) {
+      if (hidden.has(account.account_id)) continue;
       const info = rows.get(account.account_id);
       appendOverviewAccount(account, info, group, index, stale.statuses);
-      for (const child of info.children) appendOverviewAccount(child, rows.get(child.account_id), undefined, undefined, stale.statuses);
+      for (const child of info.children) {
+        if (hidden.has(child.account_id)) continue;
+        appendOverviewAccount(child, rows.get(child.account_id), undefined, undefined, stale.statuses);
+      }
     }
   }
   refreshAccountRows(rows);
@@ -1071,7 +1156,10 @@ function svgEl(name, attributes) {
 
 function renderChart(points) {
   chartBox.replaceChildren();
-  chartNote.textContent = points.length > 0 ? "近 " + points.length + " 个日期" : "";
+  const onboarding = onboardingPoints(points);
+  chartNote.textContent = points.length > 0
+    ? "近 " + points.length + " 个日期" + (onboarding.length > 0 ? ` · ${onboarding.length} 个点含新账户入账` : "")
+    : "";
   if (points.length === 0) {
     const note = document.createElement("p");
     note.className = "muted";
@@ -1129,9 +1217,14 @@ function renderChart(points) {
   }
   points.forEach((point, index) => {
     const [cx, cy] = coords[index];
-    const dot = svgEl("circle", { cx, cy, r: 3.2, class: "chart-dot" });
+    const hasOnboarding = (point.onboarding_cents ?? 0) !== 0;
+    const dot = svgEl("circle", {
+      cx, cy, r: hasOnboarding ? 4.6 : 3.2,
+      class: hasOnboarding ? "chart-dot chart-dot-onboarding" : "chart-dot",
+    });
     const tip = svgEl("title", {});
-    tip.textContent = `${point.as_of} · ${money(point.value_cents)}`;
+    tip.textContent = `${point.as_of} · ${money(point.value_cents)}`
+      + (hasOnboarding ? ` · 新账户入账 ${signedMoney(point.onboarding_cents)}` : "");
     dot.append(tip);
     svg.append(dot);
   });

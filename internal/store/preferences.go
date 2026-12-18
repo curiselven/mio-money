@@ -37,10 +37,13 @@ func (s *Store) SetUpDownColors(ctx context.Context, value string) error {
 }
 
 // AccountLayout stores desktop-only choices for the overview account table.
+// HideZero is a pointer so an explicit false reaches json_patch; a plain bool
+// with omitempty would never turn the switch off.
 type AccountLayout struct {
 	Mode      string              `json:"mode,omitempty"`
 	Collapsed map[string]bool     `json:"collapsed,omitempty"`
 	Order     map[string][]string `json:"order,omitempty"`
+	HideZero  *bool               `json:"hide_zero,omitempty"`
 }
 
 func (s *Store) AccountLayout(ctx context.Context) (AccountLayout, error) {

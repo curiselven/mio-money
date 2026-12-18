@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountGroups, showLoanAction, accountRows, allocationTotals, movedAccountOrder } from "./account_tree.mjs";
+import { accountGroups, showLoanAction, accountRows, allocationTotals, movedAccountOrder, hiddenZeroAccounts } from "./account_tree.mjs";
 
 const accounts = [
   {
@@ -132,4 +132,23 @@ test("归档账户保留在资产组，活动账户沿用首页的排序与小�
   assert.deepEqual(investment.accounts, home[0].accounts);
   assert.equal(investment.subtotal, home[0].subtotal);
   assert.deepEqual(investment.archived, [archived[0]]);
+});
+
+// 防止「隐藏 0 元账户」误藏有余额的组合，或把负债 0 元漏掉。
+test("隐藏 0 元账户只藏整棵树都为 0 的账户和自身为 0 的组合", () => {
+  const data = [
+    { account_id: "zero_root", name: "零元根", type: "other", value_cents: 0 },
+    { account_id: "zero_child", name: "零元组合", type: "fund", parent_id: "zero_root", value_cents: 0 },
+    { account_id: "parent", name: "上级", type: "fund", value_cents: 0 },
+    { account_id: "funded_child", name: "有余额组合", type: "fund", parent_id: "parent", value_cents: 500 },
+    { account_id: "zero_under_funded", name: "零元组合二", type: "fund", parent_id: "parent", value_cents: 0 },
+    { account_id: "zero_card", name: "零元信用卡", type: "liability", value_cents: 0 },
+  ];
+  const rows = accountRows(data, new Set());
+  const hidden = hiddenZeroAccounts(data, rows);
+  assert.deepEqual([...hidden].sort(), ["zero_card", "zero_child", "zero_root", "zero_under_funded"]);
+  const visible = data.filter((account) => !hidden.has(account.account_id)).map((account) => account.account_id);
+  assert.deepEqual(visible, ["parent", "funded_child"]);
+  const groups = accountGroups(data.filter((account) => !hidden.has(account.account_id)), rows, { mode: "amount" });
+  assert.deepEqual(groups.map((group) => [group.id, group.subtotal]), [["investment", 500]]);
 });

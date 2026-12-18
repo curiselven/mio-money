@@ -76,6 +76,29 @@ export function accountGroupID(type) {
   return ["fund", "mixed", "stock"].includes(type) ? "investment" : type;
 }
 
+// Account rows the overview hides when "隐藏 0 元账户" is on. A root is hidden
+// only when it and every child are 0, so a zero parent never hides real
+// holdings; a child is hidden when its own value is 0. Hidden rows contribute
+// nothing to subtotals, so totals keep their meaning.
+export function hiddenZeroAccounts(accounts, rows) {
+  const hidden = new Set();
+  for (const account of accounts) {
+    const info = rows.get(account.account_id);
+    if (!info) continue;
+    if (info.root) {
+      const children = info.children || [];
+      const childrenZero = children.every((child) => (rows.get(child.account_id)?.totalCents ?? child.value_cents) === 0);
+      if (account.value_cents === 0 && info.totalCents === 0 && childrenZero) {
+        hidden.add(account.account_id);
+        for (const child of children) hidden.add(child.account_id);
+      }
+    } else if (account.value_cents === 0) {
+      hidden.add(account.account_id);
+    }
+  }
+  return hidden;
+}
+
 export function accountGroups(accounts, rows, layout, archivedRoots = []) {
   const groups = new Map(Object.entries(groupNames).map(([id, name]) =>
     [id, { id, name, accounts: [], archived: [], subtotal: 0 }]));

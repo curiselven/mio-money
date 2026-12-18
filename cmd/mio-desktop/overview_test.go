@@ -77,6 +77,9 @@ func TestOverviewEmpty(t *testing.T) {
 	if got.ChangeCents != nil || got.ChangePercent != nil || got.PendingCount != 0 {
 		t.Fatalf("overview = %+v", got)
 	}
+	if got.StaleAfterDays != 14 {
+		t.Fatalf("stale_after_days = %d, want 14", got.StaleAfterDays)
+	}
 }
 
 func TestOverviewIgnoresUnconfirmedSnapshots(t *testing.T) {
@@ -492,5 +495,43 @@ func TestOverviewOmitsUnownedBucketWhenNoUnownedAccounts(t *testing.T) {
 		if member.Unowned {
 			t.Fatalf("unexpected unowned bucket: %+v", got.Members)
 		}
+	}
+}
+
+// 防止补录新账户让总览顶部看起来像净资产暴涨。
+func TestOverviewSeparatesOnboardingFromComparableChange(t *testing.T) {
+	ctx := context.Background()
+	overview, svc := newOverview(t)
+	existing, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例现金", Type: domain.AccountCash})
+	if err != nil {
+		t.Fatal(err)
+	}
+	added, err := svc.UpsertAccount(ctx, domain.UpsertAccountInput{Name: "示例补录账户", Type: domain.AccountOther})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submitCashConfirmed(t, svc, existing.ID, "2026-12-01", 100_000)
+	submitCashConfirmed(t, svc, existing.ID, "2026-12-15", 110_000)
+	submitCashConfirmed(t, svc, added.ID, "2026-12-15", 500_000)
+
+	got, err := overview.Get("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ChangeCents == nil || *got.ChangeCents != 510_000 {
+		t.Fatalf("raw change = %v", got.ChangeCents)
+	}
+	if got.OnboardingCents != 500_000 {
+		t.Fatalf("onboarding = %d", got.OnboardingCents)
+	}
+	if got.ComparableChangeCents == nil || *got.ComparableChangeCents != 10_000 {
+		t.Fatalf("comparable change = %v", got.ComparableChangeCents)
+	}
+	if got.ComparableChangePercent == nil || math.Abs(*got.ComparableChangePercent-10) > 0.0001 {
+		t.Fatalf("comparable percent = %v", got.ComparableChangePercent)
+	}
+	if len(got.History) != 2 || got.History[1].OnboardingCents != 500_000 ||
+		got.History[1].ComparableChangeCents == nil || *got.History[1].ComparableChangeCents != 10_000 {
+		t.Fatalf("history = %+v", got.History)
 	}
 }

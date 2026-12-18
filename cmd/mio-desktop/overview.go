@@ -51,21 +51,24 @@ type OverviewMember struct {
 }
 
 type Overview struct {
-	IncludeRealEstate bool                        `json:"include_real_estate"`
-	Scope             string                      `json:"scope"`
-	Members           []OverviewMember            `json:"members"`
-	AsOf              string                      `json:"as_of,omitempty"`
-	NetCents          int64                       `json:"net_cents"`
-	AssetsCents       int64                       `json:"assets_cents"`
-	LiabilitiesCents  int64                       `json:"liabilities_cents"`
-	ChangeCents       *int64                      `json:"change_cents,omitempty"`
-	ChangePercent     *float64                    `json:"change_percent,omitempty"`
-	Accounts          []OverviewAccount           `json:"accounts"`
-	AssetClasses      *domain.AssetClassBreakdown `json:"asset_classes,omitempty"`
-	History           []domain.HistoryPoint       `json:"history"`
-	PendingCount      int                         `json:"pending_count"`
-	StaleAfterDays    int                         `json:"stale_after_days"`
-	Empty             bool                        `json:"empty"`
+	IncludeRealEstate       bool                        `json:"include_real_estate"`
+	Scope                   string                      `json:"scope"`
+	Members                 []OverviewMember            `json:"members"`
+	AsOf                    string                      `json:"as_of,omitempty"`
+	NetCents                int64                       `json:"net_cents"`
+	AssetsCents             int64                       `json:"assets_cents"`
+	LiabilitiesCents        int64                       `json:"liabilities_cents"`
+	ChangeCents             *int64                      `json:"change_cents,omitempty"`
+	ChangePercent           *float64                    `json:"change_percent,omitempty"`
+	ComparableChangeCents   *int64                      `json:"comparable_change_cents,omitempty"`
+	ComparableChangePercent *float64                    `json:"comparable_change_percent,omitempty"`
+	OnboardingCents         int64                       `json:"onboarding_cents,omitempty"`
+	Accounts                []OverviewAccount           `json:"accounts"`
+	AssetClasses            *domain.AssetClassBreakdown `json:"asset_classes,omitempty"`
+	History                 []domain.HistoryPoint       `json:"history"`
+	PendingCount            int                         `json:"pending_count"`
+	StaleAfterDays          int                         `json:"stale_after_days"`
+	Empty                   bool                        `json:"empty"`
 }
 
 func resolveOverviewScope(value string, members []domain.FamilyMember) (domain.MemberScope, string, error) {
@@ -174,7 +177,8 @@ func (s *OverviewService) Get(member string) (*Overview, error) {
 		out.AsOf = history.Points[len(history.Points)-1].AsOf
 	}
 	if len(history.Points) >= 2 {
-		current := history.Points[len(history.Points)-1].ValueCents
+		last := history.Points[len(history.Points)-1]
+		current := last.ValueCents
 		previous := history.Points[len(history.Points)-2].ValueCents
 		change := current - previous
 		out.ChangeCents = &change
@@ -182,6 +186,15 @@ func (s *OverviewService) Get(member string) (*Overview, error) {
 			percent := float64(change) / float64(previous) * 100
 			out.ChangePercent = &percent
 		}
+		comparable := last.ComparableChangeCents
+		if comparable != nil {
+			out.ComparableChangeCents = comparable
+			if previous != 0 {
+				percent := float64(*comparable) / float64(previous) * 100
+				out.ComparableChangePercent = &percent
+			}
+		}
+		out.OnboardingCents = last.OnboardingCents
 	}
 
 	for _, account := range scopedActive {

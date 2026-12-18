@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { accountRows } from "./account_tree.mjs";
-import { daysBetween, staleStatus, staleAccounts } from "./stale.mjs";
+import { daysBetween, staleStatus, staleAccounts, DEFAULT_STALE_AFTER_DAYS } from "./stale.mjs";
 
 const today = "2026-11-20";
 
@@ -57,4 +57,11 @@ test("an empty portfolio has no stale roots", () => {
   const stale = staleAccounts([], accountRows([], new Set()), today, 30);
   assert.equal(stale.count, 0);
   assert.equal(stale.statuses.size, 0);
+});
+
+// 防止前端默认阈值和 domain.DefaultStaleAfterDays 漂移回 30 天。
+test("默认未更新阈值为 14 天", () => {
+  assert.equal(DEFAULT_STALE_AFTER_DAYS, 14);
+  assert.equal(staleStatus("2026-11-06", today, DEFAULT_STALE_AFTER_DAYS), "fresh");
+  assert.equal(staleStatus("2026-11-05", today, DEFAULT_STALE_AFTER_DAYS), "stale");
 });

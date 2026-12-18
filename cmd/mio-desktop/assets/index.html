@@ -113,6 +113,7 @@
             <div class="ph-actions">
               <span id="account-count"></span>
               <span id="stale-count" hidden></span>
+              <label class="ph-check"><input id="account-hide-zero" type="checkbox" disabled> 隐藏 0 元账户</label>
               <select disabled id="account-sort" class="in" aria-label="组内账户顺序">
                 <option value="manual">手动顺序</option>
                 <option value="amount">按金额排序</option>
@@ -144,7 +145,12 @@
           <button id="change-close" class="btn small" type="button">关闭</button>
         </header>
         <div class="change-body">
+          <div class="change-range">
+            <label>从 <select id="change-from" class="in" aria-label="起始日期"></select></label>
+            <label>到 <select id="change-to" class="in" aria-label="结束日期"></select></label>
+          </div>
           <p id="change-total" class="change-total num"></p>
+          <p id="change-onboarding" class="change-onboarding" hidden></p>
           <p id="change-movers" class="change-movers"></p>
           <div id="change-accounts" class="change-accounts"></div>
           <p id="change-note" class="change-note"></p>

@@ -1,3 +1,7 @@
+// Default matches domain.DefaultStaleAfterDays; the overview also sends its
+// own stale_after_days, so the two must stay in step.
+export const DEFAULT_STALE_AFTER_DAYS = 14;
+
 // Calendar-date helpers for the overview staleness badge. Dates are parsed
 // from YYYY-MM-DD into local midnight, never through a UTC offset.
 function parseDate(value) {

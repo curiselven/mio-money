@@ -43,18 +43,24 @@ type AccountChange struct {
 	ChangeCents         int64        `json:"change_cents"`
 	CashChangeCents     int64        `json:"cash_change_cents"`
 	HoldingsChangeCents int64        `json:"holdings_change_cents"`
+	Onboarded           bool         `json:"onboarded,omitempty"`
 	Items               []ChangeLine `json:"items"`
 }
 
 // ChangeExplanation explains why net worth differs between two dates.
 type ChangeExplanation struct {
-	From         string          `json:"from"`
-	To           string          `json:"to"`
-	FromNetCents int64           `json:"from_net_cents"`
-	ToNetCents   int64           `json:"to_net_cents"`
-	ChangeCents  int64           `json:"change_cents"`
-	Accounts     []AccountChange `json:"accounts"`
-	Note         string          `json:"note"`
+	From         string `json:"from"`
+	To           string `json:"to"`
+	FromNetCents int64  `json:"from_net_cents"`
+	ToNetCents   int64  `json:"to_net_cents"`
+	ChangeCents  int64  `json:"change_cents"`
+	// OnboardingCents is the value of accounts with no balance on From that
+	// first appear on To, excluding scheduled loan balances.
+	OnboardingCents int64 `json:"onboarding_cents,omitempty"`
+	// ComparableChangeCents is ChangeCents without OnboardingCents.
+	ComparableChangeCents int64           `json:"comparable_change_cents"`
+	Accounts              []AccountChange `json:"accounts"`
+	Note                  string          `json:"note"`
 }
 
 // ExplainChange compares the effective balances on two dates, using the same
@@ -114,8 +120,20 @@ func (s *Service) ExplainChangeInScope(ctx context.Context, from, to string, exc
 			ids = append(ids, id)
 		}
 	}
+	onboarded := map[string]bool{}
+	for _, id := range ids {
+		if _, ok := fromByID[id]; ok {
+			continue
+		}
+		if to := toByID[id]; to != nil && to.Source != SourceLoan {
+			onboarded[id] = true
+			out.OnboardingCents += to.TotalCents()
+		}
+	}
+	out.ComparableChangeCents = out.ChangeCents - out.OnboardingCents
 	for _, id := range ids {
 		change := changeForAccount(included[id], fromByID[id], toByID[id])
+		change.Onboarded = onboarded[id]
 		// An account with no movement and no detail carries no explanation.
 		if change.ChangeCents == 0 && change.CashChangeCents == 0 && len(change.Items) == 0 {
 			continue

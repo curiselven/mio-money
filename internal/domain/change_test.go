@@ -336,3 +336,32 @@ func TestExplainChangeValidation(t *testing.T) {
 		})
 	}
 }
+
+// 防止补录新账户被当成区间内的净资产增长。
+func TestExplainChangeSeparatesOnboarding(t *testing.T) {
+	svc := newChangeTestService(t)
+	existing := newChangeAccount(t, svc, "示例现金", domain.AccountCash, "")
+	added := newChangeAccount(t, svc, "示例补录账户", domain.AccountOther, "")
+	submitChangeSnapshot(t, svc, existing.ID, "2026-01-01", int64p(100_000), nil)
+	submitChangeSnapshot(t, svc, existing.ID, "2026-02-01", int64p(110_000), nil)
+	submitChangeSnapshot(t, svc, added.ID, "2026-02-01", int64p(500_000), nil)
+
+	explanation, err := svc.ExplainChange(context.Background(), "2026-01-01", "2026-02-01", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if explanation.ChangeCents != 510_000 || explanation.OnboardingCents != 500_000 ||
+		explanation.ComparableChangeCents != 10_000 {
+		t.Fatalf("totals = %+v", explanation)
+	}
+	byID := map[string]domain.AccountChange{}
+	for _, account := range explanation.Accounts {
+		byID[account.AccountID] = account
+	}
+	if !byID[added.ID].Onboarded || byID[added.ID].ChangeCents != 500_000 {
+		t.Fatalf("added = %+v", byID[added.ID])
+	}
+	if byID[existing.ID].Onboarded || byID[existing.ID].ChangeCents != 10_000 {
+		t.Fatalf("existing = %+v", byID[existing.ID])
+	}
+}

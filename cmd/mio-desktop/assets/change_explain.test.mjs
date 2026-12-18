@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeAccountRows, periodText, quantityText, statusLabel, topMovers } from "./change_explain.mjs";
+import { changeAccountRows, periodText, quantityText, statusLabel, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints } from "./change_explain.mjs";
 
 // 防止未知状态漏字或把内部英文状态直接显示给用户。
 test("状态显示中文标签并保留未知状态", () => {
@@ -65,6 +65,7 @@ test("账户和持仓行映射为弹窗字段", () => {
     changeClass: "rise",
     cashChangeCents: 20000,
     holdingsChangeCents: 10000,
+    onboarded: false,
     items: [
       {
         name: "虚构宽基ETF",
@@ -131,3 +132,44 @@ test("同额主要变动按名称排序", () => {
 });
 
 console.log("change_explain: ok");
+
+// 防止补录新账户的金额继续出现在总览涨幅里。
+test("总览变动优先用同口径并把新账户入账单列", () => {
+  assert.deepEqual(netChangeSummary({ change_cents: 510000, change_percent: 510, comparable_change_cents: 10000, comparable_change_percent: 10, onboarding_cents: 500000 }), {
+    cents: 10000, percent: 10, onboardingCents: 500000, comparable: true,
+  });
+  assert.deepEqual(netChangeSummary({ change_cents: 24000, change_percent: 1.94 }), {
+    cents: 24000, percent: 1.94, onboardingCents: 0, comparable: false,
+  });
+  assert.equal(netChangeSummary({}), null);
+});
+
+// 防止变化解释弹窗的日期下拉乱序、默认值不是最新两点或起止日期相同。
+test("变化区间下拉按历史日期升序并默认最新两点", () => {
+  const points = [
+    { as_of: "2026-01-01" }, { as_of: "2026-02-01" }, { as_of: "2026-03-01" }, { as_of: "2026-03-01" },
+  ];
+  assert.deepEqual(historyDates(points), ["2026-01-01", "2026-02-01", "2026-03-01"]);
+  assert.deepEqual(defaultChangeRange(points), { from: "2026-02-01", to: "2026-03-01" });
+  assert.equal(defaultChangeRange([{ as_of: "2026-01-01" }]), null);
+  assert.deepEqual(normalizeChangeRange(["2026-01-01", "2026-02-01", "2026-03-01"], "2026-02-01", "2026-01-01"), {
+    from: "2026-01-01", to: "2026-02-01",
+  });
+  assert.deepEqual(normalizeChangeRange(["2026-01-01", "2026-02-01", "2026-03-01"], "2026-03-01", "2026-03-01"), {
+    from: "2026-02-01", to: "2026-03-01",
+  });
+});
+
+// 防止区间内有新账户入账时弹窗不注明，或图表标注漏点。
+test("变化解释和走势点标出新账户入账", () => {
+  assert.deepEqual(onboardingExplanation({ change_cents: 510000, onboarding_cents: 500000, comparable_change_cents: 10000 }), {
+    cents: 500000, comparableCents: 10000,
+  });
+  assert.equal(onboardingExplanation({ change_cents: 24000 }), null);
+  const points = [
+    { as_of: "2026-12-01", value_cents: 100, onboarding_cents: 100 },
+    { as_of: "2026-12-02", value_cents: 200 },
+    { as_of: "2026-12-15", value_cents: 300, onboarding_cents: 120 },
+  ];
+  assert.deepEqual(onboardingPoints(points).map((point) => point.as_of), ["2026-12-15"]);
+});

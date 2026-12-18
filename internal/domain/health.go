@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-const DefaultStaleAfterDays = 30
+const DefaultStaleAfterDays = 14
 
 const (
 	DataHealthFresh   = "fresh"

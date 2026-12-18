@@ -232,7 +232,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_data_health",
-		Description: "Active accounts with their latest confirmed snapshot date, days since, and fresh/stale/missing status, plus pending snapshot and purpose-change counts. The default threshold is 30 days. Use it to decide what to collect next.",
+		Description: "Active accounts with their latest confirmed snapshot date, days since, and fresh/stale/missing status, plus pending snapshot and purpose-change counts. The default threshold is 14 days. Use it to decide what to collect next.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in DataHealthInput) (*sdk.CallToolResult, domain.DataHealth, error) {
 		health, err := svc.DataHealth(ctx, in.StaleAfterDays, "")
 		if err != nil {
@@ -265,7 +265,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "get_history",
-		Description: "Time series of effective account values including scheduled loan balances. With account_id: that account's total per date. Without: net worth per date. from/to are optional YYYY-MM-DD bounds.",
+		Description: "Time series of effective account values including scheduled loan balances. With account_id: that account's total per date. Without: net worth per date. from/to are optional YYYY-MM-DD bounds. Each point also reports onboarding_cents (value brought by accounts first observed on that date, excluding scheduled loan balances) and comparable_change_cents (value_cents minus the previous dated point minus onboarding_cents); comparable_change_cents is omitted on the first dated point.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in HistoryInput) (*sdk.CallToolResult, domain.History, error) {
 		history, err := svc.HistoryIncludingRealEstate(ctx, in.AccountID, in.From, in.To, !in.ExcludeRealEstate)
 		if err != nil {
@@ -276,7 +276,7 @@ func queryServer(svc *domain.Service, recorder GrantClientRecorder) *sdk.Server 
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "explain_change",
-		Description: "Explain why net worth changed between two dates per account and holding. from is required (YYYY-MM-DD); to defaults to today and must not be earlier than from. Uses confirmed snapshots and scheduled loan balances. For a holding with usable positive quantities in both snapshots, the quantity change is valued at the end price as estimated flow and the rest of the value change is the estimated price effect; otherwise estimates are omitted and the line is unpriced. Holdings only in the end snapshot are new; holdings only in the start snapshot are cleared.",
+		Description: "Explain why net worth changed between two dates per account and holding. from is required (YYYY-MM-DD); to defaults to today and must not be earlier than from. Uses confirmed snapshots and scheduled loan balances. Accounts without a balance on from that first appear on to are flagged onboarded; their value is reported separately as onboarding_cents, and comparable_change_cents excludes it. For a holding with usable positive quantities in both snapshots, the quantity change is valued at the end price as estimated flow and the rest of the value change is the estimated price effect; otherwise estimates are omitted and the line is unpriced. Holdings only in the end snapshot are new; holdings only in the start snapshot are cleared.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in ExplainChangeInput) (*sdk.CallToolResult, domain.ChangeExplanation, error) {
 		explanation, err := svc.ExplainChange(ctx, in.From, in.To, in.ExcludeRealEstate)
 		if err != nil {

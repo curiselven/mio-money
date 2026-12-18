@@ -47,8 +47,8 @@ func healthService(t *testing.T) (*Service, *healthRepo) {
 		},
 		dates: map[string]string{
 			"acc_fresh":          "2026-11-10",
-			"acc_at":             "2026-10-21",
-			"acc_stale":          "2026-10-20",
+			"acc_at":             "2026-11-06",
+			"acc_stale":          "2026-11-05",
 			"acc_parent":         "2026-09-01",
 			"acc_child":          "2026-11-19",
 			"acc_archived":       "2026-01-01",
@@ -79,7 +79,7 @@ func TestDataHealthStatuses(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if health.AsOf != "2026-11-20" || health.StaleAfterDays != 30 {
+	if health.AsOf != "2026-11-20" || health.StaleAfterDays != 14 {
 		t.Fatalf("header = %+v", health)
 	}
 
@@ -90,8 +90,8 @@ func TestDataHealthStatuses(t *testing.T) {
 		asOf   string
 	}{
 		{"acc_fresh", DataHealthFresh, intPtr(10), "2026-11-10"},
-		{"acc_at", DataHealthFresh, intPtr(30), "2026-10-21"},
-		{"acc_stale", DataHealthStale, intPtr(31), "2026-10-20"},
+		{"acc_at", DataHealthFresh, intPtr(14), "2026-11-06"},
+		{"acc_stale", DataHealthStale, intPtr(15), "2026-11-05"},
 		{"acc_missing", DataHealthMissing, nil, ""},
 		{"acc_child", DataHealthFresh, intPtr(1), "2026-11-19"},
 		{"acc_parent", DataHealthFresh, intPtr(1), "2026-11-19"},

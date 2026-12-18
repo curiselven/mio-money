@@ -43,18 +43,21 @@
     net_cents: w(1260000),
     assets_cents: w(2546800),
     liabilities_cents: w(1286800),
-    change_cents: w(24000),
-    change_percent: 1.94,
+    change_cents: w(54000),
+    change_percent: 4.48,
+    comparable_change_cents: w(24000),
+    comparable_change_percent: 1.99,
+    onboarding_cents: w(30000),
     pending_count: 3,
-    stale_after_days: 30,
+    stale_after_days: 14,
     empty: false,
     history: [
       { as_of: "2026-05-18", value_cents: w(1102000) },
-      { as_of: "2026-06-18", value_cents: w(1148000) },
-      { as_of: "2026-07-18", value_cents: w(1196000) },
-      { as_of: "2026-08-18", value_cents: w(1180000) },
-      { as_of: "2026-09-18", value_cents: w(1236000) },
-      { as_of: "2026-10-18", value_cents: w(1260000) },
+      { as_of: "2026-06-18", value_cents: w(1148000), comparable_change_cents: w(46000) },
+      { as_of: "2026-07-18", value_cents: w(1196000), comparable_change_cents: w(48000) },
+      { as_of: "2026-08-18", value_cents: w(1180000), comparable_change_cents: w(-16000) },
+      { as_of: "2026-09-18", value_cents: w(1206000), comparable_change_cents: w(26000) },
+      { as_of: "2026-10-18", value_cents: w(1260000), onboarding_cents: w(30000), comparable_change_cents: w(24000) },
     ],
     asset_classes: {
       total_cents: w(2546800),
@@ -160,7 +163,7 @@
         account_id: "acc_cash",
         name: "示例现金",
         type: "cash",
-        as_of: "2026-09-01",
+        as_of: "2026-10-03",
         value_cents: w(42800),
         share_percent: 1.68,
         cash_cents: w(42800),
@@ -171,6 +174,7 @@
       { account_id: "acc_home", name: "示例房产", type: "other", classification: "real_estate",
         as_of: "2026-09-01", value_cents: w(800000), items: [] },
       { account_id: "acc_card", as_of: "2026-10-18", value_cents: w(-1200), items: [] },
+      { account_id: "acc_card_zero", name: "示例零元信用卡", type: "liability", as_of: "2026-10-18", value_cents: 0, items: [] },
       { account_id: "acc_new", name: "示例备用账户", type: "other", value_cents: 0, items: [] },
       {
         account_id: "acc_loan",
@@ -201,11 +205,25 @@
   const changeExplanation = {
     from: "2026-09-18",
     to: "2026-10-18",
-    from_net_cents: w(1236000),
+    from_net_cents: w(1206000),
     to_net_cents: w(1260000),
-    change_cents: w(24000),
+    change_cents: w(54000),
+    onboarding_cents: w(30000),
+    comparable_change_cents: w(24000),
     note: "按前后两次已确认快照估算；份额变化按期末价格视为净买入/卖出，价格影响为差额。",
     accounts: [
+      {
+        account_id: "acc_new_fund",
+        name: "示例新组合",
+        type: "fund",
+        from_total_cents: 0,
+        to_total_cents: w(30000),
+        change_cents: w(30000),
+        cash_change_cents: 0,
+        holdings_change_cents: w(30000),
+        onboarded: true,
+        items: [],
+      },
       {
         account_id: "acc_growth",
         name: "示例组合A",
@@ -264,10 +282,11 @@
     accounts: [
       { id: "acc_broker", platform: "示例证券平台 A", purpose_id: "investment", name: "示例证券账户", type: "stock", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_fund", platform: "示例基金平台 B", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
-      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-09-01", can_update_amount: true },
+      { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-03", can_update_amount: true },
       { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-09-01", can_update_amount: true },
       { id: "acc_loan", platform: "示例贷款平台 D", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
       { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18", can_update_amount: true },
+      { id: "acc_card_zero", name: "示例零元信用卡", platform: "示例支付平台 F", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: 0, latest_as_of: "2026-10-18", can_update_amount: true },
       { id: "acc_archive", name: "示例旧账户", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", archived: true, has_snapshots: false, has_children: false, child_count: 0 },
       { id: "acc_new", name: "示例备用账户", type: "other", currency: "CNY", owner: "", parent_id: "", archived: false, has_snapshots: false, has_children: false, child_count: 0, can_update_amount: true },
     ],
@@ -467,6 +486,9 @@
     const change = history.length >= 2 ? history.at(-1).value_cents - history.at(-2).value_cents : null;
     const previous = history.length >= 2 ? history.at(-2).value_cents : 0;
     const changePercent = change == null || !previous ? null : change / previous * 100;
+    const onboarding = history.length >= 2 ? (history.at(-1).onboarding_cents || 0) : 0;
+    const comparable = change == null ? null : change - onboarding;
+    const comparablePercent = comparable == null || !previous ? null : comparable / previous * 100;
 
     let assetClasses = overview.asset_classes;
     if (scope) {
@@ -515,6 +537,9 @@
       net_cents: totals.net_cents,
       change_cents: change,
       change_percent: changePercent,
+      comparable_change_cents: comparable,
+      comparable_change_percent: comparablePercent,
+      onboarding_cents: onboarding,
       pending_count: pending.length + purposeChanges.length,
       empty: scoped.length === 0,
     };
@@ -1577,6 +1602,7 @@
             const layout = JSON.parse(localStorage.getItem("mio-preview-layout") || '{"mode":"manual"}');
             const patch = args[0];
             if (patch.mode) layout.mode = patch.mode;
+            if (typeof patch.hide_zero === "boolean") layout.hide_zero = patch.hide_zero;
             for (const key of ["order", "collapsed"]) {
               if (patch[key]) layout[key] = { ...layout[key], ...patch[key] };
             }
@@ -1619,7 +1645,17 @@
               const owner = ownerOf(account.account_id);
               return scope === "__unowned__" ? !owner : owner === scope;
             });
-            return { ...changeExplanation, from: args[0], to: args[1], accounts };
+            const onboarding = overview.history
+              .filter((point) => point.as_of > args[0] && point.as_of <= args[1])
+              .reduce((sum, point) => sum + (point.onboarding_cents || 0), 0);
+            return {
+              ...changeExplanation,
+              from: args[0],
+              to: args[1],
+              accounts,
+              onboarding_cents: onboarding,
+              comparable_change_cents: changeExplanation.change_cents - onboarding,
+            };
           }
           case "AccountService.List":
             return effectiveAccountTree();
@@ -1908,7 +1944,13 @@
   async function boot() {
     try {
       await waitFor(() => document.querySelector("#overview-view:not([hidden]) #accounts tr"));
-      if (params.get("change") === "1") {
+      if (page === "home-hide-zero") {
+        const checkbox = document.getElementById("account-hide-zero");
+        await waitFor(() => checkbox && !checkbox.disabled);
+        checkbox.click();
+        await waitFor(() => document.getElementById("account-count").textContent.includes("隐藏"));
+      }
+      if (params.get("change") === "1" || page === "home-change") {
         const button = document.getElementById("change-explain");
         await waitFor(() => button && !button.hidden);
         button.click();

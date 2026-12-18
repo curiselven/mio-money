@@ -118,3 +118,64 @@ func TestUpDownColorsMigrationKeepsExistingPreferences(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// 防止「隐藏 0 元账户」无法关闭，或更新它时冲掉排序与折叠偏好。
+func TestAccountLayoutHideZeroToggleAndPersistence(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "layout.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err := st.AccountLayout(ctx)
+	if err != nil || layout.HideZero != nil {
+		t.Fatalf("default layout = %+v, err = %v", layout, err)
+	}
+	if _, err := st.UpdateAccountLayout(ctx, store.AccountLayout{Mode: "manual", Collapsed: map[string]bool{"other": true}}); err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	if _, err := st.UpdateAccountLayout(ctx, store.AccountLayout{HideZero: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	layout, err = reopened.AccountLayout(ctx)
+	if err != nil || layout.HideZero == nil || !*layout.HideZero || layout.Mode != "manual" || !layout.Collapsed["other"] {
+		t.Fatalf("reopened layout = %+v, err = %v", layout, err)
+	}
+	off := false
+	if _, err := reopened.UpdateAccountLayout(ctx, store.AccountLayout{HideZero: &off}); err != nil {
+		t.Fatal(err)
+	}
+	layout, err = reopened.AccountLayout(ctx)
+	if err != nil || layout.HideZero == nil || *layout.HideZero || layout.Mode != "manual" || !layout.Collapsed["other"] {
+		t.Fatalf("after turning off = %+v, err = %v", layout, err)
+	}
+	if _, err := reopened.UpdateAccountLayout(ctx, store.AccountLayout{Mode: "amount"}); err != nil {
+		t.Fatal(err)
+	}
+	layout, err = reopened.AccountLayout(ctx)
+	if err != nil || layout.HideZero == nil || *layout.HideZero || layout.Mode != "amount" {
+		t.Fatalf("mode update dropped hide_zero = %+v, err = %v", layout, err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	final, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer final.Close()
+	layout, err = final.AccountLayout(ctx)
+	if err != nil || layout.HideZero == nil || *layout.HideZero || layout.Mode != "amount" {
+		t.Fatalf("final layout = %+v, err = %v", layout, err)
+	}
+}
