@@ -83,7 +83,7 @@ go build -o bin/mio-desktop ./cmd/mio-desktop
 # Write liability snapshots for elapsed payment dates, print a JSON summary and exit
 ./bin/mio --db /tmp/mio-demo.db --loan-sync
 
-# Restore from a backup (quit Mio first; a safety backup is written beside the database)
+# Restore from a backup (CLI fallback; the desktop app can also restore and restart from Settings)
 ./bin/mio restore --from ~/Desktop/mio-backup.db
 
 # Watch one complete MCP stdio round trip (temporary directory and fake data)
@@ -92,7 +92,7 @@ go run ./examples/stdio-demo
 
 `scripts/install-mac.sh` builds `Mio.app` and the CLI, backs up the database (including wal/shm) with mode 0600, archives the previous app and ad-hoc signs the bundle. A first install also writes a 0600 `mcp-http-token` beside the database; reinstalling keeps the existing token. `--dry-run` prints the steps only; see [`scripts/install-mac.sh`](scripts/install-mac.sh). The UI preview captures `home`, `import`, `import-done`, `accounts` and `pending`; see [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md) for manual preview.
 
-Settings → Data and backup can write a database backup, validate a selected restore file and show the restore command, or export the versioned JSON document. See [`docs/backup.md`](docs/backup.md) for backup, restore, validation, safety-copy, permission and quit-Mio rules.
+Settings → Data and backup can write a database backup, export the versioned JSON document, and list the backups in the `backups/` directory beside the database (newest first, with restore, delete and one-click cleanup that always keeps the newest 10). An in-app restore validates the file, asks for confirmation, quits Mio and replaces the database on the next launch before the database is opened, writing a safety backup first. The `mio restore` CLI remains available. See [`docs/backup.md`](docs/backup.md) for directory rules, the restore flow, validation, safety copies, permissions and process checks.
 
 The default database is `~/Library/Application Support/MioMoney/mio.db` on macOS (`~/.config/MioMoney/mio.db` on Linux). Pass `--db` to use another file. `mio` runs over stdio by default and is normally started by an MCP client; running it directly waits for stdin.
 

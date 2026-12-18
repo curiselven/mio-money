@@ -83,7 +83,7 @@ go build -o bin/mio-desktop ./cmd/mio-desktop
 # 补写已过扣款日的贷款负债快照，打印 JSON 摘要后退出
 ./bin/mio --db /tmp/mio-demo.db --loan-sync
 
-# 从备份恢复（先退出 Mio；恢复前会在数据库同目录写安全备份）
+# 从备份恢复（命令行备用；桌面端也可在设置里选择备份并重启恢复）
 ./bin/mio restore --from ~/Desktop/mio-backup.db
 
 # 看一次完整的 MCP stdio 往返（临时目录 + 假数据，结束后清理）
@@ -92,7 +92,7 @@ go run ./examples/stdio-demo
 
 `scripts/install-mac.sh` 会构建 `Mio.app` 和 CLI，以 0600 备份数据库（含 wal/shm）、归档旧应用并 ad-hoc 签名；首次安装还会在数据库同目录生成 0600 的 `mcp-http-token`，重复安装保持已有 token 不变。`--dry-run` 只打印步骤。参数见 [`scripts/install-mac.sh`](scripts/install-mac.sh)。UI 预览默认截 `home`/`import`/`import-done`/`accounts`/`pending` 五页，手动预览见 [`scripts/ui-preview/README.md`](scripts/ui-preview/README.md)。
 
-设置页的「数据与备份」可以立即备份、选择备份文件校验并给出恢复命令，或导出版本化 JSON。备份、恢复、校验规则、安全备份和文件权限见 [`docs/backup.md`](docs/backup.md)。
+设置页的「数据与备份」可以立即备份、导出版本化 JSON，并列出数据库同目录 `backups/` 里的备份（按修改时间从新到旧，可恢复、删除或一键清理旧备份，始终保留最新 10 份）。应用内恢复会先校验，确认后退出 Mio，重新打开时在打开数据库前完成替换并自动另存安全备份；命令行 `mio restore` 仍保留。备份目录规则、恢复流程、校验规则、安全备份和文件权限见 [`docs/backup.md`](docs/backup.md)。
 
 默认数据库位于 macOS 的 `~/Library/Application Support/MioMoney/mio.db`（Linux 为 `~/.config/MioMoney/mio.db`），用 `--db` 可以指向其他文件。`mio` 默认以 stdio 模式运行，通常由 MCP 客户端启动；直接在终端运行会等待 stdin 输入。
 

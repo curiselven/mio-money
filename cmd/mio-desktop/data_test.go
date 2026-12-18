@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/curiselven/mio-money/internal/backup"
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/store"
 )
@@ -148,5 +150,58 @@ func TestDataServiceRefusesEmptyDestinationAndDatabaseOverwrite(t *testing.T) {
 	}
 	if _, err := service.InspectBackup(""); err == nil {
 		t.Fatal("empty backup source succeeded")
+	}
+}
+
+func TestDataServiceListsDeletesAndPrunesBackups(t *testing.T) {
+	service, _, dbPath := newDataFixture(t)
+	empty, err := service.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(empty.Backups) != 0 || empty.TotalBytes != 0 || empty.Keep != backup.KeepBackups {
+		t.Fatalf("empty list = %+v", empty)
+	}
+	if empty.Directory != backup.BackupDir(dbPath) {
+		t.Fatalf("directory = %q", empty.Directory)
+	}
+	dir := backup.BackupDir(dbPath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 3 {
+		path := filepath.Join(dir, fmt.Sprintf("mio-202612%02d-000000.db", i+1))
+		if err := os.WriteFile(path, []byte("backup-body"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		modified := base.Add(time.Duration(i) * time.Hour)
+		if err := os.Chtimes(path, modified, modified); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := service.ListBackups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Backups) != 3 || list.TotalBytes != 3*int64(len("backup-body")) {
+		t.Fatalf("list = %+v", list)
+	}
+	if list.Backups[0].Name != "mio-20261203-000000.db" {
+		t.Fatalf("newest = %q", list.Backups[0].Name)
+	}
+	deleted, err := service.DeleteBackup(filepath.Join(dir, "mio-20261201-000000.db"))
+	if err != nil || deleted.FreedBytes != int64(len("backup-body")) {
+		t.Fatalf("delete = %+v, %v", deleted, err)
+	}
+	pruned, err := service.PruneBackups()
+	if err != nil || pruned.Deleted != 0 {
+		t.Fatalf("prune = %+v, %v", pruned, err)
+	}
+	if _, err := service.DeleteBackup(dbPath); err == nil {
+		t.Fatal("current database was deleted")
+	}
+	if _, err := service.DeleteBackup(filepath.Join(t.TempDir(), "mio-outside.db")); err == nil {
+		t.Fatal("outside backup path was deleted")
 	}
 }

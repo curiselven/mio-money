@@ -4138,6 +4138,7 @@ async function showView(view, successMessage = "") {
       confirmLargeChanges.disabled = false;
       setUpDownColors(prefs.up_down_colors);
       await Promise.all([loadMCPSettings(), loadGrants()]);
+      await loadDataBackup();
     } else if (view === "accounts") await reloadAccounts();
     else if (view === "purposes") await reloadPurposes();
     else if (view === "plans") await loadPlans();
@@ -4163,12 +4164,26 @@ refresh.addEventListener("click", () => {
   else previewLoanForm();
 });
 
-bindDataBackup({
+const loadDataBackup = bindDataBackup({
   backup: document.getElementById("data-backup"),
   choose: document.getElementById("data-choose"),
   exportButton: document.getElementById("data-export"),
   hint: document.getElementById("data-restore-hint"),
   command: document.getElementById("data-restore-command"),
+  selectedText: document.getElementById("data-restore-selected-text"),
+  restoreSelected: document.getElementById("data-restore-selected"),
+  directory: document.getElementById("data-backup-dir"),
+  count: document.getElementById("data-backup-count"),
+  rows: document.getElementById("data-backup-rows"),
+  empty: document.getElementById("data-backup-empty"),
+  table: document.getElementById("data-backup-table"),
+  refresh: document.getElementById("data-backup-refresh"),
+  prune: document.getElementById("data-backup-prune"),
+  confirmDialog: document.getElementById("data-confirm-dialog"),
+  confirmTitle: document.getElementById("data-confirm-title"),
+  confirmText: document.getElementById("data-confirm-text"),
+  confirmCancel: document.getElementById("data-confirm-cancel"),
+  confirmOk: document.getElementById("data-confirm-ok"),
 }, call, showStatus, errorText);
 
 const loadMCPSettings = bindMCPSettings({

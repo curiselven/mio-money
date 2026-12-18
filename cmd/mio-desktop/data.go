@@ -126,3 +126,49 @@ func (s *DataService) ExportTo(dest string) (ExportResult, error) {
 	}
 	return ExportResult{Path: abs, SizeBytes: size}, nil
 }
+
+// BackupList is the backup directory listing shown in Settings.
+type BackupList struct {
+	Directory  string              `json:"directory"`
+	Backups    []backup.BackupFile `json:"backups"`
+	TotalBytes int64               `json:"total_bytes"`
+	Keep       int                 `json:"keep"`
+}
+
+// DeleteBackupResult reports how much space deleting one backup freed.
+type DeleteBackupResult struct {
+	FreedBytes int64 `json:"freed_bytes"`
+}
+
+// ListBackups lists the backups in the directory next to the database, newest
+// first.
+func (s *DataService) ListBackups() (BackupList, error) {
+	files, err := backup.ListBackups(s.dbPath)
+	if err != nil {
+		return BackupList{}, err
+	}
+	list := BackupList{
+		Directory: backup.BackupDir(s.dbPath),
+		Backups:   files,
+		Keep:      backup.KeepBackups,
+	}
+	for _, file := range files {
+		list.TotalBytes += file.SizeBytes
+	}
+	return list, nil
+}
+
+// DeleteBackup removes one listed backup and its WAL/SHM sidecars.
+func (s *DataService) DeleteBackup(path string) (DeleteBackupResult, error) {
+	freed, err := backup.DeleteBackup(s.dbPath, path)
+	if err != nil {
+		return DeleteBackupResult{}, err
+	}
+	return DeleteBackupResult{FreedBytes: freed}, nil
+}
+
+// PruneBackups keeps the newest backup.KeepBackups backups and deletes the
+// rest.
+func (s *DataService) PruneBackups() (backup.PruneResult, error) {
+	return backup.PruneBackups(s.dbPath, backup.KeepBackups)
+}

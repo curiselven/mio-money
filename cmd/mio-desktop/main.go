@@ -9,6 +9,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/curiselven/mio-money/internal/backup"
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/httpserver"
 	"github.com/curiselven/mio-money/internal/store"
@@ -25,6 +26,17 @@ func main() {
 
 	if *maxChange < 0 {
 		log.Fatal("--max-change must be >= 0")
+	}
+	latest, err := store.LatestSchemaVersion()
+	if err != nil {
+		log.Fatalf("schema version: %v", err)
+	}
+	if outcome := startupRestore(*dbPath, latest, backup.RestoreOptions{}); outcome != nil {
+		if outcome.OK {
+			log.Printf("restore applied from %s (safety backup %s)", outcome.Source, outcome.SafetyBackup)
+		} else {
+			log.Printf("restore failed, database unchanged: %s", outcome.Error)
+		}
 	}
 	st, err := store.Open(*dbPath)
 	if err != nil {

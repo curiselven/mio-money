@@ -85,7 +85,9 @@ func TestBackupAssetsPresent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{`id="data-backup"`, `id="data-choose"`, `id="data-export"`, `id="data-restore-command"`} {
+	for _, id := range []string{`id="data-backup"`, `id="data-choose"`, `id="data-export"`, `id="data-restore-command"`,
+		`id="data-restore-selected"`, `id="data-backup-dir"`, `id="data-backup-count"`, `id="data-backup-rows"`,
+		`id="data-backup-empty"`, `id="data-backup-refresh"`, `id="data-backup-prune"`, `id="data-confirm-dialog"`} {
 		if !strings.Contains(string(index), id) {
 			t.Fatalf("settings panel is missing %s", id)
 		}
@@ -102,7 +104,8 @@ func TestBackupAssetsPresent(t *testing.T) {
 	}
 	for _, method := range []string{"DataService.ChooseBackupDestination", "DataService.BackupTo",
 		"DataService.ChooseBackupSource", "DataService.InspectBackup", "DataService.ChooseExportDestination",
-		"DataService.ExportTo"} {
+		"DataService.ExportTo", "DataService.ListBackups", "DataService.DeleteBackup", "DataService.PruneBackups",
+		"DataService.RequestRestore", "DataService.QuitForRestore", "DataService.TakeRestoreResult"} {
 		if !strings.Contains(string(module), method) {
 			t.Fatalf("data_backup.mjs is missing %s", method)
 		}

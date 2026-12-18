@@ -1543,6 +1543,19 @@
       client_name: "codex", client_version: "0.50.0", created_at: "2026-10-02T08:00:00Z",
       last_seen_at: null, revoked_at: null },
   ];
+  const backupDirectory = "/Users/example/Library/Application Support/MioMoney/backups";
+  let backupFiles = Array.from({ length: 12 }, (_, index) => {
+    const day = 18 - index;
+    const stamp = `202610${String(day).padStart(2, "0")}-030000`;
+    const name = index === 7 ? `mio-backup-${stamp}.db` : `mio-${stamp}.db`;
+    const size = Math.round((2.1 + (index % 4) * 0.25) * 1024 * 1024);
+    return {
+      path: `${backupDirectory}/${name}`,
+      name,
+      size_bytes: size,
+      modified_at: new Date(2026, 9, day, 3, 0, 0).toISOString(),
+    };
+  });
   const articles = [
     { title: "纸舟实验", path: "ideas/card.md", status: "inbox", words: 12 },
     { title: "纸桥的跨度", path: "writing/topics/bridge.md", status: "topics", words: 28 },
@@ -1631,6 +1644,41 @@
             contentChanges.splice(index, 1);
             return;
           }
+          case "DataService.ListBackups":
+            return {
+              directory: backupDirectory,
+              backups: backupFiles,
+              total_bytes: backupFiles.reduce((sum, file) => sum + file.size_bytes, 0),
+              keep: 10,
+            };
+          case "DataService.DeleteBackup": {
+            const file = backupFiles.find(item => item.path === args[0]);
+            backupFiles = backupFiles.filter(item => item.path !== args[0]);
+            return { freed_bytes: file?.size_bytes || 0 };
+          }
+          case "DataService.PruneBackups": {
+            const removed = backupFiles.slice(10);
+            backupFiles = backupFiles.slice(0, 10);
+            return { deleted: removed.length, freed_bytes: removed.reduce((sum, file) => sum + file.size_bytes, 0) };
+          }
+          case "DataService.InspectBackup":
+            return { path: args[0], schema_version: 27, will_migrate: false };
+          case "DataService.RequestRestore":
+            return { source: args[0], requested_at: new Date().toISOString(), will_migrate: false };
+          case "DataService.QuitForRestore":
+            return null;
+          case "DataService.TakeRestoreResult":
+            return null;
+          case "DataService.ChooseBackupDestination":
+            return `${backupDirectory}/mio-20261018-120000.db`;
+          case "DataService.BackupTo":
+            return { path: args[0], size_bytes: 2 * 1024 * 1024 };
+          case "DataService.ChooseBackupSource":
+            return `${backupDirectory}/mio-20261018-030000.db`;
+          case "DataService.ChooseExportDestination":
+            return "/Users/example/Downloads/mio-export-20261018-120000.json";
+          case "DataService.ExportTo":
+            return { path: args[0], size_bytes: 64 * 1024 };
           case "PreferencesService.Get": return prefs;
           case "PreferencesService.AccountLayout":
             return JSON.parse(localStorage.getItem("mio-preview-layout") || '{"mode":"manual"}');
@@ -2283,6 +2331,22 @@
           await waitFor(() => document.querySelector("#accounts-tree .empty.compact")?.textContent.includes("示例成员C还没有账户"));
         } else {
           await waitFor(() => document.querySelector("#accounts-tree .manage-group"));
+        }
+      } else if (page.startsWith("settings-backups")) {
+        await openPage("settings");
+        await waitFor(() => document.querySelector("#module-content:enabled") && document.querySelector("#data-backup-rows tr"));
+        for (const panel of document.querySelectorAll("#settings-view > .panel.guide")) {
+          if (!panel.querySelector("#data-backup-rows")) panel.hidden = true;
+        }
+        if (page === "settings-backups-confirm") {
+          const restore = [...document.querySelectorAll("#data-backup-rows button")]
+            .find(button => button.textContent.trim() === "恢复");
+          if (!restore) throw new Error("找不到恢复按钮");
+          restore.click();
+          for (let i = 0; i < 20 && !document.getElementById("data-confirm-dialog").open; i += 1) {
+            await Promise.resolve();
+          }
+          if (!document.getElementById("data-confirm-dialog").open) throw new Error("恢复确认弹窗未打开");
         }
       } else if (["pending", "settings", "purposes", "plans"].includes(page)) {
         await openPage(page);

@@ -662,15 +662,39 @@
       </section>
       <section class="panel guide">
         <h2>数据与备份</h2>
-        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和长赢份数，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复前必须先退出 Mio，再在终端运行下面的命令。</p>
+        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和长赢份数，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复会先校验备份，确认后退出 Mio，重新打开即完成恢复。</p>
         <div class="form-actions data-actions">
           <button id="data-backup" class="btn pri" type="button">立即备份</button>
           <button id="data-choose" class="btn" type="button">选择备份文件…</button>
           <button id="data-export" class="btn" type="button">导出数据</button>
         </div>
         <div id="data-restore-hint" class="data-restore" hidden>
-          <p>恢复前请先退出 Mio，然后在终端运行：</p>
-          <code id="data-restore-command"></code>
+          <p id="data-restore-selected-text"></p>
+          <button id="data-restore-selected" class="btn pri small" type="button">恢复此文件</button>
+          <details class="data-restore-cli">
+            <summary>命令行恢复（备用）</summary>
+            <code id="data-restore-command"></code>
+          </details>
+        </div>
+        <div class="data-backups">
+          <div class="data-backups-head">
+            <h3>备份文件</h3>
+            <div class="data-backups-actions">
+              <button id="data-backup-prune" class="btn small" type="button" disabled>清理旧备份（保留最近 10 份）</button>
+              <button id="data-backup-refresh" class="btn small" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="data-backups-meta">
+            <span id="data-backup-dir" class="data-backup-dir"></span>
+            <span id="data-backup-count" class="data-backup-count"></span>
+          </div>
+          <div id="data-backup-table" class="table-wrap" hidden>
+            <table class="accounts-table backup-table">
+              <thead><tr><th class="l">文件名</th><th>修改时间</th><th>大小</th><th></th></tr></thead>
+              <tbody id="data-backup-rows"></tbody>
+            </table>
+          </div>
+          <div id="data-backup-empty" class="empty compact">备份目录里还没有备份文件。</div>
         </div>
         <p class="data-warning">备份和导出文件都包含财务数据，请妥善保管，不要分享或上传。</p>
       </section>
@@ -715,6 +739,16 @@
         </div>
         <p class="hint">stdio 模式（直接运行 <code>mio</code>，不带 <code>--http</code>）直接打开数据库，不经过授权；它属于你自己的本机信任边界。</p>
       </section>
+      <dialog id="data-confirm-dialog" class="panel data-confirm" aria-labelledby="data-confirm-title">
+        <div class="data-confirm-body">
+          <h2 id="data-confirm-title"></h2>
+          <p id="data-confirm-text"></p>
+          <div class="form-actions">
+            <button id="data-confirm-cancel" class="btn" type="button">取消</button>
+            <button id="data-confirm-ok" class="btn pri" type="button">确认</button>
+          </div>
+        </div>
+      </dialog>
     </section>
 
     <section id="pending-view" class="view" hidden>
