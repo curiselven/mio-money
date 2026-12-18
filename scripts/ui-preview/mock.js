@@ -273,7 +273,7 @@
     { id: "retirement", name: "养老", total_cents: w(600000) },
     { id: "education", name: "子女教育", total_cents: 0 },
     { id: "daily", name: "日常开销", total_cents: w(6000), other_totals_cents: {USD: 27500} },
-    { id: "unclassified", name: "未分类", total_cents: w(698800) },
+    { id: "unclassified", name: "未分类", total_cents: w(880644) },
   ];
 
   const purposeChanges = [];
@@ -284,6 +284,7 @@
       { id: "acc_fund", platform: "示例基金平台 B", name: "示例基金账户", type: "fund", currency: "CNY", owner: "示例成员A", parent_id: "", archived: false, has_snapshots: false, has_children: true, child_count: 3 },
       { id: "acc_cash", purpose_id: "emergency", platform: "示例存款平台 C", name: "示例现金", type: "cash", currency: "CNY", owner: "示例成员B", parent_id: "", archived: false, has_snapshots: true, has_children: false, child_count: 0, latest_value_cents: w(42800), latest_as_of: "2026-10-03", can_update_amount: true },
       { id: "acc_home", name: "示例房产", type: "other", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(800000), latest_as_of: "2026-09-01", can_update_amount: true },
+      { id: "acc_lend", name: "示例借出", type: "other", currency: "CNY", owner: "示例成员A", parent_id: "", purpose_id: "unclassified", archived: false, has_snapshots: true, latest_value_cents: w(80644), latest_as_of: "2026-09-01" },
       { id: "acc_loan", platform: "示例贷款平台 D", name: "示例房贷", type: "liability", classification: "real_estate", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1286800), latest_as_of: "2026-10-18" },
       { id: "acc_card", name: "示例信用账户", platform: "示例支付平台 E", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: w(-1200), latest_as_of: "2026-10-18", can_update_amount: true },
       { id: "acc_card_zero", name: "示例零元信用卡", platform: "示例支付平台 F", type: "liability", classification: "credit_card", currency: "CNY", has_snapshots: true, latest_value_cents: 0, latest_as_of: "2026-10-18", can_update_amount: true },
@@ -420,10 +421,35 @@
     };
   }
 
+  function syncPurposePercent(purpose) {
+    if (purpose.target_cents == null) delete purpose.percent;
+    else purpose.percent = purpose.total_cents * 100 / purpose.target_cents;
+  }
+
   function applyPurposeChange(change) {
     const items = [...accountTree.accounts, ...accountTree.portfolios];
     if (change.action === "assign") {
-      items.find(a => a.id === change.account_id).purpose_id = change.inherit ? null : change.after.id;
+      const before = effectiveAccountTree();
+      const rawByID = new Map(items.map(item => [item.id, item]));
+      const item = rawByID.get(change.account_id);
+      if (!item) throw new Error("账户不存在");
+      item.purpose_id = change.inherit ? null : change.after.id;
+      const after = effectiveAccountTree();
+      const beforeByID = new Map([...before.accounts, ...before.portfolios].map(entry => [entry.id, entry]));
+      const touched = new Set();
+      for (const next of [...after.accounts, ...after.portfolios]) {
+        const prev = beforeByID.get(next.id);
+        if (!prev || prev.purpose_id === next.purpose_id) continue;
+        const raw = rawByID.get(next.id);
+        if (!raw || raw.archived || next.archived || next.type === "liability") continue;
+        const cents = raw.latest_value_cents || 0;
+        if (!cents) continue;
+        const from = purposes.find(p => p.id === prev.purpose_id);
+        const to = purposes.find(p => p.id === next.purpose_id);
+        if (from) { from.total_cents = Math.max(0, (from.total_cents || 0) - cents); touched.add(from); }
+        if (to) { to.total_cents = (to.total_cents || 0) + cents; touched.add(to); }
+      }
+      for (const purpose of touched) syncPurposePercent(purpose);
       return;
     }
     const index = purposes.indexOf(change.before);
@@ -1852,13 +1878,19 @@
             if (input.action === "assign") {
               const tree = effectiveAccountTree();
               const item = [...tree.accounts, ...tree.portfolios].find(a => a.id === input.account_id);
+              if (!item) throw new Error("账户不存在");
+              if (item.archived) throw new Error("已归档账户不能分配用途");
               const parent = tree.accounts.find(a => a.id === item.parent_id);
               change.inherit = input.purpose_id === "inherit";
-              change.after = change.inherit ? purposes.find(p => p.id === parent.purpose_id) : change.before;
+              if (change.inherit && !parent) throw new Error("只有组合可以跟随上级账户用途");
+              if (!change.inherit && !purposes.some(p => p.id === input.purpose_id)) throw new Error("请选择已有用途");
+              const target = change.inherit ? purposes.find(p => p.id === parent.purpose_id) : purposes.find(p => p.id === input.purpose_id);
+              if (!target) throw new Error("请选择已有用途");
+              change.after = target;
               change.before = purposes.find(p => p.id === item.purpose_id);
-              change.was_inherited = item.inherits_purpose;
+              change.was_inherited = Boolean(item.inherits_purpose);
               change.account_id = item.id;
-              change.account_name = item.name;
+              change.account_name = item.parent_id ? `${parent?.name || "上级账户"} / ${item.name}` : item.name;
             } else if (input.action !== "delete") {
               change.after = { id: input.purpose_id || crypto.randomUUID(), name: input.name, target_cents: input.target_cents };
             }
@@ -2008,11 +2040,24 @@
             const accountID = args[0];
             return planProgress.find(plan => plan.account_id === accountID) || planProgress[0] || null;
           }
-          case "PurposeService.Get":
+          case "PurposeService.Get": {
+            const tree = effectiveAccountTree();
             return {
-              purposes,
-              accounts: overview.accounts.map(a => ({id: a.account_id, name: a.name, parent_id: a.parent_id, purpose_id: "unclassified"})),
+              purposes: purposes.map(purpose => ({ ...purpose })),
+              accounts: [...tree.accounts, ...tree.portfolios].map(item => ({
+                id: item.id,
+                name: item.name,
+                platform: item.platform || "",
+                type: item.type,
+                currency: item.currency,
+                owner: item.owner || "",
+                parent_id: item.parent_id || "",
+                archived: Boolean(item.archived),
+                purpose_id: item.purpose_id || "unclassified",
+                inherits_purpose: Boolean(item.inherits_purpose),
+              })),
             };
+          }
           case "PendingService.List":
             return pending;
           case "EfundService.Preview":
@@ -2348,10 +2393,28 @@
           }
           if (!document.getElementById("data-confirm-dialog").open) throw new Error("恢复确认弹窗未打开");
         }
-      } else if (["pending", "settings", "purposes", "plans"].includes(page)) {
+      } else if (page === "purposes" || page === "purposes-assign" || page === "purposes-assign-moved") {
+        await openPage("purposes");
+        await waitFor(() => document.querySelector("#purpose-rows tr"));
+        if (page !== "purposes") {
+          const button = document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]');
+          if (!button) throw new Error("找不到未分类的分配账户按钮");
+          button.click();
+          await waitFor(() => document.getElementById("purpose-accounts-dialog").open
+            && document.querySelector('#purpose-account-list [data-purpose-account="acc_home"] select'));
+          if (page === "purposes-assign-moved") {
+            const select = document.querySelector('#purpose-account-list [data-purpose-account="acc_home"] select');
+            select.value = "retirement";
+            select.dispatchEvent(new Event("change", { bubbles: true }));
+            await waitFor(() => !document.querySelector('#purpose-account-list [data-purpose-account="acc_home"]')
+              && document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]')?.textContent.includes("（8）")
+              && document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]')?.closest("tr")?.textContent.includes("80,644.00"));
+          }
+        }
+      } else if (["pending", "settings", "plans"].includes(page)) {
         await openPage(page);
         const selector = { pending: "#list .account",
-          settings: "#module-content:enabled", purposes: "#purpose-rows tr", plans: "#plan-item-rows tr" }[page];
+          settings: "#module-content:enabled", plans: "#plan-item-rows tr" }[page];
         await waitFor(() => document.querySelector(selector));
       } else if (page === "import" || page === "import-done") await loadImport();
       await document.fonts.ready;

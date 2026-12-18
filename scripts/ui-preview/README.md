@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
 
@@ -59,6 +59,8 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=indexes-sort-target-desc`（点击「E大目标」降序）
 - `?page=pending`
 - `?page=purposes`
+- `?page=purposes-assign`（用途页点「未分类」行的「分配账户」打开弹窗：列出示例房产、示例借出、示例房贷等负债和继承上级用途的组合，每行可直接改用途）
+- `?page=purposes-assign-moved`（在弹窗里把「示例房产」改到「养老」后，用途表合计/数量与未分类弹窗剩余列表一起刷新）
 - `?page=plans`（长赢份数：按类别分组的紧凑品种表，含长基金名、快照中无的品种、已达标和还差两种差额、多账户外部关联）
 - `?page=plans-index`（同一账户按跟踪指数分组）
 - `?page=plans-external`（展开「华宝医疗ETF联接C」的多账户外部关联明细）

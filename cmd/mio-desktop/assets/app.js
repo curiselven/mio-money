@@ -12,7 +12,7 @@ import { daysBetween, staleAccounts, DEFAULT_STALE_AFTER_DAYS } from "./stale.mj
 import { changeAccountRows, periodText, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints } from "./change_explain.mjs";
 import { applyUpDownColors, directionClass, normalizeUpDownColors } from "./direction.mjs";
 
-import { accountPurposeValue, purposeAssignment, purposeChangeText, purposeDefinition, purposeProgressBar, yuanToCents } from "./purposes.mjs";
+import { PURPOSE_ACCOUNTS_EMPTY, accountPurposeValue, purposeAccounts, purposeAssignBody, purposeAssignButtonLabel, purposeAssignOptions, purposeAssignedText, purposeAssignment, purposeChangeText, purposeDefinition, purposeDialogTitle, purposeProgressBar, yuanToCents } from "./purposes.mjs";
 import { availableView, contentViews } from "./content.mjs";
 import { renderContentPending } from "./content_pending.mjs";
 import { bindContent } from "./content_view.mjs";
@@ -3931,6 +3931,19 @@ const purposeRows = document.getElementById("purpose-rows");
 const purposeEditor = document.getElementById("purpose-editor");
 const purposeForm = document.getElementById("purpose-form");
 const deletePurpose = document.getElementById("purpose-delete");
+const purposeAccountsDialog = document.getElementById("purpose-accounts-dialog");
+const purposeDialogTitleEl = document.getElementById("purpose-dialog-title");
+const purposeDialogSub = document.getElementById("purpose-dialog-sub");
+const purposeDialogError = document.getElementById("purpose-dialog-error");
+const purposeAccountList = document.getElementById("purpose-account-list");
+const purposeAccountEmpty = document.getElementById("purpose-account-empty");
+const purposeDialogClose = document.getElementById("purpose-dialog-close");
+const purposeDialogDone = document.getElementById("purpose-dialog-done");
+
+let purposeData = { purposes: [], accounts: [] };
+let purposeDialogPurpose = { id: "", name: "" };
+let purposeReloading = false;
+let purposeAssigning = false;
 
 function editPurpose(p) {
   purposeForm.dataset.id = p?.id || "";
@@ -3943,13 +3956,25 @@ function editPurpose(p) {
   (purposeForm.elements.purposeName.readOnly ? purposeForm.elements.target : purposeForm.elements.purposeName).focus();
 }
 
-async function reloadPurposes() {
-  const [{ purposes }, prefs] = await Promise.all([call("PurposeService.Get"), call("PreferencesService.Get")]);
-  text('[type="submit"]', prefs.confirm_large_changes ? "提交待确认" : "保存", purposeForm);
-  deletePurpose.textContent = prefs.confirm_large_changes ? "提交删除" : "删除用途";
-  purposeEditor.hidden = true;
+function syncPurposeControls() {
+  const busy = purposeReloading || purposeAssigning;
+  for (const button of purposeRows.querySelectorAll("button")) button.disabled = busy;
+  for (const select of purposeAccountList.querySelectorAll("select")) select.disabled = busy;
+  purposeDialogClose.disabled = busy;
+  purposeDialogDone.disabled = busy;
+}
+
+function purposeAccountMeta(row) {
+  const parts = [];
+  if (row.parent_context) parts.push(row.parent_context);
+  if (!row.is_portfolio && row.platform) parts.push(row.platform);
+  if (typeLabels[row.type]) parts.push(typeLabels[row.type]);
+  return parts.join(" · ");
+}
+
+function renderPurposeRows() {
   purposeRows.replaceChildren();
-  for (const p of purposes) {
+  for (const p of purposeData.purposes) {
     const row = purposeRows.insertRow();
     const name = row.insertCell();
     name.className = "l account-name";
@@ -3973,13 +3998,179 @@ async function reloadPurposes() {
       meter.setAttribute("aria-valuetext", bar.label);
       progress.append(bar.label, meter);
     }
+    const actions = row.insertCell();
+    const group = efundNode("span", "purpose-row-actions");
+    const accounts = efundNode("button", "btn text purpose-assign-btn", purposeAssignButtonLabel(p, purposeAccounts(purposeData.accounts, p.id).length));
+    accounts.type = "button";
+    accounts.dataset.purposeAssign = p.id;
+    accounts.setAttribute("aria-label", p.id === "unclassified" ? "分配未分类账户的用途" : `查看「${p.name}」下的账户`);
+    accounts.addEventListener("click", () => openPurposeAccounts(p));
     const edit = efundNode("button", "btn text", "编辑");
     edit.type = "button";
     edit.setAttribute("aria-label", `编辑${p.name}`);
     edit.addEventListener("click", () => editPurpose(p));
-    row.insertCell().append(edit);
+    group.append(accounts, edit);
+    actions.append(group);
+  }
+  syncPurposeControls();
+}
+
+async function fetchPurposeData() {
+  const data = await call("PurposeService.Get");
+  purposeData = {
+    purposes: Array.isArray(data?.purposes) ? data.purposes : [],
+    accounts: Array.isArray(data?.accounts) ? data.accounts : [],
+  };
+  return purposeData;
+}
+
+async function reloadPurposes() {
+  purposeReloading = true;
+  syncPurposeControls();
+  try {
+    const [, prefs] = await Promise.all([fetchPurposeData(), call("PreferencesService.Get")]);
+    text('[type="submit"]', prefs.confirm_large_changes ? "提交待确认" : "保存", purposeForm);
+    deletePurpose.textContent = prefs.confirm_large_changes ? "提交删除" : "删除用途";
+    purposeEditor.hidden = true;
+    renderPurposeRows();
+    if (purposeAccountsDialog.open) renderPurposeAccountsDialog();
+  } finally {
+    purposeReloading = false;
+    syncPurposeControls();
   }
 }
+
+function currentPurposeForDialog() {
+  const found = purposeData.purposes.find(p => p.id === purposeDialogPurpose.id);
+  if (found) return found;
+  if (purposeDialogPurpose.id === "unclassified") return { id: "unclassified", name: purposeDialogPurpose.name || "未分类" };
+  return purposeDialogPurpose;
+}
+
+function renderPurposeAccountsDialog() {
+  const purpose = currentPurposeForDialog();
+  const rows = purposeAccounts(purposeData.accounts, purposeDialogPurpose.id);
+  purposeDialogTitleEl.textContent = purposeDialogTitle(purpose);
+  const total = typeof purpose.total_cents === "number" ? `当前合计 ${money(purpose.total_cents)} · ` : "";
+  purposeDialogSub.textContent = `${total}改下拉即提交；组合可选择跟随上级账户。`;
+  purposeAccountEmpty.textContent = PURPOSE_ACCOUNTS_EMPTY;
+  purposeAccountEmpty.hidden = rows.length > 0;
+  purposeAccountList.hidden = rows.length === 0;
+  purposeAccountList.replaceChildren();
+  for (const row of rows) {
+    const item = efundNode("div", "purpose-account-row");
+    item.dataset.purposeAccount = row.id;
+    const main = efundNode("div", "purpose-account-main");
+    const nameLine = efundNode("div", "purpose-account-name-line");
+    nameLine.append(efundNode("strong", "purpose-account-name", row.name));
+    if (row.liability_note) nameLine.append(efundNode("span", "purpose-account-note", row.liability_note));
+    main.append(nameLine);
+    const metaText = purposeAccountMeta(row);
+    if (metaText) {
+      const meta = efundNode("div", "purpose-account-meta", metaText);
+      meta.title = metaText;
+      main.append(meta);
+    }
+    const { options, value } = purposeAssignOptions(purposeData.purposes, row);
+    const select = efundNode("select", "purpose-account-select");
+    select.setAttribute("aria-label", `「${row.name}」的用途`);
+    select.replaceChildren(...options.map(option => new Option(option.label, option.value)));
+    select.value = value;
+    select.addEventListener("change", () => assignPurposeAccount(row, select, value));
+    item.append(main, select);
+    purposeAccountList.append(item);
+  }
+  syncPurposeControls();
+}
+
+async function openPurposeAccounts(purpose) {
+  if (purposeReloading || purposeAssigning) return;
+  purposeDialogPurpose = { id: purpose.id, name: purpose.name };
+  purposeReloading = true;
+  purposeDialogError.hidden = true;
+  syncPurposeControls();
+  try {
+    await fetchPurposeData();
+    renderPurposeRows();
+  } catch (error) {
+    purposeReloading = false;
+    syncPurposeControls();
+    showStatus(errorText(error), "error");
+    return;
+  }
+  purposeReloading = false;
+  renderPurposeAccountsDialog();
+  syncPurposeControls();
+  if (!purposeAccountsDialog.open) purposeAccountsDialog.showModal();
+  (purposeAccountList.querySelector("select") || purposeDialogDone).focus();
+}
+
+async function assignPurposeAccount(row, select, originalValue) {
+  if (purposeAssigning || purposeReloading) return;
+  const selected = select.value;
+  const body = purposeAssignBody(row, selected);
+  if (!body) return;
+  purposeAssigning = true;
+  purposeDialogError.hidden = true;
+  syncPurposeControls();
+  try {
+    let change;
+    try {
+      change = await call("PurposeService.Submit", body);
+    } catch (error) {
+      select.value = originalValue;
+      purposeDialogError.textContent = errorText(error);
+      purposeDialogError.hidden = false;
+      return;
+    }
+    if (change?.status === "pending") {
+      purposeAssigning = false;
+      purposeAccountsDialog.close();
+      await showView("pending", change.message || "用途变更已提交，待确认");
+      return;
+    }
+    const message = purposeAssignedText(row, selected, purposeData.purposes) || change?.message || "用途变更已直接生效";
+    try {
+      await fetchPurposeData();
+    } catch (error) {
+      select.value = selected;
+      const refreshError = `用途变更已提交，但列表刷新失败：${errorText(error)}`;
+      purposeDialogError.textContent = refreshError;
+      purposeDialogError.hidden = false;
+      showStatus(refreshError, "error");
+      return;
+    }
+    purposeDialogError.hidden = true;
+    renderPurposeRows();
+    renderPurposeAccountsDialog();
+    showStatus(message);
+  } finally {
+    if (purposeAssigning) {
+      purposeAssigning = false;
+      syncPurposeControls();
+    }
+  }
+}
+
+purposeDialogClose.addEventListener("click", () => {
+  if (!purposeAssigning && !purposeReloading) purposeAccountsDialog.close();
+});
+purposeDialogDone.addEventListener("click", () => {
+  if (!purposeAssigning && !purposeReloading) purposeAccountsDialog.close();
+});
+purposeAccountsDialog.addEventListener("cancel", event => {
+  if (purposeAssigning || purposeReloading) event.preventDefault();
+});
+purposeAccountsDialog.addEventListener("click", event => {
+  if (event.target === purposeAccountsDialog && !purposeAssigning && !purposeReloading) purposeAccountsDialog.close();
+});
+purposeAccountsDialog.addEventListener("close", () => {
+  const id = purposeDialogPurpose.id;
+  purposeDialogPurpose = { id: "", name: "" };
+  if (purposesView.hidden) return;
+  const trigger = id && purposeRows.querySelector(`[data-purpose-assign="${CSS.escape(id)}"]`);
+  (trigger || document.getElementById("purpose-new"))?.focus();
+});
 
 async function submitPurpose(input) {
   const change = await call("PurposeService.Submit", input);

@@ -2173,6 +2173,69 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 .purpose-progress::-webkit-progress-value { background: var(--gold); }
 .purpose-progress::-moz-progress-bar { background: var(--gold); }
 
+.purpose-row-actions { display: inline-flex; align-items: center; gap: var(--space-3); }
+#purposes-view .btn:focus-visible { outline: 2px solid var(--clay-focus); outline-offset: 2px; }
+#purposes-view dialog.panel {
+  width: min(44rem, calc(100% - var(--space-6)));
+  max-height: 85vh;
+  margin: auto;
+  padding: 0;
+  color: var(--ink);
+}
+#purpose-accounts-dialog::backdrop { background: var(--ink); opacity: .30; }
+.purpose-dialog-body { display: flex; flex-direction: column; min-height: 0; max-height: 85vh; }
+.purpose-dialog-head { padding: var(--space-4) var(--space-5) var(--space-3); border-bottom: 1px solid var(--line); }
+.purpose-dialog-sub { margin: var(--space-1) 0 0; color: var(--muted); font-size: var(--text-xs); }
+.purpose-dialog-error { margin: 0; padding: var(--space-2-5) var(--space-5) 0; }
+.purpose-account-list { flex: 1; min-height: 0; overflow-y: auto; padding: var(--space-1) var(--space-5); }
+.purpose-account-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(9rem, 12.5rem);
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2-5) 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+.purpose-account-row:last-child { border-bottom: 0; }
+.purpose-account-main { display: grid; gap: var(--space-0-5); min-width: 0; }
+.purpose-account-name-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-1-5); min-width: 0; }
+.purpose-account-name { color: var(--ink-strong); font-size: var(--text-md); font-weight: 600; overflow-wrap: anywhere; }
+.purpose-account-note {
+  padding: 0 var(--space-1-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  color: var(--ink-warm);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.purpose-account-meta { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
+.purpose-account-select {
+  width: 100%;
+  height: 30px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--white);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+.purpose-account-select:focus { outline: 2px solid var(--clay-focus); border-color: var(--clay); }
+.purpose-account-select:disabled { opacity: .5; cursor: default; }
+.purpose-account-empty { padding: var(--space-7) var(--space-4); }
+.purpose-dialog-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-5);
+  border-top: 1px solid var(--line);
+}
+.purpose-dialog-foot .btn { min-width: 88px; }
+@container (max-width: 620px) {
+  .purpose-account-row { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* investment plans */
 #plans-view > .panel + .panel { margin-top: var(--space-3); }
 .plan-tabs { flex-wrap: wrap; margin-bottom: var(--space-3); }

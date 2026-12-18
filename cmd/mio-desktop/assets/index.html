@@ -182,7 +182,24 @@
           </div>
         </form>
       </section>
-      <p class="page-sub">分配账户或组合的用途，请在「账户管理」中选择「编辑」。</p>
+      <dialog id="purpose-accounts-dialog" class="panel" aria-labelledby="purpose-dialog-title">
+        <div class="purpose-dialog-body">
+          <header class="edit-head purpose-dialog-head">
+            <div>
+              <h2 id="purpose-dialog-title">用途 · 账户</h2>
+              <p id="purpose-dialog-sub" class="purpose-dialog-sub">改下拉即提交；组合可选择跟随上级账户。</p>
+            </div>
+            <button id="purpose-dialog-close" class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <p id="purpose-dialog-error" class="efund-issue purpose-dialog-error" role="alert" hidden></p>
+          <div id="purpose-account-list" class="purpose-account-list"></div>
+          <div id="purpose-account-empty" class="empty purpose-account-empty" hidden>这个用途下还没有账户</div>
+          <footer class="purpose-dialog-foot">
+            <button id="purpose-dialog-done" class="btn" type="button">关闭</button>
+          </footer>
+        </div>
+      </dialog>
+      <p class="page-sub">点每行的「账户」可直接改所属用途；组合可跟随上级账户。</p>
     </section>
 
     <section id="cash-flows-view" class="view" hidden>
