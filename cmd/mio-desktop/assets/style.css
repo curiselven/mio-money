@@ -2717,12 +2717,59 @@ body:has(#plans-view:not([hidden])) .wrap {
 }
 
 /* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换。
-   表格在卡片内滚动并固定两行表头，长表也不会丢掉列名。 */
-#indexes-view > .panel { margin-top: var(--space-3); }
+   指数页占满视口高度：页面本身不滚动，只有指数表在卡片内纵向滚动，
+   两行表头 sticky 吸顶；避免页面与表格同时出现两个竖向滚动条。 */
+body:has(#indexes-view:not([hidden])) {
+  height: 100vh;
+  overflow: hidden;
+}
+body:has(#indexes-view:not([hidden])) .workspace {
+  height: 100vh;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+body:has(#indexes-view:not([hidden])) .wrap {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+#indexes-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#indexes-view > .page-head,
+#indexes-view > .hint { flex: none; }
+#indexes-view > .panel {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-3);
+}
+#indexes-view > .panel > .ph,
+#indexes-view > .panel > #index-unindexed,
+#indexes-view > .panel > #index-empty { flex: none; }
+/* 没有行情行时表格隐藏，卡片按空状态自然高度显示，不撑满整屏。 */
+#indexes-view:has(#index-body[hidden]) > .panel { flex: 0 0 auto; }
 /* meta 文案比来源和日期长，窄窗口时换到下一行而不是溢出右侧。 */
 #indexes-view .page-head { flex-wrap: wrap; }
 #indexes-view .page-head > div:first-child { min-width: 0; }
-.index-table-wrap { max-height: calc(100vh - 380px); min-height: 200px; }
+.index-table-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+/* 极矮窗口里固定头部已占满视口：改由本视图滚动，表格按自然高度展开，避免把表格压成 0 高或出现双滚动条。 */
+@media (max-height: 560px) {
+  #indexes-view { overflow-y: auto; }
+  #indexes-view > .panel { flex: 0 0 auto; }
+  #indexes-view .index-table-wrap { flex: 0 0 auto; }
+}
 .index-table { table-layout: fixed; min-width: 1020px; }
 .index-table th { white-space: nowrap; }
 .index-table td { vertical-align: middle; padding-top: var(--space-2); padding-bottom: var(--space-2); }

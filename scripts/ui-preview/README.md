@@ -84,4 +84,6 @@ python3 -m http.server 8765 --directory "$site"
 
 查长赢份数页滚动布局时，脚本默认的 `--hide-scrollbars` 会隐藏滚动条，可手动启动预览后不带该参数打开 Chrome，在 1410×1198、1280×900、900×900 等窗口下打开 `?page=plans`。页面外层 `document.scrollingElement` 不应出现纵向溢出，唯一的纵向滚动容器应是 `.plan-table-wrap`，且 `?page=plans-scrolled` 能滚到最后一行、`?page=plans-savebar` 的保存条保持在视口内。
 
+查指数页滚动布局时同样不带 `--hide-scrollbars`，在 1280×900、1280×720、1024×700、900×900 等窗口下打开 `?page=indexes`。页面外层不应出现纵向溢出，唯一的纵向滚动容器应是 `.index-table-wrap`，两行表头在 `?page=indexes-scrolled` 仍吸顶，表下的「未设指数的品种」对账块和底部说明完整可见，窄窗口横向滚动仍在卡片内；`?page=indexes-empty` 的空状态卡片不撑满整屏。
+
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

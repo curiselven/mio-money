@@ -194,7 +194,7 @@
 
 
 - 列按含义分五组：指数 | 行情（点位、日涨跌）| 估值（PE(TTM)、PB、3年PE百分位）| 近5年位置（回撤、区间位置、低点）| 持有（E大目标、我的持有）。表头两行：第一行分组名（`--faint`、`--text-xs`、居中），第二行是可点击的列名；组间只用 `--line-soft` 的细竖线，不加底色。
-- 表格在卡片内滚动（`.index-table-wrap` 限高），两行表头都用 `position: sticky` 吸顶，长表滚动时仍看得到列名。列宽写在 `<colgroup>` 上，`table-layout: fixed`、`min-width: 1020px`；窄窗口由 `.table-wrap` 横向滚动，不挤压数字和进度条。
+- 指数视图占满视口高度（页面外层 `overflow: hidden`），页头、卡片标题、表下的「未设指数的品种」对账块和底部说明固定，只有 `.index-table-wrap` 在卡片内纵向滚动；整个页面只保留这一个纵向滚动条。两行表头都用 `position: sticky` 吸顶，长表滚动时仍看得到列名。列宽写在 `<colgroup>` 上，`table-layout: fixed`、`min-width: 1020px`；窄窗口由同一个 `.table-wrap` 横向滚动，不挤压数字和进度条。没有行情行或极矮窗口时卡片/表格按自然高度展开，分别避免空白卡片和把表格压扁。
 - 表头列名用简短说法（点位、日涨跌、PE(TTM)、PB、3年PE百分位、回撤、区间位置、低点、E大目标、我的持有），完整口径放在按钮 `title` 和 `aria-label` 上（来自 `INDEX_SORT_COLUMNS` 的 `short` / `description`）。
 - 表头是可点击按钮 `.index-sort-button`：沿用表头 `--text-xs` / `--muted` 字号与颜色，无边框透明底；悬停或当前排序列文字转为 `--ink-strong`，焦点用 `2px solid var(--clay)` 外框。排序指示 `.index-sort-mark` 保留占位不挤压列名，当前升序显示 `▲`、降序显示 `▼`（`--clay`），其他列悬停时才显示淡色 `⇅`；`th` 带 `aria-sort`（`ascending` / `descending` / `none`）。
 - 数字列右对齐、`font-variant-numeric: tabular-nums`、不换行。行高统一，普通行两行文字（名称 + 代码/跟踪计划数；低点 + 距低点涨幅），持有列每多一个非 0 计划才多一行。
