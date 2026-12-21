@@ -2,7 +2,9 @@
   "use strict";
 
   const params = new URLSearchParams(window.location.search);
-  const page = params.get("page") || "home";
+  const rawPage = params.get("page") || "home";
+  // `*-narrow` 只是预览截图名，页面逻辑仍用去掉后缀的场景名。
+  const page = rawPage.replace(/-narrow$/, "");
   const forcedScope = params.get("scope") || (page === "home-member" ? "示例成员A" : "");
   let initialScopeUsed = false;
   const w = (yuan) => Math.round(yuan * 100);
@@ -2076,6 +2078,45 @@
           case "PendingService.Approve":
           case "PendingService.Reject":
             return null;
+          case "LoanService.Preview":
+            return {
+              payment_cents: w(7286.42),
+              last_payment_cents: w(6950.00),
+              next_date: "2026-11-08",
+              remaining_interest_cents: w(278615.2),
+              last_date: "2044-08-08",
+            };
+          case "LoanService.PreviewHistory": {
+            const periods = Array.from({ length: 24 }, (_, index) => {
+              const date = new Date(2026, 10 + index, 18);
+              const principalCents = w(3210 + index * 18);
+              const rate = index >= 12 ? 4.2 : 4.9;
+              const interestCents = Math.round((w(1200000) - index * w(4000)) * rate / 1200);
+              return {
+                period: index + 1,
+                date: `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-18`,
+                annual_rate: rate.toFixed(2),
+                payment_cents: principalCents + interestCents,
+                principal_cents: principalCents,
+                interest_cents: interestCents,
+                balance_cents: Math.max(0, w(1200000) - (index + 1) * w(4100)),
+                rate_split: index === 12,
+                principal_rule: "",
+              };
+            });
+            return {
+              next_payment: { period: 1, date: periods[0].date, payment_cents: periods[0].payment_cents },
+              balance_cents: w(1200000),
+              remaining_periods: 240,
+              remaining_interest_cents: w(285000),
+              history: { prepayments: [] },
+              paid_periods: 0,
+              paid_principal_cents: 0,
+              paid_interest_cents: 0,
+              paid_total_cents: 0,
+              periods,
+            };
+          }
           default:
             return null;
         }
@@ -2144,7 +2185,7 @@
         await waitFor(() => document.querySelector(editor));
         document.querySelector(editor).click();
         await waitFor(() => document.getElementById("account-edit-panel").open);
-      } else if (["inbox", "board", "board-moved", "article", "edit", "edit-conflict", "quick-note", "new-topic"].includes(page)) {
+      } else if (["inbox", "topics", "drafts", "board", "board-moved", "article", "edit", "edit-conflict", "quick-note", "new-topic"].includes(page)) {
         const target = { "board-moved": "board", article: "board", edit: "drafts", "edit-conflict": "drafts", "quick-note": "inbox", "new-topic": "topics" };
         await openPage(target[page] || page);
         await waitFor(() => document.querySelector(".article-link"));
@@ -2418,9 +2459,37 @@
             select.value = "retirement";
             select.dispatchEvent(new Event("change", { bubbles: true }));
             await waitFor(() => !document.querySelector('#purpose-account-list [data-purpose-account="acc_home"]')
-              && document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]')?.textContent.includes("（8）")
               && document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]')?.closest("tr")?.textContent.includes("80,644.00"));
           }
+        }
+      } else if (page === "loan" || page === "loan-history") {
+        await openPage("accounts");
+        await waitFor(() => document.querySelector("#accounts-tree .manage-row"));
+        const loanButton = document.querySelector("#accounts-tree .manage-loan-shortcut")
+          || [...document.querySelectorAll("#accounts-tree button")].find(button => button.textContent.includes("修改还款计划"));
+        if (!loanButton) throw new Error("找不到贷款账户按钮");
+        loanButton.click();
+        await waitFor(() => !document.getElementById("loan-view").hidden && document.querySelector(".loan-form"));
+        const form = document.querySelector(".loan-form");
+        const set = (selector, value) => {
+          const input = form.querySelector(selector);
+          if (!input) throw new Error("找不到贷款字段：" + selector);
+          input.value = value;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        };
+        if (page === "loan-history") {
+          form.querySelector('.loan-mode [data-seg="history"]').click();
+          await waitFor(() => !form.querySelector(".loan-history-fields").hidden);
+          set(".loan-principal-history", "1200000.00");
+          set(".loan-first-date", "2026-10-18");
+          set(".loan-total-periods", "240");
+          set(".loan-initial-rate", "4.90");
+          await waitFor(() => document.querySelector("#loan-view .schedule-body tr"));
+        } else {
+          set(".loan-principal", "1286800.00");
+          set(".loan-rate", "3.10");
+          set(".loan-periods", "214");
+          await waitFor(() => document.querySelector(".pv-payment").textContent.includes("¥"));
         }
       } else if (["pending", "settings", "plans", "plans-narrow"].includes(page)) {
         await openPage(page === "plans-narrow" ? "plans" : page);
@@ -2430,7 +2499,7 @@
       } else if (page === "import" || page === "import-done") await loadImport();
       await document.fonts.ready;
       const contentHidden = document.getElementById("content-nav").hidden;
-      const ready = contentHidden ? page + "-content-off" : page;
+      const ready = contentHidden ? rawPage + "-content-off" : rawPage;
       document.documentElement.dataset.previewReady = ready + (previewColors === "green_up" ? "-green-up" : "");
       window.__uiPreviewReady = true;
     } catch (error) {

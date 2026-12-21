@@ -726,6 +726,7 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
   name.append(tag);
   row.append(cell(row, name, "l"));
   const value = cell(row, money(info.totalCents), `num ${account.type === "liability" ? "neg" : ""}`);
+  value.dataset.label = "金额";
   row.append(value);
 
   const share = document.createElement("span");
@@ -743,10 +744,13 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
     share.className = "num faint";
     share.textContent = "—";
   }
-  row.append(cell(row, share, "num"));
+  const shareCell = cell(row, share, "num");
+  shareCell.dataset.label = "占总资产";
+  row.append(shareCell);
   const asOf = (info.root ? info.totalAsOf : account.as_of) || "";
   const dateCell = document.createElement("td");
   dateCell.className = "num faint";
+  dateCell.dataset.label = "余额日期";
   dateCell.textContent = asOf || "—";
   if (statuses.get(account.account_id) === "stale") {
     const days = daysBetween(asOf, localToday());
@@ -1944,7 +1948,7 @@ function buildLoanForm(account) {
   const shell = document.createElement("div");
   shell.innerHTML = `
     <div class="loan-head">
-      <div><h1>房贷还款计划 · <span class="loan-account-name"></span></h1><p>逐期重算与银行对账 · 金额单位：元</p></div>
+      <div><h1 title="逐期重算与银行对账 · 金额单位：元">房贷还款计划 · <span class="loan-account-name"></span></h1><p>逐期重算与银行对账 · 金额单位：元</p></div>
       <span class="faint">CNY</span>
     </div>
     <form class="loan-form" novalidate>
@@ -2544,14 +2548,18 @@ function renderEfundGroup(group, preview) {
     const tbody = document.createElement("tbody");
     for (const holding of group.holdings) {
       const tr = document.createElement("tr");
-      tr.append(
-        efundNode("td", "", holding.fund_name),
-        efundNode("td", "num", holding.fund_code),
-        efundNode("td", "num", holding.quantity),
-        efundNode("td", "num", holding.nav),
-        efundNode("td", "num", money(holding.market_value_cents)),
-        efundNode("td", "num", holding.nav_date),
-      );
+      for (const [value, className, label] of [
+        [holding.fund_name, "", ""],
+        [holding.fund_code, "num", "代码"],
+        [holding.quantity, "num", "份额"],
+        [holding.nav, "num", "净值"],
+        [money(holding.market_value_cents), "num", "市值"],
+        [holding.nav_date, "num", "净值日期"],
+      ]) {
+        const td = efundNode("td", className, value);
+        if (label) td.dataset.label = label;
+        tr.append(td);
+      }
       tbody.append(tr);
     }
     table.append(thead, tbody);
@@ -2600,13 +2608,17 @@ function renderEfundTarget(target, preview) {
     const tbody = document.createElement("tbody");
     for (const item of target.holdings) {
       const tr = document.createElement("tr");
-      tr.append(
-        efundNode("td", "", item.name),
-        efundNode("td", "num", item.code || ""),
-        efundNode("td", "num", item.quantity || ""),
-        efundNode("td", "num", money(item.market_value_cents)),
-        efundNode("td", "", item.note || ""),
-      );
+      for (const [value, className, label] of [
+        [item.name, "", ""],
+        [item.code || "", "num", "代码"],
+        [item.quantity || "", "num", "份额"],
+        [money(item.market_value_cents), "num", "市值"],
+        [item.note || "", "", "备注"],
+      ]) {
+        const td = efundNode("td", className, value);
+        if (label) td.dataset.label = label;
+        tr.append(td);
+      }
       tbody.append(tr);
     }
     table.append(thead, tbody);
@@ -3980,6 +3992,7 @@ function renderPurposeRows() {
     name.textContent = p.name;
     const total = row.insertCell();
     total.className = "num";
+    total.dataset.label = "当前合计";
     total.textContent = money(p.total_cents);
     for (const [currency, cents] of Object.entries(p.other_totals_cents || {})) {
       total.append(efundNode("div", "account-date", `${currency} ${(cents / 100).toLocaleString("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`));
@@ -3989,6 +4002,8 @@ function renderPurposeRows() {
     goal.className = progress.className = "num";
     const bar = purposeProgressBar(p);
     if (bar) {
+      goal.dataset.label = "目标金额";
+      progress.dataset.label = "完成进度";
       goal.textContent = money(p.target_cents);
       const meter = efundNode("progress", "purpose-progress");
       meter.max = 100;

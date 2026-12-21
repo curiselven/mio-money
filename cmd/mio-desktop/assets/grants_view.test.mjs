@@ -10,6 +10,7 @@ function element(tag = "div") {
     tag,
     children: [],
     listeners: {},
+    dataset: {},
     className: "",
     textContent: "",
     value: "",

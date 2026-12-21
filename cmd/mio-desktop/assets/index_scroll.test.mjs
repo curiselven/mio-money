@@ -153,7 +153,8 @@ test("removes the global refresh bar and trims explanation copy on plans and ind
   assert.match(html, /<h1 title="列出长赢品种跟踪/);
   assert.doesNotMatch(html, /id="plan-items-sub"/);
   assert.doesNotMatch(html, /点位、涨跌、近5年历史位置/);
-  assert.equal((html.match(/<details class="efund-details page-notes">/g) || []).length, 2);
+  // 长赢份数、指数、用途、收支和设置里的说明都统一收进默认折叠的 page-notes。
+  assert.equal((html.match(/<details class="efund-details page-notes">/g) || []).length, 6);
   assert.match(html, /id="index-narrow-sort-key"/);
   assert.match(html, /id="index-narrow-sort-dir"/);
 

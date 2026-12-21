@@ -159,12 +159,19 @@ export function bindCashFlows(nodes, call, showStatus, errorText) {
     nodes.monthEmpty.hidden = rows.length !== 0;
     for (const row of rows) {
       const tr = node("tr");
-      tr.append(monthCell(row.label));
+      const month = monthCell(row.label);
+      month.dataset.label = "月份";
+      tr.append(month);
       const income = node("td", "num cash-flow-income", formatMoney(row.income_cents));
+      income.dataset.label = "收入";
       const expense = node("td", "num cash-flow-expense", formatMoney(row.expense_cents));
+      expense.dataset.label = "支出";
       const net = node("td", `num cash-flow-net${row.net_cents < 0 ? " neg" : ""}`, formatMoney(row.net_cents));
+      net.dataset.label = "结余";
       const transfer = node("td", "num cash-flow-transfer", row.transfer_cents ? formatMoney(row.transfer_cents) : "—");
+      transfer.dataset.label = "内部转账";
       const entries = node("td", "num faint", String(row.entries));
+      entries.dataset.label = "记录";
       tr.append(income, expense, net, transfer, entries);
       nodes.monthRows.append(tr);
     }
@@ -197,13 +204,19 @@ export function bindCashFlows(nodes, call, showStatus, errorText) {
       const row = cashFlowRow(raw);
       const tr = node("tr");
       const month = monthCell(row.month_label);
+      month.dataset.label = "月份";
       if (row.occurred_on) month.append(node("span", "cash-flow-date", row.occurred_on));
       const member = node("td", "l", row.member);
+      member.dataset.label = "成员";
       const direction = node("td", "l", "");
+      direction.dataset.label = "方向";
       direction.append(node("span", `cash-flow-tag ${directionClass[row.direction] || ""}`.trim(), row.direction_label));
       const category = node("td", "l", row.category);
+      category.dataset.label = "类别";
       const amount = node("td", "num cash-flow-amount", row.amount_text);
+      amount.dataset.label = "金额";
       const note = node("td", "l cash-flow-note", row.note || "—");
+      note.dataset.label = "备注";
       const actions = node("td", "l cash-flow-actions");
       const edit = node("button", "btn text small", "编辑");
       edit.type = "button";

@@ -10,9 +10,9 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、看板和文章预览。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900；`indexes-narrow`、`plans-narrow` 用 900×900，其余带 `-narrow` 后缀的截图用 960×768 窄窗口。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、选题、草稿、看板和文章预览、贷款计划与逐期对账，以及各主要页面 960×768 窄窗口重排。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
-模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。每页最多尝试三次，三次均失败才计入最终错误。
+模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。无头 Chrome 的虚拟时间截图偶发在模块加载完成前退出，脚本每页最多尝试八次，全部失败才计入最终错误。
 
 每次调用 Chrome 都由 `timeout`/`gtimeout` 限制在 30 秒内；没有这两个命令时脚本会自己计时并在超时后结束该次调用。超时或失败只记为当前页失败，其余页继续截，最后列出失败页并以非零退出。可用 `SHOT_TIMEOUT` 改超时秒数，用 `EXTRA_CHROME_FLAGS` 追加参数（以空格分隔，如 `--no-sandbox`）：
 
@@ -71,7 +71,9 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=plans-saved`（改类别后点底部保存，确认保存条消失并按新类别重新分组）
 - `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度；未记录且慢份数的品种显示 0）
 - `?page=plans-link`（关联外部持仓弹窗）
-- `?page=inbox`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、看板、文章预览与模块设置）
+- `?page=loan`（从账户管理打开贷款计划视图，查看默认还款计划与提前还款预览）
+- `?page=loan-history`（贷款逐期重算 / 历史对账模式，含 24 期、利率分段与对账结果）
+- `?page=inbox`、`?page=topics`、`?page=drafts`、`?page=board`、`?page=article`、`?page=settings`（虚构文库的收集箱、选题、草稿、看板、文章预览与模块设置）
 - `?page=settings-backups`（只显示设置里的「数据与备份」面板：备份目录、12 份虚构备份的列表、每行恢复/删除按钮，以及可用的「清理旧备份（保留最近 10 份）」）
 - `?page=settings-backups-confirm`（点击第一份备份的「恢复」，展示恢复确认弹窗）
 - `?page=board-moved` 演示把「纸桥的跨度」从选题拖到草稿，截图为 `board.png` 和 `board-moved.png`。
@@ -80,13 +82,19 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=content-pending`（此预览将「内容改动」放在资产待确认区之前，默认 1280×900 窗口可同时展示展开的逐行对比和已过期提议）
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
 
-截图默认 1280×900；`indexes-narrow` 和 `plans-narrow` 用 900×900（脚本里的 `shot_size`）。
+截图默认 1280×900；`indexes-narrow` 和 `plans-narrow` 用 900×900，其余 `*-narrow` 用 960×768（脚本里的 `shot_size`）。所有页面都可以在 `page` 参数后加 `-narrow` 后缀（例如 `?page=home-narrow`、`?page=purposes-assign-narrow`、`?page=loan-history-narrow`），预览脚本会去掉后缀按原场景运行并以 960×768 截图；直接访问时仍按浏览器实际视口排版。
 
 ## 窄屏与矮屏检查
 
-长赢份数和指数页在 `@media (max-width: 1240px), (max-height: 760px)` 下取消「占满视口、只让表格内滚」，改为整页自然纵向滚动、表格重排成卡片（表头隐藏，字段名由单元格 `data-label` 显示）；宽屏 1280×900 / 1440×900 仍是页头固定、卡片内单滚动条和表头吸顶。全局顶部的「已确认快照与贷款计划 · CNY」和刷新按钮已移除，数据在切页、窗口重新聚焦/回到前台以及写操作后自动刷新。
+所有桌面页面共用 `@media (max-width: 1240px), (max-height: 760px)` 窄窗口/矮窗口规则（覆盖 iPad 副屏 960×768 / 960×700、1024×768、1280×720 等）：
 
-无头 Chrome 的 `--window-size` 与真实 `innerWidth/innerHeight` 相差约 87px（macOS 窗口边框）：要得到 960×768 可用 `--window-size=960,855`，要得到真实约 700px 内高可用 `--window-size=960,787`。需要精确逻辑视口时建议用 CDP `Emulation.setDeviceMetricsOverride`，并用 `innerWidth`/`innerHeight` 核对。手动启动静态预览后不带 `--hide-scrollbars` 打开 Chrome，可在以下尺寸检查：
+- 整页自然纵向滚动，页面只有一个纵向滚动条，不出现横向滚动或溢出；宽屏 1280×900 / 1440×900 保持原有布局和卡片内滚动。全局顶部的「已确认快照与贷款计划 · CNY」和刷新按钮已移除，数据在切页、窗口重新聚焦/回到前台以及写操作后自动刷新。
+- 总览账户表、用途与目标、收支月表与明细、设置「接入」授权表、基金E账户持仓表隐藏表头，按单元格 `data-label` 重排成卡片；空的可选项不显示字段名。账户管理改为两行紧凑网格，待确认改动上下排列，贷款计划表单单列、计划/对账表改为整页滚动，文库看板与文章留白收窄。
+- 所有 `dialog.panel` 限制在视口内并居中；长弹窗（改动明细、用途分配）由弹窗自身纵向滚动，不出现弹窗内再套小滚动区或横向溢出。`?page=home-change`、`?page=purposes-assign`、`?page=settings-backups-confirm`、`?page=account-edit`、`?page=cash-flows-add`、`?page=loan-history` 等弹窗/交互页需检查。
+- 页头长说明挪到 `<h1 title>`，去掉重复副标题，卡片下方和页面底部说明收进默认折叠的 `details.efund-details.page-notes`（摘要「说明」/「口径与说明」）；必要的提示、错误和空状态仍可见。`cmd/mio-desktop/assets/narrow_layout.test.mjs` 对这些结构和样式做静态断言。
+- 长赢份数和指数页在窄/矮窗口下取消「占满视口、只让表格内滚」，改为整页滚动、表格重排成卡片（表头隐藏，字段名由 `data-label` 显示）；宽屏 1280×900 / 1440×900 仍是页头固定、卡片内单滚动条和表头吸顶。
+
+无头 Chrome 的 `--window-size` 与真实 `innerWidth/innerHeight` 相差约 87px（macOS 窗口边框）：要得到 960×768 可用 `--window-size=960,855`，要得到真实约 700px 内高可用 `--window-size=960,787`。需要精确逻辑视口时建议用 CDP `Emulation.setDeviceMetricsOverride`，并用 `innerWidth`/`innerHeight` 核对。`shoot.sh` 的 `--window-size` 截图和 CDP 精确视口检查都应覆盖 960×768、960×700、1024×768、1280×720、900×900、1280×900。手动启动静态预览后不带 `--hide-scrollbars` 打开 Chrome，可在以下尺寸检查：
 
 - 窄窗口/矮窗口（960×768、960×700、1024×768、1280×720、900×900）：`document.scrollingElement` 只有整页一个纵向滚动条（`document.documentElement.scrollHeight > innerHeight`），`.plan-table-wrap` 与 `.index-table-wrap` 的 `overflow-y` 为 `visible` 且自身不可滚；长赢页三到四张品种卡片在首屏可见，指数页约三张指数卡片在首屏可见，没有横向滚动。`?page=plans-savebar` 的固定保存条仍悬浮在视口底部且不挡住输入框，`?page=plans-external` 展开的外部明细以卡片内嵌块显示，`?page=indexes-empty` 空状态不撑满整屏。
 - 宽窗口（1280×900、1440×900）：`document.documentElement.scrollHeight === innerHeight`、页面外层不滚动，唯一纵向滚动容器是 `.plan-table-wrap` / `.index-table-wrap`；`?page=plans-scrolled` 与 `?page=indexes-scrolled` 滚到底/中段时表头仍吸顶，最后一行和对账块可见。

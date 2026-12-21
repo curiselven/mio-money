@@ -3418,6 +3418,471 @@ body:has(#indexes-view:not([hidden])) .wrap {
     white-space: normal;
   }
   .index-plan-line { justify-content: space-between; }
+
+  /* ---------- 其余页面沿用同一套窄/矮窗口排版 ---------- */
+  .page-head {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-2);
+    padding-top: 0;
+  }
+  .page-head > div:first-child { min-width: 0; }
+  .page-head .eyebrow { display: none; }
+  .page-head h1 { margin-top: 0; }
+  .page-head .page-sub { display: none; }
+
+  /* 弹窗在窄/矮窗口内不超出视口，内容过长时在弹窗内滚动。 */
+  dialog.panel {
+    max-width: calc(100vw - var(--space-5));
+    max-height: calc(100dvh - var(--space-5));
+    margin: auto;
+    overflow: auto;
+  }
+  #purposes-view #purpose-accounts-dialog,
+  #settings-view #data-confirm-dialog,
+  #plans-view #plan-account-dialog,
+  #plans-view #plan-link-dialog { margin: auto; }
+  #change-dialog .change-body { max-height: none; overflow: visible; }
+  .purpose-dialog-body { max-height: none; }
+  .purpose-account-list { flex: none; overflow: visible; }
+
+  /* 总览 */
+  #overview-view .member-breakdown .ph > span,
+  #overview-view .asset-classes-panel .ph > span,
+  #overview-view .row2 .panel .ph > span:not(#chart-note) { display: none; }
+  #overview-view .table-wrap:has(.overview-accounts-table) { overflow: visible; }
+  #overview-view .overview-accounts-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #overview-view .overview-accounts-table thead { display: none; }
+  #overview-view .overview-accounts-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  #overview-view .overview-accounts-table tr.account-group {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-1-5) var(--space-2-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+  }
+  #overview-view .overview-accounts-table tr.account-group:first-child { margin-top: 0; }
+  #overview-view .overview-accounts-table tr.account-group td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+  }
+  #overview-view .overview-accounts-table tr.account-group td:nth-child(2) { text-align: right; }
+  #overview-view .overview-accounts-table tr.account-group td:nth-child(3) { display: none; }
+  #overview-view .overview-accounts-table tr[data-account-row] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name value"
+      "share date"
+      "action action";
+    align-items: center;
+    gap: var(--space-1) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #overview-view .overview-accounts-table tr[data-account-row]:hover td,
+  #overview-view .overview-accounts-table tr.sub:hover td { background: transparent; }
+  #overview-view .overview-accounts-table tr[data-account-row] > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(1) { grid-area: name; }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(2) { grid-area: value; text-align: right; }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(3) { grid-area: share; }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(4) { grid-area: date; text-align: right; }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(5) {
+    grid-area: action;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(5):empty { display: none; }
+  #overview-view .overview-accounts-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(2)[data-label]::before,
+  #overview-view .overview-accounts-table tr[data-account-row] > td:nth-child(4)[data-label]::before { text-align: right; }
+  #overview-view .overview-accounts-table tr.account-row-child .account-name { padding-left: var(--space-4); }
+  #overview-view .overview-accounts-table tr.sub {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--hover-sub);
+  }
+  #overview-view .overview-accounts-table tr.sub > td {
+    display: block;
+    width: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #overview-view .overview-accounts-table tr.sub .loan-lines { gap: var(--space-1-5) var(--space-4); }
+  #overview-view .overview-accounts-table .stale-badge { margin-left: var(--space-1); }
+
+  /* 用途 */
+  .table-wrap:has(.purposes-table) { overflow: visible; }
+  .purposes-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  .purposes-table thead { display: none; }
+  .purposes-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  .purposes-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name total"
+      "goal progress"
+      "actions actions";
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  .purposes-table tbody tr:hover td { background: transparent; }
+  .purposes-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  .purposes-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  .purposes-table td:nth-child(1) { grid-area: name; color: var(--ink-strong); font-weight: 600; }
+  .purposes-table td:nth-child(2) { grid-area: total; text-align: right; }
+  .purposes-table td:nth-child(3) { grid-area: goal; }
+  .purposes-table td:nth-child(4) { grid-area: progress; text-align: right; }
+  .purposes-table td:nth-child(5) { grid-area: actions; }
+  .purposes-table .purpose-row-actions { width: 100%; justify-content: flex-end; }
+  .purposes-table .purpose-progress {
+    display: block;
+    width: 100%;
+    max-width: var(--account-action-col);
+    margin: var(--space-1) 0 0 auto;
+  }
+  .purposes-table td:nth-child(2)[data-label]::before,
+  .purposes-table td:nth-child(4)[data-label]::before { text-align: right; }
+  .purposes-table td:nth-child(3):empty,
+  .purposes-table td:nth-child(4):empty { display: none; }
+  .purposes-table tbody tr:not(:has(.purpose-progress)) {
+    grid-template-areas:
+      "name total"
+      "actions actions";
+  }
+
+  /* 收支：每月收支与明细在窄屏改成卡片，保留全部字段与编辑/删除按钮。 */
+  #cash-flow-months-wrap,
+  #cash-flow-list-wrap { overflow: visible; }
+  #cash-flows-view .cash-flow-month-table,
+  #cash-flows-view .cash-flow-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #cash-flows-view .cash-flow-month-table thead,
+  #cash-flows-view .cash-flow-table thead { display: none; }
+  #cash-flows-view .cash-flow-month-table tbody,
+  #cash-flows-view .cash-flow-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  #cash-flows-view .cash-flow-month-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-areas:
+      "month month entries entries"
+      "income expense net transfer";
+    gap: var(--space-1-5) var(--space-2-5);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #cash-flows-view .cash-flow-table tbody tr {
+    display: grid;
+    grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "month direction member member amount actions"
+      "category category note note note note";
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #cash-flows-view .cash-flow-month-table tbody tr:hover td,
+  #cash-flows-view .cash-flow-table tbody tr:hover td { background: transparent; }
+  #cash-flows-view .cash-flow-month-table td,
+  #cash-flows-view .cash-flow-table td {
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #cash-flows-view .cash-flow-month-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  #cash-flows-view .cash-flow-table td[data-label]::before {
+    margin-right: var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label) "：";
+  }
+  #cash-flows-view .cash-flow-month-table td:nth-child(1) { grid-area: month; color: var(--ink-strong); font-weight: 600; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(2) { grid-area: income; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(3) { grid-area: expense; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(4) { grid-area: net; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(5) { grid-area: transfer; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(6) { grid-area: entries; text-align: right; }
+  #cash-flows-view .cash-flow-month-table td:nth-child(1)[data-label]::before { color: var(--muted); font-weight: 500; }
+  #cash-flows-view .cash-flow-table td:nth-child(1) { grid-area: month; color: var(--ink-strong); font-weight: 600; }
+  #cash-flows-view .cash-flow-table td:nth-child(2) { grid-area: member; }
+  #cash-flows-view .cash-flow-table td:nth-child(3) { grid-area: direction; }
+  #cash-flows-view .cash-flow-table td:nth-child(4) { grid-area: category; }
+  #cash-flows-view .cash-flow-table td:nth-child(5) { grid-area: amount; text-align: right; color: var(--ink-strong); font-weight: 600; }
+  #cash-flows-view .cash-flow-table td:nth-child(6) { grid-area: note; }
+  #cash-flows-view .cash-flow-table td:nth-child(7) { grid-area: actions; }
+  #cash-flows-view .cash-flow-table .cash-flow-date {
+    display: inline;
+    margin: 0 0 0 var(--space-1);
+  }
+  #cash-flows-view .cash-flow-table td.cash-flow-note {
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #cash-flows-view .cash-flow-table td.cash-flow-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  #cash-flows-view .cash-flow-table td.cash-flow-actions .btn + .btn { margin-left: 0; }
+  #cash-flows-view .cash-flow-table td.cash-flow-actions .btn.small {
+    padding: var(--space-1-5) var(--space-2-5);
+  }
+  #cash-flows-view .cash-flow-table td:nth-child(5)[data-label]::before { text-align: right; }
+
+  /* 待确认：卡片标题与内容在窄屏折行，内容对比长文不在卡片内滚动。 */
+  #pending-view .panel > .ph > span { display: none; }
+  #pending-view .list { padding: var(--space-2); }
+  #pending-view .list .card { padding: var(--space-3); }
+  #pending-view .card-head { flex-wrap: wrap; }
+  #pending-view .diff li { grid-template-columns: 44px minmax(0, 1fr); }
+  .content-diff pre { max-height: none; overflow: visible; }
+  #pending-view .content-diff pre { max-height: none; overflow: visible; }
+
+  /* 基金E账户导入 */
+  #efund-view .page-badge,
+  #efund-view .efund-upload .ph > span { display: none; }
+  #efund-view .efund-holdings {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #efund-view .efund-holdings thead { display: none; }
+  #efund-view .efund-holdings tbody {
+    display: grid;
+    gap: var(--space-1-5);
+  }
+  #efund-view .efund-holdings tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2-5);
+    padding: var(--space-2) var(--space-2-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-soft);
+  }
+  #efund-view .efund-holdings td {
+    display: block;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #efund-view .efund-holdings td:first-child {
+    grid-column: 1 / -1;
+    color: var(--ink-strong);
+    font-weight: 600;
+  }
+  #efund-view .efund-holdings td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+
+  /* 账户管理：每行改成两行卡片（名称/金额在上，标签/操作在下），避免标签被截断。 */
+  #accounts-view .manage-toolbar { margin: var(--space-3) 0 var(--space-2); }
+  #accounts-view .manage-toolbar .hint { display: none; }
+  #accounts-view .manage-row {
+    grid-template-columns: var(--space-3) minmax(0, 1fr) auto;
+    grid-template-areas:
+      "grip main amount"
+      ". tags edit";
+    gap: var(--space-1-5) var(--space-2-5);
+    padding: var(--space-2-5) var(--space-3);
+  }
+  #accounts-view .manage-tags { display: flex; flex-wrap: wrap; }
+  #accounts-view .manage-row.child .manage-main { padding-left: var(--space-3); }
+  #accounts-view .manage-group > .account-toggle { padding-right: var(--space-3-5); }
+  #accounts-view .manage-actions { width: auto; justify-content: flex-end; flex-wrap: wrap; }
+  #accounts-view .family-member-row { flex-wrap: wrap; }
+  #accounts-view .family-member-actions { margin-left: auto; }
+
+  /* 设置：接入授权表格改成卡片，说明折叠；备份列表保持紧凑表格。 */
+  .grant-table-wrap { overflow: visible; }
+  #settings-view .grant-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #settings-view .grant-table thead { display: none; }
+  #settings-view .grant-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+  }
+  #settings-view .grant-table tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-areas:
+      "name name"
+      "kind status"
+      "created seen"
+      "actions actions";
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #settings-view .grant-table tr:hover td { background: transparent; }
+  #settings-view .grant-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #settings-view .grant-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  #settings-view .grant-table td:nth-child(1) { grid-area: name; color: var(--ink-strong); font-weight: 600; }
+  #settings-view .grant-table td:nth-child(2) { grid-area: kind; }
+  #settings-view .grant-table td:nth-child(3) { grid-area: created; }
+  #settings-view .grant-table td:nth-child(4) { grid-area: seen; }
+  #settings-view .grant-table td:nth-child(5) { grid-area: status; }
+  #settings-view .grant-table td:nth-child(6) {
+    grid-area: actions;
+    padding-top: var(--space-1-5);
+    border-top: 1px solid var(--line-soft);
+  }
+  #settings-view .grant-actions { flex-wrap: wrap; justify-content: flex-end; }
+  #settings-view .guide .page-notes { margin-top: var(--space-2); }
+  #settings-view .data-backups-head { align-items: flex-start; }
+
+  /* 房贷还款计划 */
+  #loan-view .loan-head { align-items: flex-start; gap: var(--space-2); margin-bottom: var(--space-2); }
+  #loan-view .loan-head p { display: none; }
+  #loan-view .form-grid { grid-template-columns: minmax(0, 1fr); }
+  #loan-view .preview-panel .ph > span,
+  #loan-view .reconcile-panel .ph > span,
+  #loan-view .form-panel-head span,
+  #loan-view .reconcile-intro { display: none; }
+  #loan-view .schedule-scroll { max-height: none; overflow: visible; }
+  #loan-view .schedule-table th { position: static; }
+  #loan-view .schedule-table { width: 100%; }
+  #loan-view .schedule-table td,
+  #loan-view .schedule-table th {
+    padding-inline: var(--space-1-5);
+    white-space: normal;
+  }
+
+  /* 内容模块 */
+  #content-view .article-paper { padding: var(--space-3); }
+  #content-view .confirm-actions { flex-wrap: wrap; }
 }
 
 @media (max-width: 780px) {

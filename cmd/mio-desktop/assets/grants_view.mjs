@@ -23,16 +23,22 @@ export function bindGrants({ open, refresh, form, label, kind, cancel, created, 
       const row = node("tr");
 
       const name = node("td", "l");
+      name.dataset.label = "名称";
       name.append(node("strong", "", grant.label));
       const actual = [grant.client_name, grant.client_version].filter(Boolean).join(" ");
       if (actual) name.append(node("small", "hint", `实际：${actual}`));
       row.append(name);
 
-      row.append(node("td", "l", grantKindLabel(grant.client_kind)));
-      row.append(node("td", "num", formatGrantTime(grant.created_at)));
-      row.append(node("td", "num", formatGrantTime(grant.last_seen_at)));
+      const kindCell = node("td", "l", grantKindLabel(grant.client_kind));
+      kindCell.dataset.label = "客户端";
+      const createdCell = node("td", "num", formatGrantTime(grant.created_at));
+      createdCell.dataset.label = "创建时间";
+      const seenCell = node("td", "num", formatGrantTime(grant.last_seen_at));
+      seenCell.dataset.label = "最近连接";
+      row.append(kindCell, createdCell, seenCell);
       const status = grantStatus(grant);
       const statusCell = node("td");
+      statusCell.dataset.label = "状态";
       statusCell.append(node("span", `efund-tag ${status === "active" ? "ok-tag" : "muted-tag"}`, grantStatusLabel(status)));
       row.append(statusCell);
 

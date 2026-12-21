@@ -117,7 +117,7 @@
             </div>
           </div>
           <div class="table-wrap">
-            <table class="accounts-table">
+            <table class="accounts-table overview-accounts-table">
               <thead>
                 <tr>
                   <th class="l">账户</th>
@@ -157,11 +157,11 @@
 
     <section id="purposes-view" class="view" hidden>
       <header class="page-head">
-        <div><h1>用途与目标</h1><p class="page-sub">按最新已确认快照汇总。负债和归档账户除外，外币单列，目标以人民币计。</p></div>
+        <div><h1 title="按最新已确认快照汇总。负债和归档账户除外，外币单列，目标以人民币计。">用途与目标</h1></div>
       </header>
       <section class="panel">
         <div class="ph"><h2>用途进度</h2><button id="purpose-new" class="btn small" type="button">新建用途</button></div>
-        <div class="table-wrap"><table class="accounts-table">
+        <div class="table-wrap"><table class="accounts-table purposes-table">
           <thead><tr><th class="l">用途</th><th>当前合计</th><th>目标金额</th><th>完成进度</th><th>操作</th></tr></thead>
           <tbody id="purpose-rows"></tbody>
         </table></div>
@@ -195,15 +195,17 @@
           </footer>
         </div>
       </dialog>
-      <p class="page-sub">点每行的「账户」可直接改所属用途；组合可跟随上级账户。</p>
+      <details class="efund-details page-notes">
+        <summary>说明</summary>
+        <p class="hint">点每行的「账户」可直接改所属用途；组合可跟随上级账户。</p>
+      </details>
     </section>
 
     <section id="cash-flows-view" class="view" hidden>
       <header class="page-head">
         <div>
           <p class="eyebrow">现金流</p>
-          <h1>收支</h1>
-          <p class="page-sub">按月记录家庭收入和支出，算出收入、支出、结余和储蓄率。一条记录一笔，可从微信、支付宝或银行导出的 CSV 账单导入；内部转账单列，不计入收支和结余。</p>
+          <h1 title="按月记录家庭收入和支出，算出收入、支出、结余和储蓄率。一条记录一笔，可从微信、支付宝或银行导出的 CSV 账单导入；内部转账单列，不计入收支和结余。">收支</h1>
         </div>
         <div class="ph-actions">
           <button id="cash-flow-import" class="btn small" type="button">导入账单</button>
@@ -226,10 +228,7 @@
 
       <section class="panel">
         <div class="ph">
-          <div class="ph-copy">
-            <h2>每月收支</h2>
-            <span>收入、支出、结余与内部转账分开统计</span>
-          </div>
+          <h2>每月收支</h2>
         </div>
         <div id="cash-flow-months-wrap" class="table-wrap">
           <table class="accounts-table cash-flow-month-table">
@@ -242,10 +241,7 @@
 
       <section class="panel">
         <div class="ph">
-          <div class="ph-copy">
-            <h2>类别拆分</h2>
-            <span>钱花在哪、收入从哪来</span>
-          </div>
+          <h2>类别拆分</h2>
         </div>
         <div class="cash-flow-split">
           <div class="cash-flow-split-col">
@@ -263,10 +259,7 @@
 
       <section class="panel">
         <div class="ph">
-          <div class="ph-copy">
-            <h2>明细</h2>
-            <span>按月份倒序，同一月份按日期和录入时间倒序</span>
-          </div>
+          <h2>明细</h2>
         </div>
         <div id="cash-flow-list-wrap" class="table-wrap">
           <table class="accounts-table cash-flow-table">
@@ -281,7 +274,10 @@
         </div>
       </section>
 
-      <p class="hint">金额以整数「分」保存，页面按元显示。内部转账指家庭成员之间的资金往来（例如给孩子的账户转钱），它只记录去向，不算收入也不算支出；把一笔转账记成支出会让家庭支出虚高。</p>
+      <details class="efund-details page-notes">
+        <summary>说明</summary>
+        <p class="hint">金额以整数「分」保存，页面按元显示。内部转账指家庭成员之间的资金往来（例如给孩子的账户转钱），它只记录去向，不算收入也不算支出；把一笔转账记成支出会让家庭支出虚高。</p>
+      </details>
 
       <dialog id="cash-flow-dialog" class="panel" aria-labelledby="cash-flow-dialog-title">
         <form id="cash-flow-form" class="account-form cash-flow-form" novalidate>
@@ -623,7 +619,7 @@
 
     <section id="content-view" class="view" hidden>
       <header class="page-head">
-        <div><p class="eyebrow">内容</p><h1 id="content-title"></h1><p id="content-sub" class="page-sub"></p></div>
+        <div><p class="eyebrow">内容</p><h1 id="content-title"></h1></div>
         <div class="confirm-actions">
           <button id="content-new" class="btn pri" type="button" hidden></button>
           <button id="content-rescan" class="btn" type="button">重新扫描</button>
@@ -663,7 +659,7 @@
     </section>
 
     <section id="settings-view" class="view" hidden>
-      <header class="page-head"><div><h1>设置</h1><p class="page-sub">管理本机的功能模块、文库和 MCP 服务。</p></div></header>
+      <header class="page-head"><div><h1 title="管理本机的功能模块、文库和 MCP 服务。">设置</h1></div></header>
       <section class="panel guide">
         <h2>功能模块</h2>
         <div class="module-grid">
@@ -695,7 +691,6 @@
       </section>
       <section class="panel guide">
         <h2>数据与备份</h2>
-        <p>备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和长赢份数，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复会先校验备份，确认后退出 Mio，重新打开即完成恢复。</p>
         <div class="form-actions data-actions">
           <button id="data-backup" class="btn pri" type="button">立即备份</button>
           <button id="data-choose" class="btn" type="button">选择备份文件…</button>
@@ -730,6 +725,10 @@
           <div id="data-backup-empty" class="empty compact">备份目录里还没有备份文件。</div>
         </div>
         <p class="data-warning">备份和导出文件都包含财务数据，请妥善保管，不要分享或上传。</p>
+        <details class="efund-details page-notes">
+          <summary>说明</summary>
+          <p class="hint">备份会写出一份可直接恢复的完整数据库；导出会写出一份 JSON，包含全部账户、用途、快照明细、贷款和长赢份数，不含内容模块、变更记录、偏好、审计日志和 MCP 凭据。恢复会先校验备份，确认后退出 Mio，重新打开即完成恢复。</p>
+        </details>
       </section>
       <section class="panel guide">
         <h2>MCP 服务</h2>
@@ -739,8 +738,7 @@
       </section>
       <section class="panel guide">
         <div class="ph"><h2>接入</h2><div class="ph-actions"><button id="grant-refresh" class="btn small" type="button">刷新</button><button id="grant-create-open" class="btn small pri" type="button">新建授权</button></div></div>
-        <p>每个 Agent 使用一枚独立 token。Mio 只保存哈希，可以单独撤销；撤销后该 token 的下一次请求立即被拒绝。</p>
-        <div class="table-wrap">
+        <div class="table-wrap grant-table-wrap">
           <table class="accounts-table grant-table">
             <thead><tr><th class="l">名称</th><th class="l">客户端</th><th>创建时间</th><th>最近连接</th><th>状态</th><th></th></tr></thead>
             <tbody id="grant-rows"></tbody>
@@ -770,7 +768,11 @@
             <button id="grant-created-done" class="btn" type="button">我已保存</button>
           </div>
         </div>
-        <p class="hint">stdio 模式（直接运行 <code>mio</code>，不带 <code>--http</code>）直接打开数据库，不经过授权；它属于你自己的本机信任边界。</p>
+        <details class="efund-details page-notes">
+          <summary>说明</summary>
+          <p class="hint">每个 Agent 使用一枚独立 token。Mio 只保存哈希，可以单独撤销；撤销后该 token 的下一次请求立即被拒绝。</p>
+          <p class="hint">stdio 模式（直接运行 <code>mio</code>，不带 <code>--http</code>）直接打开数据库，不经过授权；它属于你自己的本机信任边界。</p>
+        </details>
       </section>
       <dialog id="data-confirm-dialog" class="panel data-confirm" aria-labelledby="data-confirm-title">
         <div class="data-confirm-body">
@@ -788,10 +790,8 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">核对</p>
-          <h1>待确认</h1>
-          <p class="page-sub">核对待处理的改动，确认后生效。</p>
+          <h1 title="核对待处理的改动，确认后生效。">待确认</h1>
         </div>
-        <span class="page-note">同屏逐条处理</span>
       </header>
       <section id="asset-pending-panel" class="panel pending-panel">
         <div class="ph"><h2>需要你确认</h2><span>确认后生效</span></div>
@@ -811,8 +811,7 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">基金E账户</p>
-          <h1>导入持仓快照</h1>
-          <p class="page-sub">读取基金E账户导出文件，确认交易账户映射后，按组合写入快照。</p>
+          <h1 title="读取基金E账户导出文件，确认交易账户映射后，按组合写入快照。">导入持仓快照</h1>
         </div>
         <span class="page-badge">xlsx / 加密 zip</span>
       </header>
@@ -850,8 +849,7 @@
     <section id="accounts-view" class="view" hidden>
       <header class="page-head">
         <div>
-          <h1>账户管理</h1>
-          <p class="page-sub">按资产类型分组。点「编辑」修改账户资料、分类和用途。</p>
+          <h1 title="按资产类型分组。点「编辑」修改账户资料、分类和用途。">账户管理</h1>
         </div>
         <div class="ph-actions">
           <button id="portfolio-create-open" class="btn" type="button" aria-controls="portfolio-create-panel">新建组合</button>

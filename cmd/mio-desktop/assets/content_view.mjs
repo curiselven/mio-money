@@ -428,11 +428,14 @@ export function bindContent(call, node, errorText, showStatus, go, modulesChange
     byID("content-new").hidden = !newLabels[view];
     byID("content-new").textContent = newLabels[view] || "";
     const request = ++listRequest;
-    byID("content-title").textContent = statuses[view] || "写作看板";
-    byID("content-sub").textContent = {
+    const title = byID("content-title");
+    const sub = {
       board: "拖动卡片或使用「移到」按钮，文章会移到同一平台的对应目录。", inbox: "来自收集目录的想法、随手记和原文。",
       topics: "已收录、等待动笔的选题。", drafts: "正在写作的文章。"
-    }[view];
+    }[view] || "";
+    title.textContent = statuses[view] || "写作看板";
+    if (sub) title.setAttribute("title", sub);
+    else title.removeAttribute("title");
     byID("content-rescan").disabled = true;
     result.className = "";
     result.replaceChildren(node("p", "muted", "正在扫描…"));
