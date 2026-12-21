@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/store"
@@ -125,7 +126,14 @@ func TestLoanHistoryPreviewDoesNotWrite(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	view, err := loans.PreviewHistory(historyFormInput(account.ID))
+	form := historyFormInput(account.ID)
+	// 首期从三个月前开始、共 12 期，保证无论哪天运行都有已还期数和下一期。
+	first := time.Now().AddDate(0, -3, 0)
+	form.FirstPaymentDate = first.Format("2006-01-02")
+	form.RateChanges = []domain.LoanRateChange{
+		{Date: first.AddDate(0, 5, 5).Format("2006-01-02"), AnnualRate: "5.00"},
+	}
+	view, err := loans.PreviewHistory(form)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +150,7 @@ func TestLoanHistoryPreviewDoesNotWrite(t *testing.T) {
 		t.Fatalf("preview must not write snapshots: %d, err = %v", len(confirmed), err)
 	}
 
-	invalid := historyFormInput(account.ID)
+	invalid := form
 	invalid.TotalPeriods = 0
 	if _, err := loans.PreviewHistory(invalid); err == nil {
 		t.Fatal("zero periods must fail")

@@ -2200,8 +2200,15 @@
         }
         if (page === "indexes-scrolled") {
           const body = document.getElementById("index-body");
-          body.scrollTop = Math.round(body.scrollHeight / 2);
-          await waitFor(() => body.scrollTop > 0);
+          if (body.scrollHeight > body.clientHeight + 1) {
+            body.scrollTop = Math.round(body.scrollHeight / 2);
+            await waitFor(() => body.scrollTop > 0);
+          } else {
+            // 窄窗口/矮窗口下表格卡片按自然高度展开，滚动的是整页而不是卡片。
+            const root = document.scrollingElement;
+            root.scrollTop = Math.round((root.scrollHeight - window.innerHeight) / 2);
+            await waitFor(() => root.scrollTop > 0);
+          }
         }
       } else if (page === "cash-flows" || page === "cash-flows-empty" || page === "cash-flows-add"
         || page === "cash-flows-add-error" || page === "cash-flows-member" || page === "cash-flows-detail"
@@ -2279,6 +2286,7 @@
         const target = toggle.dataset.externalToggle;
         toggle.click();
         await waitFor(() => !document.getElementById(`${target}-details`).hidden);
+        document.getElementById(`${target}-details`).scrollIntoView({ block: "center" });
       } else if (page === "plans-index-external") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
@@ -2288,6 +2296,7 @@
         const target = toggle.dataset.externalToggle;
         toggle.click();
         await waitFor(() => !document.getElementById(`${target}-details`).hidden);
+        document.getElementById(`${target}-details`).scrollIntoView({ block: "center" });
       } else if (page === "plans-nobase") {
         await openPage("plans");
         await waitFor(() => document.querySelector('[data-plan="acc_dividend"]'));
@@ -2306,17 +2315,19 @@
           .find(row => row.textContent.includes("虚构消费"));
         consumer.querySelector('[data-action="link"]').click();
         await waitFor(() => document.getElementById("plan-link-dialog").open);
-      } else if (page === "plans-narrow") {
-        await openPage("plans");
-        await waitFor(() => document.querySelector("#plan-item-rows tr"));
-        // 截图窗口固定 1280 宽，这里把工作区收窄到 700px，模拟窄窗口下的容器查询和卡片内横向滚动。
-        document.querySelector(".workspace").style.width = "700px";
       } else if (page === "plans-scrolled") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
         const wrap = document.querySelector(".plan-table-wrap");
-        wrap.scrollTop = wrap.scrollHeight;
-        await waitFor(() => wrap.scrollTop > 0);
+        if (wrap.scrollHeight > wrap.clientHeight + 1) {
+          wrap.scrollTop = wrap.scrollHeight;
+          await waitFor(() => wrap.scrollTop > 0);
+        } else {
+          // 窄窗口/矮窗口下卡片列表按自然高度展开，滚动的是整页而不是卡片。
+          const root = document.scrollingElement;
+          root.scrollTop = root.scrollHeight;
+          await waitFor(() => root.scrollTop > 0);
+        }
       } else if (page === "plans-savebar") {
         await openPage("plans");
         await waitFor(() => document.querySelector("#plan-item-rows tr"));
@@ -2411,10 +2422,10 @@
               && document.querySelector('#purpose-rows [data-purpose-assign="unclassified"]')?.closest("tr")?.textContent.includes("80,644.00"));
           }
         }
-      } else if (["pending", "settings", "plans"].includes(page)) {
-        await openPage(page);
+      } else if (["pending", "settings", "plans", "plans-narrow"].includes(page)) {
+        await openPage(page === "plans-narrow" ? "plans" : page);
         const selector = { pending: "#list .account",
-          settings: "#module-content:enabled", plans: "#plan-item-rows tr" }[page];
+          settings: "#module-content:enabled", plans: "#plan-item-rows tr" }[page === "plans-narrow" ? "plans" : page];
         await waitFor(() => document.querySelector(selector));
       } else if (page === "import" || page === "import-done") await loadImport();
       await document.fonts.ready;

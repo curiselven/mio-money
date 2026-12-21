@@ -14,24 +14,29 @@ const node = (tag, className = "", textContent = undefined) => {
 };
 
 // 缺数据的单元格统一用「—」：视觉克制，title 和 aria-label 保留完整说明。
-function missingCell(className = "", title = "暂无数据") {
+// data-label 供窄窗口卡片布局显示字段名，宽窗口表格表头仍由 thead 提供。
+function missingCell(className = "", title = "暂无数据", label = "") {
   const cell = node("td", `num muted ${className}`.trim(), INDEX_MISSING_TEXT);
   cell.setAttribute("title", title);
   cell.setAttribute("aria-label", title);
+  if (label) cell.dataset.label = label;
   return cell;
 }
 
-function numCell(value, extra = "") {
+function numCell(value, extra = "", label = "") {
   const cell = node("td", `num ${extra}`.trim());
   cell.textContent = value;
+  if (label) cell.dataset.label = label;
   return cell;
 }
 
 // 百分位进度条：宽度就是百分位本身，颜色沿用 .shbar 的金色。
-function percentileCell(value, missingTitle) {
+function percentileCell(value, missingTitle, extraClass = "", label = "") {
   const percentile = indexPercentile(value);
-  if (percentile.value == null) return missingCell("index-percentile-cell", missingTitle);
-  const cell = node("td", "num index-percentile-cell");
+  const classes = `index-percentile-cell ${extraClass}`.trim();
+  if (percentile.value == null) return missingCell(classes, missingTitle, label);
+  const cell = node("td", `num ${classes}`);
+  if (label) cell.dataset.label = label;
   cell.append(node("span", "index-percentile-label", percentile.label));
   const bar = node("span", "index-percentile-bar");
   const fill = node("i");
@@ -43,8 +48,9 @@ function percentileCell(value, missingTitle) {
 
 // 低点单元格两行：最低点位 +「低点区域」标签；距低点涨幅与覆盖年数。
 function lowPointCell(stats, missingTitle) {
-  if (!stats || stats.low_5y == null) return missingCell("index-low-cell", missingTitle);
+  if (!stats || stats.low_5y == null) return missingCell("index-low-cell", missingTitle, "低点");
   const cell = node("td", "num index-low-cell");
+  cell.dataset.label = "低点";
   const head = node("div", "index-low-head");
   head.append(node("span", "index-low-value", formatIndexNumber(stats.low_5y)));
   const zone = indexLowZone(stats);
@@ -64,12 +70,13 @@ function quoteCells(row) {
   const quote = row.quote || null;
   const missingTitle = indexMissingTitle(row, "quote");
   const close = indexNumberMissing(quote?.close)
-    ? missingCell("index-close-cell", missingTitle)
-    : numCell(formatIndexNumber(quote.close), "index-close-cell");
+    ? missingCell("index-close-cell", missingTitle, "点位")
+    : numCell(formatIndexNumber(quote.close), "index-close-cell", "点位");
   const change = indexChange(quote?.change_pct);
   const changeCell = change.kind === "none"
-    ? missingCell("index-change", missingTitle)
+    ? missingCell("index-change", missingTitle, "日涨跌")
     : node("td", `num index-change ${change.className}`.trim(), change.text);
+  if (change.kind !== "none") changeCell.dataset.label = "日涨跌";
   return [close, changeCell];
 }
 
@@ -78,12 +85,12 @@ function valuationCells(row) {
   const missingTitle = indexMissingTitle(row, "quote");
   return [
     indexNumberMissing(quote?.pe_ttm)
-      ? missingCell("index-pe-cell", missingTitle)
-      : numCell(formatIndexNumber(quote.pe_ttm), "index-pe-cell"),
+      ? missingCell("index-pe-cell", missingTitle, "PE(TTM)")
+      : numCell(formatIndexNumber(quote.pe_ttm), "index-pe-cell", "PE(TTM)"),
     indexNumberMissing(quote?.pb)
-      ? missingCell("index-pb-cell", missingTitle)
-      : numCell(formatIndexNumber(quote.pb), "index-pb-cell"),
-    percentileCell(quote?.pe_percentile_3y, missingTitle),
+      ? missingCell("index-pb-cell", missingTitle, "PB")
+      : numCell(formatIndexNumber(quote.pb), "index-pb-cell", "PB"),
+    percentileCell(quote?.pe_percentile_3y, missingTitle, "index-pe-percentile", "3年PE百分位"),
   ];
 }
 
@@ -92,14 +99,19 @@ function historyCells(row) {
   const missingTitle = indexMissingTitle(row, "history");
   const drawdown = indexDrawdown(stats?.drawdown_pct);
   const drawdownCell = drawdown.value == null
-    ? missingCell("index-drawdown-cell", missingTitle)
-    : numCell(drawdown.text, "index-drawdown-cell");
-  return [drawdownCell, percentileCell(stats?.range_position_pct, missingTitle), lowPointCell(stats, missingTitle)];
+    ? missingCell("index-drawdown-cell", missingTitle, "回撤")
+    : numCell(drawdown.text, "index-drawdown-cell", "回撤");
+  return [
+    drawdownCell,
+    percentileCell(stats?.range_position_pct, missingTitle, "index-range-percentile", "区间位置"),
+    lowPointCell(stats, missingTitle),
+  ];
 }
 
 // 合计份数粗体放在第一行；明细每个非 0 计划一行、不换行。合计为 0 时只留灰色「0 份」。
 function planCell(row, total, field, className) {
   const cell = node("td", `num ${className}`.trim());
+  cell.dataset.label = field === "target_units" ? "E大目标" : "我的持有";
   const zero = indexTotalIsZero(total);
   cell.append(node("strong", zero ? "index-plan-total is-zero" : "index-plan-total", total));
   if (!zero) {
@@ -167,6 +179,7 @@ function renderUnindexed(nodes, board) {
 }
 
 function renderSortHeaders(nodes, sort) {
+  const current = normalizeIndexSort(sort);
   const headers = indexSortHeaders(sort);
   for (const header of nodes.sortHeaders || []) {
     const state = headers[header.key];
@@ -179,6 +192,15 @@ function renderSortHeaders(nodes, sort) {
     }
     if (header.label) header.label.textContent = state.short;
     if (header.mark) header.mark.textContent = state.indicator;
+  }
+  // 窄窗口隐藏表头，改用卡片上方的排序下拉和方向按钮，状态与表头共用同一份 sort。
+  if (nodes.narrowSortKey) nodes.narrowSortKey.value = current.key;
+  if (nodes.narrowSortDir) {
+    const direction = current.direction === "asc" ? "升序" : "降序";
+    const next = current.direction === "asc" ? "降序" : "升序";
+    nodes.narrowSortDir.textContent = `${direction} ${current.direction === "asc" ? "▲" : "▼"}`;
+    nodes.narrowSortDir.setAttribute("aria-label", `当前${direction}，点击切换为${next}`);
+    nodes.narrowSortDir.setAttribute("title", `当前${direction}，点击切换为${next}`);
   }
 }
 
@@ -233,6 +255,8 @@ export function indexNodeIDs() {
       label: th.querySelector(".index-sort-label"),
       mark: th.querySelector(".index-sort-mark"),
     })),
+    narrowSortKey: byID("index-narrow-sort-key"),
+    narrowSortDir: byID("index-narrow-sort-dir"),
   };
 }
 
@@ -245,6 +269,21 @@ export function bindIndexBoard(nodes, call, showStatus, errorText) {
     if (!header.button) continue;
     header.button.addEventListener("click", () => {
       sort = nextIndexSort(sort, header.key);
+      if (board) render();
+    });
+  }
+  if (nodes.narrowSortKey) {
+    nodes.narrowSortKey.addEventListener("change", () => {
+      const key = nodes.narrowSortKey.value;
+      const current = normalizeIndexSort(sort);
+      sort = current.key === key ? current : nextIndexSort(sort, key);
+      if (board) render();
+    });
+  }
+  if (nodes.narrowSortDir) {
+    nodes.narrowSortDir.addEventListener("click", () => {
+      const current = normalizeIndexSort(sort);
+      sort = { key: current.key, direction: current.direction === "asc" ? "desc" : "asc" };
       if (board) render();
     });
   }

@@ -49,9 +49,9 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=cash-flows-delete`（删除记录的二次确认弹窗）
 - `?page=cash-flows-import`（导入账单弹窗：选择微信账单 CSV 后展示来源、可导入/跳过/重复/无法解析统计和前几条明细）
 - `?page=cash-flows-import-done`（确认导入后的结果提示与刷新后的页面）
-- `?page=indexes`（指数情况：按 指数 | 行情 | 估值 | 近5年位置 | 持有 分组的 11 列表格，两行表头吸顶，名称旁显示指数代码；数据覆盖长名称、双计划持有、目标或持有为 0、债券无估值、整行无行情等真实形态；表下带未设指数品种的对账块，整行无行情的指数标「暂无行情」并在页头显示数量；加 `&colors=green_up` 切换为绿涨红跌）
-- `?page=indexes-scrolled`（把表格滚到中段，确认两行表头仍然吸顶）
-- `?page=indexes-narrow`（900px 窄窗口，表格在卡片内横向滚动、不挤压数字；截图为 `indexes-narrow.png`）
+- `?page=indexes`（指数情况：宽窗口按 指数 | 行情 | 估值 | 近5年位置 | 持有 分组的 11 列表格，两行表头吸顶，名称旁显示指数代码；窄/矮窗口自动改成卡片，每行按字段标签展示同样数据，并把排序改成卡片上方的下拉与升/降序按钮；数据覆盖长名称、双计划持有、目标或持有为 0、债券无估值、整行无行情等真实形态；表下带未设指数品种的对账块，整行无行情的指数标「暂无行情」并在页头显示数量；加 `&colors=green_up` 切换为绿涨红跌）
+- `?page=indexes-scrolled`（把表格滚到中段：宽窗口滚 `.index-table-wrap` 并确认两行表头吸顶，窄/矮窗口滚整页）
+- `?page=indexes-narrow`（配合 900×900 窗口查看窄窗口卡片重排和排序下拉；截图为 `indexes-narrow.png`）
 - `?page=indexes-no-history`（有行情但没有任何历史日线时的「—」状态）
 - `?page=indexes-empty`（计划里还没有跟踪指数时的空状态）
 - `?page=indexes-sort-pe-asc`、`?page=indexes-sort-pe-desc`（点击「PE(TTM)」表头升序 / 降序，降序时无数据行仍在最后）
@@ -61,12 +61,12 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=purposes`
 - `?page=purposes-assign`（用途页点「未分类」行的「分配账户」打开弹窗：列出示例房产、示例借出、示例房贷等负债和继承上级用途的组合，每行可直接改用途）
 - `?page=purposes-assign-moved`（在弹窗里把「示例房产」改到「养老」后，用途表合计/数量与未分类弹窗剩余列表一起刷新）
-- `?page=plans`（长赢份数：按类别分组的紧凑品种表，含长基金名、快照中无的品种、已达标和还差两种差额、多账户外部关联）
+- `?page=plans`（长赢份数：宽窗口按类别分组的紧凑品种表，含长基金名、快照中无的品种、已达标和还差两种差额、多账户外部关联；窄/矮窗口改为六列卡片，类别/指数下拉、份数输入框、外部展开和保存条保持可点可用）
 - `?page=plans-index`（同一账户按跟踪指数分组）
-- `?page=plans-external`（展开「华宝医疗ETF联接C」的多账户外部关联明细）
+- `?page=plans-external`（展开「华宝医疗ETF联接C」的多账户外部关联明细并把该行滚到视口内）
 - `?page=plans-index-external`（按指数分组并展开第一行的外部关联）
-- `?page=plans-narrow`（把工作区收窄到 700px，预览窄窗口下卡片内横向滚动）
-- `?page=plans-scrolled`（品种对比表滚到底部，确认表头仍吸顶、最后一行可见且页面外层不滚动）
+- `?page=plans-narrow`（配合 900×900 窗口查看窄窗口六列卡片重排；截图为 `plans-narrow.png`）
+- `?page=plans-scrolled`（滚到底部：宽窗口滚 `.plan-table-wrap` 并确认表头仍吸顶，窄/矮窗口滚整页到最后一行）
 - `?page=plans-savebar`（改一处目标份数和一处类别，确认底部悬浮保存条汇总 2 处未保存改动）
 - `?page=plans-saved`（改类别后点底部保存，确认保存条消失并按新类别重新分组）
 - `?page=plans-nobase`（不设基准份数的长赢-S 账户，只显示差额、不显示完成度；未记录且慢份数的品种显示 0）
@@ -80,10 +80,17 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=content-pending`（此预览将「内容改动」放在资产待确认区之前，默认 1280×900 窗口可同时展示展开的逐行对比和已过期提议）
 - `?page=home&content=off`、`?page=settings&content=off`（关闭内容模块的对照图）
 
-截图默认 1280×900；`indexes-narrow` 用 900×900（脚本里的 `shot_size`）。
+截图默认 1280×900；`indexes-narrow` 和 `plans-narrow` 用 900×900（脚本里的 `shot_size`）。
 
-查长赢份数页滚动布局时，脚本默认的 `--hide-scrollbars` 会隐藏滚动条，可手动启动预览后不带该参数打开 Chrome，在 1410×1198、1280×900、900×900 等窗口下打开 `?page=plans`。页面外层 `document.scrollingElement` 不应出现纵向溢出，唯一的纵向滚动容器应是 `.plan-table-wrap`，且 `?page=plans-scrolled` 能滚到最后一行、`?page=plans-savebar` 的保存条保持在视口内。
+## 窄屏与矮屏检查
 
-查指数页滚动布局时同样不带 `--hide-scrollbars`，在 1280×900、1280×720、1024×700、900×900 等窗口下打开 `?page=indexes`。页面外层不应出现纵向溢出，唯一的纵向滚动容器应是 `.index-table-wrap`，两行表头在 `?page=indexes-scrolled` 仍吸顶，表下的「未设指数的品种」对账块和底部说明完整可见，窄窗口横向滚动仍在卡片内；`?page=indexes-empty` 的空状态卡片不撑满整屏。
+长赢份数和指数页在 `@media (max-width: 1240px), (max-height: 760px)` 下取消「占满视口、只让表格内滚」，改为整页自然纵向滚动、表格重排成卡片（表头隐藏，字段名由单元格 `data-label` 显示）；宽屏 1280×900 / 1440×900 仍是页头固定、卡片内单滚动条和表头吸顶。全局顶部的「已确认快照与贷款计划 · CNY」和刷新按钮已移除，数据在切页、窗口重新聚焦/回到前台以及写操作后自动刷新。
+
+无头 Chrome 的 `--window-size` 与真实 `innerWidth/innerHeight` 相差约 87px（macOS 窗口边框）：要得到 960×768 可用 `--window-size=960,855`，要得到真实约 700px 内高可用 `--window-size=960,787`。需要精确逻辑视口时建议用 CDP `Emulation.setDeviceMetricsOverride`，并用 `innerWidth`/`innerHeight` 核对。手动启动静态预览后不带 `--hide-scrollbars` 打开 Chrome，可在以下尺寸检查：
+
+- 窄窗口/矮窗口（960×768、960×700、1024×768、1280×720、900×900）：`document.scrollingElement` 只有整页一个纵向滚动条（`document.documentElement.scrollHeight > innerHeight`），`.plan-table-wrap` 与 `.index-table-wrap` 的 `overflow-y` 为 `visible` 且自身不可滚；长赢页三到四张品种卡片在首屏可见，指数页约三张指数卡片在首屏可见，没有横向滚动。`?page=plans-savebar` 的固定保存条仍悬浮在视口底部且不挡住输入框，`?page=plans-external` 展开的外部明细以卡片内嵌块显示，`?page=indexes-empty` 空状态不撑满整屏。
+- 宽窗口（1280×900、1440×900）：`document.documentElement.scrollHeight === innerHeight`、页面外层不滚动，唯一纵向滚动容器是 `.plan-table-wrap` / `.index-table-wrap`；`?page=plans-scrolled` 与 `?page=indexes-scrolled` 滚到底/中段时表头仍吸顶，最后一行和对账块可见。
+- 指数页窄窗口的排序：卡片上方的「排序」下拉和「升序 ▲ / 降序 ▼」按钮与宽窗口表头共用同一份排序状态，默认仍是 3年PE百分位升序；没有行情行时排序控件隐藏。
+- 两页的页头长说明已挪到 `<h1 title>`，卡片副标题和说明文字去掉，表下说明收进默认折叠的「说明 / 口径与说明」`<details>`。
 
 `build.sh` 把 `cmd/mio-desktop/assets` 复制到临时目录，并在 `app.js` 前注入 `mock.js`。`mock.js` 覆盖 `main.*Service` 的返回值；`import` 页面会模拟选择文件与解析，`import-done` 还会模拟一次全部导入。生产代码不需要预览钩子。

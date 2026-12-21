@@ -43,10 +43,6 @@
   <div class="workspace">
     <div id="status" class="status" role="status" hidden></div>
     <main class="wrap">
-    <div id="workspace-tools" class="workspace-tools">
-      <span class="muted" id="asset-note">已确认快照与贷款计划 · CNY</span>
-      <button id="refresh" class="btn small" type="button">刷新</button>
-    </div>
     <section id="overview-view" class="view" hidden>
       <div id="overview-scope" class="scope-bar" role="group" aria-label="资产范围"></div>
       <section id="overview-empty" class="panel guide" hidden>
@@ -378,8 +374,7 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">长赢</p>
-          <h1>长赢份数</h1>
-          <p class="page-sub">在现有且慢持仓上登记每只基金买了多少份，并把雪球、支付宝的外部持仓关联到同一品种。份数按投入本金口径，存在快照之外，每晚同步不会覆盖。</p>
+          <h1 title="在现有且慢持仓上登记每只基金买了多少份，并把雪球、支付宝的外部持仓关联到同一品种。份数按投入本金口径，存在快照之外，每晚同步不会覆盖。">长赢份数</h1>
         </div>
         <div class="ph-actions">
           <button id="plan-account-add" class="btn small" type="button" aria-controls="plan-setup" aria-expanded="false" hidden>添加计划账户</button>
@@ -421,7 +416,6 @@
         <div class="ph">
           <div class="ph-copy">
             <h2>品种对比</h2>
-            <span id="plan-items-sub">按类别分组，组内目标份数从大到小</span>
           </div>
           <div class="ph-actions">
             <div id="plan-view-toggle" class="seg plan-view-toggle" role="group" aria-label="分组方式">
@@ -442,7 +436,10 @@
         </div>
       </section>
 
-      <p class="hint">外部账户仍在「账户管理」或 MCP 快照里维护；这里只做关联和份数登记，不读取且慢以外的实时行情。</p>
+      <details class="efund-details page-notes">
+        <summary>说明</summary>
+        <p class="hint">外部账户仍在「账户管理」或 MCP 快照里维护；这里只做关联和份数登记，不读取且慢以外的实时行情。</p>
+      </details>
 
       <dialog id="plan-account-dialog" class="panel" aria-labelledby="plan-account-dialog-title">
         <form id="plan-account-form" class="account-form" novalidate>
@@ -489,8 +486,7 @@
       <header class="page-head">
         <div>
           <p class="eyebrow">长赢</p>
-          <h1>指数</h1>
-          <p class="page-sub">列出长赢品种跟踪的每个指数，默认按 3 年市盈率历史百分位从低到高排列，点击表头可切换排序；点位、估值、历史日线和 E 大计划目标份数由 Agent 采集或长赢计划提供，Mio 只负责存和显示。</p>
+          <h1 title="列出长赢品种跟踪的每个指数，默认按 3 年市盈率历史百分位从低到高排列，点击表头可切换排序；点位、估值、历史日线和 E 大计划目标份数由 Agent 采集或长赢计划提供，Mio 只负责存和显示。">指数</h1>
         </div>
         <div class="ph-actions">
           <span id="index-meta" class="page-note"></span>
@@ -501,7 +497,24 @@
         <div class="ph">
           <div class="ph-copy">
             <h2>指数情况</h2>
-            <span>点位、涨跌、近5年历史位置、估值与 E 大计划目标 · 持有份数含外部关联</span>
+          </div>
+          <div class="ph-actions index-narrow-sort">
+            <label>排序
+              <select id="index-narrow-sort-key" class="in" aria-label="排序字段">
+                <option value="name">指数</option>
+                <option value="close">点位</option>
+                <option value="change_pct">日涨跌</option>
+                <option value="pe_ttm">PE(TTM)</option>
+                <option value="pb">PB</option>
+                <option value="pe_percentile_3y" selected>3年PE百分位</option>
+                <option value="drawdown_pct">回撤</option>
+                <option value="range_position_pct">区间位置</option>
+                <option value="from_low_pct">低点</option>
+                <option value="target_units">E大目标</option>
+                <option value="total_units">我的持有</option>
+              </select>
+            </label>
+            <button id="index-narrow-sort-dir" class="btn small" type="button">升序 ▲</button>
           </div>
         </div>
         <div id="index-body" class="table-wrap index-table-wrap" hidden>
@@ -602,7 +615,10 @@
         </div>
       </section>
 
-      <p class="hint">「—」表示暂无数据；行情和历史日线由 Agent 每日 8:30 同步，Mio 不联网抓取；没有行情的指数多半是数据源未覆盖，不影响目标份数和持有份数。近 5 年回撤、区间位置和低点区域基于近 5 年日线收盘点位，历史不足 5 年时按现有全部历史计算；距近 5 年最低收盘点位不超过 10% 时标记「低点区域」。点击任一表头可切换排序，再点同一列表头切换升/降序，没有数据的指数始终排在最后；「低点」按距低点涨幅排序，越低越接近低点。「E大目标」是各长赢计划配置的目标份数合计，不是实际持有。以上只是历史位置参考，不构成买卖建议。</p>
+      <details class="efund-details page-notes">
+        <summary>口径与说明</summary>
+        <p class="hint">「—」表示暂无数据；行情和历史日线由 Agent 每日 8:30 同步，Mio 不联网抓取；没有行情的指数多半是数据源未覆盖，不影响目标份数和持有份数。近 5 年回撤、区间位置和低点区域基于近 5 年日线收盘点位，历史不足 5 年时按现有全部历史计算；距近 5 年最低收盘点位不超过 10% 时标记「低点区域」。点击任一表头可切换排序，再点同一列表头切换升/降序，没有数据的指数始终排在最后；「低点」按距低点涨幅排序，越低越接近低点。「E大目标」是各长赢计划配置的目标份数合计，不是实际持有。以上只是历史位置参考，不构成买卖建议。</p>
+      </details>
     </section>
 
     <section id="content-view" class="view" hidden>

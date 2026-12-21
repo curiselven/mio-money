@@ -37,7 +37,6 @@ const cashFlowsView = document.getElementById("cash-flows-view");
 const navLoan = document.getElementById("nav-loan");
 const navItems = [...document.querySelectorAll(".nav-item")];
 const statusBox = document.getElementById("status");
-const refresh = document.getElementById("refresh");
 const overviewEmpty = document.getElementById("overview-empty");
 const overviewEmptyTitle = document.getElementById("overview-empty-title");
 const overviewEmptyBody = document.getElementById("overview-empty-body");
@@ -4284,8 +4283,32 @@ const content = bindContent(call, efundNode, errorText, showStatus, showView, mo
   else refreshContentPending().catch(error => showStatus(errorText(error), "error"));
 });
 document.getElementById("content-rescan").addEventListener("click", () => showView(currentView));
+
+// 去掉手动刷新按钮后，回到窗口或从后台恢复时自动重新拉取当前页数据；切页本身仍由 showView 加载。
+const autoRefreshViews = new Set([
+  "overview", "pending", "accounts", "purposes", "plans", "indexes", "cash-flows", "settings",
+]);
+let lastAutoRefresh = performance.now();
+function autoRefreshCurrentView() {
+  if (document.hidden || !autoRefreshViews.has(currentView)) return;
+  if (document.querySelector("dialog[open]")) return;
+  // 长赢份数的编辑只暂存在内存（保存条可见即还有未保存改动），自动刷新会重渲染整表，先跳过。
+  const saveBar = document.getElementById("plan-savebar");
+  if (saveBar && !saveBar.hidden) return;
+  const active = document.activeElement;
+  if (active && typeof active.matches === "function"
+    && active.matches("input, select, textarea, [contenteditable='true']")) return;
+  const now = performance.now();
+  if (now - lastAutoRefresh < 3000) return;
+  lastAutoRefresh = now;
+  showView(currentView);
+}
 window.addEventListener("focus", () => {
   if (pendingView.hidden && content.settings.content) refreshContentPending().catch(error => showStatus(errorText(error), "error"));
+  autoRefreshCurrentView();
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) autoRefreshCurrentView();
 });
 
 async function showView(view, successMessage = "") {
@@ -4301,13 +4324,10 @@ async function showView(view, successMessage = "") {
   }
   const isContent = contentViews.includes(view);
   document.getElementById("content-view").hidden = !isContent;
-  document.getElementById("workspace-tools").hidden = isContent;
-  document.getElementById("asset-note").hidden = view === "settings";
   settingsView.hidden = view !== "settings";
   overviewView.hidden = view !== "overview";
   const isPending = view === "pending" || view === "content-pending";
   pendingView.hidden = !isPending;
-  if (isPending && !content.settings.assets) document.getElementById("asset-note").hidden = true;
   loanView.hidden = view !== "loan";
   efundView.hidden = view !== "efund";
   accountsView.hidden = view !== "accounts";
@@ -4345,15 +4365,6 @@ async function showView(view, successMessage = "") {
 for (const item of navItems) {
   item.addEventListener("click", () => showView(item.dataset.view));
 }
-
-refresh.addEventListener("click", () => {
-  if (currentView === "overview") showView("overview");
-  else if (!pendingView.hidden) showView(currentView);
-  else if (currentView === "efund") showStatus("导入页不需要刷新，可继续当前预览");
-  else if (currentView === "accounts" || currentView === "purposes" || currentView === "plans" || currentView === "indexes" || currentView === "cash-flows") showView(currentView);
-  else if (currentView === "settings") showView("settings");
-  else previewLoanForm();
-});
 
 const loadDataBackup = bindDataBackup({
   backup: document.getElementById("data-backup"),

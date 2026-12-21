@@ -104,6 +104,8 @@ function setup() {
       header("range_position_pct"), header("from_low_pct"), header("pe_ttm"), header("pb"),
       header("pe_percentile_3y"), header("target_units"), header("total_units"),
     ],
+    narrowSortKey: element("select"),
+    narrowSortDir: element("button"),
   };
   const calls = [];
   const statuses = [];
@@ -179,6 +181,14 @@ test("renders sorted rows with aria-sort, indicators, codes and E 大 targets", 
   assert.equal(hsLow.children[1].textContent, "距低点 +22.68%");
   assert.equal(cellByClass(first, "index-percentile-cell").children[0].textContent, "48.2%");
 
+  // 窄窗口卡片用 data-label 显示字段名；宽窗口表头仍由 thead 提供。
+  assert.deepEqual(first.children.map(cell => cell.dataset.label), [
+    undefined, "点位", "日涨跌", "PE(TTM)", "PB", "3年PE百分位",
+    "回撤", "区间位置", "低点", "E大目标", "我的持有",
+  ]);
+  assert.ok(cellByClass(first, "index-pe-percentile"), "PE 百分位有独立类名供卡片布局定位");
+  assert.ok(cellByClass(first, "index-range-percentile"), "区间位置有独立类名供卡片布局定位");
+
   // 有行情的行不加弱化标记。
   assert.ok(!first.classList.contains("index-row-no-quote"));
 });
@@ -190,17 +200,22 @@ test("keeps the selected sort across refresh and toggles on repeated header clic
   assert.deepEqual(rowNames(nodes), ["中证医疗", "沪深300", "中债1-3年国开债"]);
   assert.equal(headerOf(nodes, "pe_percentile_3y").th.attrs["aria-sort"], "ascending");
   assert.equal(headerOf(nodes, "pe_percentile_3y").mark.textContent, "▲");
+  assert.equal(nodes.narrowSortKey.value, "pe_percentile_3y");
+  assert.equal(nodes.narrowSortDir.textContent, "升序 ▲");
 
   const closeButton = headerOf(nodes, "close").button;
   closeButton.listeners.click();
   assert.deepEqual(rowNames(nodes), ["中债1-3年国开债", "沪深300", "中证医疗"]);
   assert.equal(headerOf(nodes, "close").th.attrs["aria-sort"], "ascending");
   assert.equal(headerOf(nodes, "close").mark.textContent, "▲");
+  assert.equal(nodes.narrowSortKey.value, "close");
+  assert.equal(nodes.narrowSortDir.textContent, "升序 ▲");
 
   closeButton.listeners.click();
   assert.deepEqual(rowNames(nodes), ["中证医疗", "沪深300", "中债1-3年国开债"]);
   assert.equal(headerOf(nodes, "close").th.attrs["aria-sort"], "descending");
   assert.equal(headerOf(nodes, "close").mark.textContent, "▼");
+  assert.equal(nodes.narrowSortDir.textContent, "降序 ▼");
 
   await load();
   assert.equal(calls.length, 2);
@@ -216,6 +231,34 @@ test("keeps the selected sort across refresh and toggles on repeated header clic
   assert.deepEqual(rowNames(nodes), ["沪深300", "中证医疗", "中债1-3年国开债"]);
   assert.equal(headerOf(nodes, "total_units").th.attrs["aria-sort"], "descending");
   assert.deepEqual(statuses, []);
+});
+
+test("drives the narrow sort select and direction button with the same sort state", async () => {
+  const { nodes, load } = setup();
+  await load();
+  assert.equal(nodes.narrowSortDir.attrs["aria-label"], "当前升序，点击切换为降序");
+
+  nodes.narrowSortKey.value = "close";
+  nodes.narrowSortKey.listeners.change();
+  assert.deepEqual(rowNames(nodes), ["中债1-3年国开债", "沪深300", "中证医疗"]);
+  assert.equal(headerOf(nodes, "close").th.attrs["aria-sort"], "ascending");
+  assert.equal(headerOf(nodes, "pe_percentile_3y").th.attrs["aria-sort"], "none");
+  assert.equal(nodes.narrowSortDir.textContent, "升序 ▲");
+
+  nodes.narrowSortDir.listeners.click();
+  assert.deepEqual(rowNames(nodes), ["中证医疗", "沪深300", "中债1-3年国开债"]);
+  assert.equal(headerOf(nodes, "close").th.attrs["aria-sort"], "descending");
+  assert.equal(nodes.narrowSortDir.textContent, "降序 ▼");
+  assert.equal(nodes.narrowSortDir.attrs["aria-label"], "当前降序，点击切换为升序");
+
+  // 同列再次触发 change 不翻转方向；换列从升序开始，与点击表头一致。
+  nodes.narrowSortKey.listeners.change();
+  assert.equal(headerOf(nodes, "close").th.attrs["aria-sort"], "descending");
+  nodes.narrowSortKey.value = "name";
+  nodes.narrowSortKey.listeners.change();
+  assert.deepEqual(rowNames(nodes), ["中债1-3年国开债", "中证医疗", "沪深300"]);
+  assert.equal(headerOf(nodes, "name").th.attrs["aria-sort"], "ascending");
+  assert.equal(nodes.narrowSortDir.textContent, "升序 ▲");
 });
 
 test("weakens a row without any quote but keeps it visible", () => {

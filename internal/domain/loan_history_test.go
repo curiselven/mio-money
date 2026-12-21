@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/curiselven/mio-money/internal/domain"
 )
@@ -568,7 +569,15 @@ func TestSetLoanHistorySwitchesMode(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SetLoanHistory(ctx, historyInput(account.ID)); err != nil {
+	plan := historyInput(account.ID)
+	// 首期从三个月前开始、共 12 期，保证今天仍有下一期；同步日选在第三期之后、第四期之前。
+	first := time.Now().AddDate(0, -3, 0)
+	plan.FirstPaymentDate = first.Format("2006-01-02")
+	plan.RateChanges = []domain.LoanRateChange{
+		{Date: first.AddDate(0, 5, 5).Format("2006-01-02"), AnnualRate: "5.00"},
+	}
+	syncDate := first.AddDate(0, 2, 5).Format("2006-01-02")
+	if _, err := svc.SetLoanHistory(ctx, plan); err != nil {
 		t.Fatal(err)
 	}
 	if loan, err := st.GetLoan(ctx, account.ID); err != nil || loan != nil {
@@ -593,14 +602,14 @@ func TestSetLoanHistorySwitchesMode(t *testing.T) {
 		t.Fatalf("briefing = %+v, view = %+v", briefing, view.LoanCalculation)
 	}
 
-	result, err := svc.SyncLoans(ctx, "2026-03-25", account.ID)
+	result, err := svc.SyncLoans(ctx, syncDate, account.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result.Created != 3 || len(result.Accounts) != 1 || result.Accounts[0].RemainingPeriods != 9 {
 		t.Fatalf("sync = %+v", result)
 	}
-	again, err := svc.SyncLoans(ctx, "2026-03-25", account.ID)
+	again, err := svc.SyncLoans(ctx, syncDate, account.ID)
 	if err != nil || again.Created != 0 {
 		t.Fatalf("second sync = %+v, err = %v", again, err)
 	}

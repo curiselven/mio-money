@@ -136,7 +136,6 @@ body {
 }
 body { display: grid; grid-template-columns: var(--sidebar-width) minmax(0, 1fr); align-items: start; }
 .workspace { min-width: 0; container-type: inline-size; }
-.workspace-tools { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-3); }
 .logo { padding-inline: var(--space-2); color: var(--ink-strong); font-size: var(--text-xl); font-weight: 800; }
 .logo i { color: var(--clay); font-style: normal; }
 .sidebar-nav { display: flex; flex: 1; flex-direction: column; gap: var(--space-4); margin-top: var(--space-5); }
@@ -2719,6 +2718,7 @@ body:has(#plans-view:not([hidden])) .wrap {
 /* 指数页：行情只读，默认按 3 年 PE 百分位排序，表头可点击切换。
    指数页占满视口高度：页面本身不滚动，只有指数表在卡片内纵向滚动，
    两行表头 sticky 吸顶；避免页面与表格同时出现两个竖向滚动条。 */
+.index-narrow-sort { display: none; }
 body:has(#indexes-view:not([hidden])) {
   height: 100vh;
   overflow: hidden;
@@ -3154,3 +3154,288 @@ body:has(#indexes-view:not([hidden])) .wrap {
 }
 #cash-flow-dialog .edit-head { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
 #cash-flow-dialog .form-actions { margin-top: var(--space-1); }
+
+/* 长赢份数页与指数页的折叠说明：默认只保留一行入口，展开后看口径。 */
+.page-notes { flex: none; margin-top: var(--space-3); }
+.page-notes > summary { list-style: none; }
+.page-notes > summary::-webkit-details-marker { display: none; }
+.page-notes > summary::before { margin-right: var(--space-1-5); content: "▸"; }
+.page-notes[open] > summary::before { content: "▾"; }
+.page-notes > .hint { margin-top: var(--space-1-5); }
+
+/* 窄窗口或矮窗口：长赢份数和指数页取消「占满视口、只让表格内滚」，
+   改为整页纵向滚动并把表格重排成卡片，让核心列表按自然高度展开。
+   宽屏（1280×900 / 1440×900）仍走上面的单滚动条 + 表头吸顶布局。 */
+@media (max-width: 1240px), (max-height: 760px) {
+  body:has(#plans-view:not([hidden])),
+  body:has(#indexes-view:not([hidden])) {
+    height: auto;
+    min-height: 100vh;
+    overflow: visible;
+  }
+  body:has(#plans-view:not([hidden])) .workspace,
+  body:has(#indexes-view:not([hidden])) .workspace {
+    height: auto;
+    min-height: 0;
+    display: block;
+  }
+  body:has(#plans-view:not([hidden])) .wrap,
+  body:has(#indexes-view:not([hidden])) .wrap {
+    display: block;
+    flex: none;
+    min-height: 0;
+    width: 100%;
+  }
+  #plans-view,
+  #indexes-view {
+    display: block;
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+  #plans-view > #plan-items-panel,
+  #indexes-view > .panel {
+    display: block;
+    flex: none;
+    min-height: 0;
+  }
+  .plan-table-wrap,
+  .index-table-wrap {
+    flex: none;
+    min-height: 0;
+    overflow: visible;
+  }
+  #plans-view > .page-head,
+  #indexes-view > .page-head {
+    margin-bottom: var(--space-2);
+    padding-top: 0;
+  }
+  #plans-view > .page-head .eyebrow,
+  #indexes-view > .page-head .eyebrow { display: none; }
+  #plans-view > .page-head h1,
+  #indexes-view > .page-head h1 { margin-top: 0; }
+
+  /* 长赢份数：汇总读数压到一行，品种行改成卡片。 */
+  #plan-summary > .hint { display: none; }
+  #plan-tabs { margin-bottom: var(--space-2); }
+  #plan-summary > .ph { padding: var(--space-1-5) var(--space-3); }
+  .plan-stats {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding: var(--space-1-5) var(--space-3);
+  }
+  .plan-stat { padding: var(--space-1) var(--space-2); }
+  .plan-stat strong { font-size: var(--text-lg); }
+  .plan-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  .plan-table thead { display: none; }
+  .plan-table tbody {
+    display: block;
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  .plan-item-row {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      "name name name name name name"
+      "holding target my external total gap";
+    gap: var(--space-1-5) var(--space-2-5);
+    margin-bottom: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  .plan-item-row td {
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .plan-item-row td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  .plan-item-row .plan-name-cell { grid-area: name; }
+  .plan-item-row .plan-holding-cell { grid-area: holding; }
+  .plan-item-row .plan-target-cell { grid-area: target; }
+  .plan-item-row .plan-my-cell { grid-area: my; }
+  .plan-item-row .plan-external-cell { grid-area: external; }
+  .plan-item-row .plan-total-cell { grid-area: total; }
+  .plan-item-row .plan-gap-cell { grid-area: gap; }
+  .plan-meta-line { flex-wrap: wrap; }
+  .plan-input-cell .plan-inline,
+  .plan-holding-cell .plan-inline { justify-content: flex-start; }
+  .plan-holding-cell .hint { display: block; margin-top: var(--space-0-5); }
+  .plan-gap-cell .hint { display: block; margin-top: var(--space-0-5); }
+  .plan-gap-cell .plan-gap { min-width: 0; }
+  .plan-savebar { max-width: calc(100vw - var(--sidebar-width) - var(--space-6)); }
+  .plan-savebar span { min-width: 0; }
+  .plan-item-row:has(+ .plan-external-row:not([hidden])) {
+    margin-bottom: 0;
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .plan-external-row { display: block; margin-bottom: var(--space-2); }
+  .plan-external-row > td {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-top: 0;
+    border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+    background: var(--hover-sub);
+  }
+  .plan-category-row {
+    display: block;
+    margin: var(--space-3) 0 var(--space-2);
+  }
+  .plan-category-row:first-child { margin-top: 0; }
+  .plan-category-row td {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-1) var(--space-2);
+    padding: var(--space-1-5) var(--space-2-5);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface-muted);
+  }
+  .plan-category-row .plan-category-name,
+  .plan-category-row .plan-category-sum { margin-right: 0; }
+
+  /* 指数：表头换成卡片标签，排序改用卡片上方的下拉与方向按钮。 */
+  #indexes-view > .panel > .ph { flex-wrap: wrap; }
+  .index-narrow-sort {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5);
+  }
+  .index-narrow-sort label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .index-narrow-sort select {
+    width: auto;
+    height: 28px;
+    padding: 0 var(--space-2);
+    font-size: var(--text-xs);
+  }
+  #indexes-view:has(#index-body[hidden]) .index-narrow-sort { display: none; }
+  .index-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  .index-table colgroup,
+  .index-table thead { display: none; }
+  .index-table tbody {
+    display: grid;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  .index-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-areas:
+      "name name name name close change"
+      "pe pb pe-pct pe-pct drawdown range"
+      "low low target target holding holding";
+    gap: var(--space-2) var(--space-2-5);
+    height: auto;
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  .index-table tbody td {
+    min-width: 0;
+    padding: 0;
+    border-bottom: 0;
+    text-align: left;
+    white-space: normal;
+  }
+  .index-table tbody td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  .index-table tbody td.index-close-cell,
+  .index-table tbody td.index-pe-cell,
+  .index-table tbody td.index-drawdown-cell { box-shadow: none; }
+  .index-table .index-name-cell { grid-area: name; }
+  .index-table .index-close-cell { grid-area: close; }
+  .index-table .index-change { grid-area: change; }
+  .index-table .index-pe-cell { grid-area: pe; }
+  .index-table .index-pb-cell { grid-area: pb; }
+  .index-table .index-pe-percentile { grid-area: pe-pct; }
+  .index-table .index-drawdown-cell { grid-area: drawdown; }
+  .index-table .index-range-percentile { grid-area: range; }
+  .index-table .index-low-cell { grid-area: low; }
+  .index-table .index-target-cell { grid-area: target; }
+  .index-table .index-holding-cell { grid-area: holding; }
+  .index-table td.index-percentile-cell,
+  .index-table td.index-target-cell,
+  .index-table td.index-holding-cell,
+  .index-table td.index-low-cell { text-align: left; }
+  .index-table .index-close-cell,
+  .index-table .index-change { text-align: right; }
+  .index-table .index-close-cell {
+    color: var(--ink-strong);
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+  .index-name-text {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .index-name-meta {
+    flex-wrap: wrap;
+    overflow: visible;
+    white-space: normal;
+  }
+  .index-low-head { justify-content: flex-start; flex-wrap: wrap; }
+  .index-low-cell .hint {
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+  .index-plan-line { justify-content: space-between; }
+}
+
+@media (max-width: 780px) {
+  .plan-item-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name name name"
+      "holding target my"
+      "external total gap";
+  }
+  .index-table tbody tr {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "name name change"
+      "close pe pb"
+      "pe-pct pe-pct pe-pct"
+      "drawdown range low"
+      "target target holding";
+  }
+  .plan-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

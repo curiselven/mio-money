@@ -403,7 +403,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   }
 
   function holdingCell(item) {
-    const cell = node("td", "num plan-holding");
+    const cell = node("td", "num plan-holding plan-holding-cell");
+    cell.dataset.label = "当前持仓";
     const quantity = item.in_snapshot && item.quantity ? String(item.quantity) : "";
     const value = node("span", quantity ? "plan-holding-qty" : "plan-holding-qty muted", quantity || "—");
     value.title = "最新已确认快照里的持仓数量";
@@ -417,7 +418,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
   }
 
   function myCell(item, planID) {
-    const cell = node("td", "num plan-input-cell");
+    const cell = node("td", "num plan-input-cell plan-my-cell");
+    cell.dataset.label = "且慢份数";
     const original = planMyUnitsInput(item);
     const notes = [];
     if (planMyUnitsRecorded(item)) {
@@ -436,6 +438,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function externalCell(item, rowID) {
     const cell = node("td", "num plan-external-cell");
+    cell.dataset.label = "外部";
     if (!item.external?.length) {
       cell.append(node("span", "muted", "—"));
       return cell;
@@ -468,6 +471,7 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
 
   function gapCell(item, hasBase) {
     const cell = node("td", "num plan-gap-cell");
+    cell.dataset.label = "差额";
     const gap = gapState(item.gap_units);
     cell.append(node("span", `plan-gap plan-gap-${gap.kind}`, gap.label));
     if (hasBase) {
@@ -496,7 +500,8 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     const row = node("tr", "plan-item-row");
     row.append(nameCell(item, plan.account_id, indexOptions));
     row.append(holdingCell(item));
-    const targetCell = node("td", "num plan-input-cell");
+    const targetCell = node("td", "num plan-input-cell plan-target-cell");
+    targetCell.dataset.label = "目标份数";
     const targetOriginal = item.target_units ?? "";
     const targetForm = inlineForm("target",
       stagedValue(plan.account_id, "target", item.code, "", "", targetOriginal), targetOriginal,
@@ -507,7 +512,9 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
     row.append(targetCell);
     row.append(myCell(item, plan.account_id));
     row.append(externalCell(item, rowID));
-    row.append(numCell(formatUnits(item.total_units), "strong plan-total-cell"));
+    const totalCell = numCell(formatUnits(item.total_units), "strong plan-total-cell");
+    totalCell.dataset.label = "合计";
+    row.append(totalCell);
     row.append(gapCell(item, hasBase));
     const rows = [row];
     if (item.external?.length) rows.push(externalRow(item, plan.account_id, rowID));
@@ -573,9 +580,11 @@ export function bindPlans(nodes, call, showStatus, errorText, money) {
       button.classList.toggle("on", on);
       button.setAttribute("aria-pressed", on ? "true" : "false");
     }
-    nodes.itemsSub.textContent = viewMode === "index"
-      ? "按跟踪指数分组，组内目标份数从大到小"
-      : "按类别分组，组内目标份数从大到小";
+    if (nodes.itemsSub) {
+      nodes.itemsSub.textContent = viewMode === "index"
+        ? "按跟踪指数分组，组内目标份数从大到小"
+        : "按类别分组，组内目标份数从大到小";
+    }
   }
 
   function render() {

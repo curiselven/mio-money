@@ -119,10 +119,10 @@ run_with_timeout() {
   return "$rc"
 }
 
-# 每张图可覆盖窗口尺寸；默认 1280x900，窄屏图用来确认卡片内横向滚动。
+# 每张图可覆盖窗口尺寸；默认 1280x900，窄屏图用 900x900 确认卡片重排。
 shot_size() {
   case "$1" in
-    indexes-narrow) printf '900x900' ;;
+    indexes-narrow|plans-narrow) printf '900x900' ;;
     *) printf '1280x900' ;;
   esac
 }
