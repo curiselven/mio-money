@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 11
+const ExportFormatVersion = 12
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -129,8 +129,8 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 	}
 	rows.Close()
 
-	rows, err = tx.QueryContext(ctx, `SELECT id, account_id, as_of, status, source, source_note, currency,
-		cash_cents, created_at, confirmed_at FROM snapshots ORDER BY as_of, created_at, rowid`)
+	rows, err = tx.QueryContext(ctx, `SELECT `+snapshotColumnsFor(doc.SchemaVersion, "")+
+		` FROM snapshots ORDER BY as_of, created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}

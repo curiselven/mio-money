@@ -50,6 +50,9 @@
     comparable_change_cents: w(24000),
     comparable_change_percent: 1.99,
     onboarding_cents: w(30000),
+    transfer_cents: w(5000),
+    market_change_cents: w(19000),
+    market_change_percent: 1.58,
     pending_count: 3,
     stale_after_days: 14,
     empty: false,
@@ -59,7 +62,7 @@
       { as_of: "2026-07-18", value_cents: w(1196000), comparable_change_cents: w(48000) },
       { as_of: "2026-08-18", value_cents: w(1180000), comparable_change_cents: w(-16000) },
       { as_of: "2026-09-18", value_cents: w(1206000), comparable_change_cents: w(26000) },
-      { as_of: "2026-10-18", value_cents: w(1260000), onboarding_cents: w(30000), comparable_change_cents: w(24000) },
+      { as_of: "2026-10-18", value_cents: w(1260000), onboarding_cents: w(30000), comparable_change_cents: w(24000), transfer_cents: w(5000), market_change_cents: w(19000) },
     ],
     asset_classes: {
       total_cents: w(2546800),
@@ -165,10 +168,11 @@
         account_id: "acc_cash",
         name: "示例现金",
         type: "cash",
-        as_of: "2026-10-03",
+        as_of: "2026-10-18",
         value_cents: w(42800),
         share_percent: 1.68,
         cash_cents: w(42800),
+        transfer_cents: w(5000),
         items: [],
         parent_id: "",
         has_children: false,
@@ -212,7 +216,9 @@
     change_cents: w(54000),
     onboarding_cents: w(30000),
     comparable_change_cents: w(24000),
-    note: "按前后两次已确认快照估算；份额变化按期末价格视为净买入/卖出，价格影响为差额。",
+    transfer_cents: w(5000),
+    market_change_cents: w(19000),
+    note: "按前后两次已确认快照估算；份额变化按期末价格视为净买入/卖出，价格影响为差额。显式记录的转入/转出已从涨跌中剔除。",
     accounts: [
       {
         account_id: "acc_new_fund",
@@ -251,6 +257,8 @@
         change_cents: w(3139),
         cash_change_cents: w(3139),
         holdings_change_cents: 0,
+        transfer_cents: w(5000),
+        market_change_cents: w(-1861),
         items: [],
       },
       {
@@ -529,6 +537,9 @@
     const onboarding = history.length >= 2 ? (history.at(-1).onboarding_cents || 0) : 0;
     const comparable = change == null ? null : change - onboarding;
     const comparablePercent = comparable == null || !previous ? null : comparable / previous * 100;
+    const lastTransfer = history.length >= 2 ? (history.at(-1).transfer_cents || 0) : 0;
+    const market = comparable == null ? null : comparable - lastTransfer;
+    const marketPercent = market == null || !previous ? null : market / previous * 100;
 
     let assetClasses = overview.asset_classes;
     if (scope) {
@@ -580,6 +591,9 @@
       comparable_change_cents: comparable,
       comparable_change_percent: comparablePercent,
       onboarding_cents: onboarding,
+      transfer_cents: lastTransfer,
+      market_change_cents: market,
+      market_change_percent: marketPercent,
       pending_count: pending.length + purposeChanges.length,
       empty: scoped.length === 0,
     };
@@ -645,6 +659,7 @@
       account_name: "示例现金",
       as_of: "2026-10-17",
       source: "manual",
+      transfer_cents: w(-44000),
       anomalies: [{ code: "negative", message: "现金余额为负数" }],
       diff: {
         ...emptyDiff,
@@ -1760,13 +1775,17 @@
             const onboarding = overview.history
               .filter((point) => point.as_of > args[0] && point.as_of <= args[1])
               .reduce((sum, point) => sum + (point.onboarding_cents || 0), 0);
+            const transfer = accounts.reduce((sum, account) => sum + (account.transfer_cents || 0), 0);
+            const comparable = changeExplanation.change_cents - onboarding;
             return {
               ...changeExplanation,
               from: args[0],
               to: args[1],
               accounts,
               onboarding_cents: onboarding,
-              comparable_change_cents: changeExplanation.change_cents - onboarding,
+              comparable_change_cents: comparable,
+              transfer_cents: transfer,
+              market_change_cents: comparable - transfer,
             };
           }
           case "AccountService.List":
@@ -1854,19 +1873,19 @@
             return { status: "confirmed" };
           }
           case "AccountService.UpdateBalance": {
-            const [id, cents, asOf] = args;
+            const [id, cents, transfer, asOf] = args;
             const item = [...accountTree.accounts, ...accountTree.portfolios].find(a => a.id === id);
             if (!item) throw new Error("账户不存在");
             const signed = item.type === "liability" ? -cents : cents;
             if (prefs.confirm_large_changes) {
               pending.push({ snapshot_id: crypto.randomUUID(), account_id: id, account_name: item.name,
-                as_of: asOf, source: "manual", anomalies: [],
+                as_of: asOf, source: "manual", transfer_cents: transfer || 0, anomalies: [],
                 diff: { ...emptyDiff, cash_after_cents: signed, total_after_cents: signed, total_delta_cents: signed } });
               return { status: "pending" };
             }
             Object.assign(item, { has_snapshots: true, latest_value_cents: signed, latest_as_of: asOf });
             const overviewItem = overview.accounts.find(a => a.account_id === id);
-            if (overviewItem) Object.assign(overviewItem, { cash_cents: signed, value_cents: signed, as_of: asOf });
+            if (overviewItem) Object.assign(overviewItem, { cash_cents: signed, value_cents: signed, as_of: asOf, transfer_cents: transfer || 0 });
             return { status: "confirmed" };
           }
           case "PurposeService.Pending":

@@ -146,6 +146,7 @@
             <label>到 <select id="change-to" class="in" aria-label="结束日期"></select></label>
           </div>
           <p id="change-total" class="change-total num"></p>
+          <p id="change-transfer" class="change-onboarding" hidden></p>
           <p id="change-onboarding" class="change-onboarding" hidden></p>
           <p id="change-movers" class="change-movers"></p>
           <div id="change-accounts" class="change-accounts"></div>
@@ -952,6 +953,10 @@
           <label class="field-wide"><span id="amount-field-label">当前金额（元）</span>
             <input name="amount" inputmode="decimal" aria-describedby="amount-help">
             <small id="amount-help"></small>
+          </label>
+          <label class="field-wide"><span>转入/转出（选填）</span>
+            <input name="transfer" inputmode="decimal" placeholder="正数转入，负数转出" aria-describedby="transfer-help">
+            <small id="transfer-help">填正数表示自上一份快照以来转入本账户，负数表示转出；留空表示没有转入转出。记录的金额不计入涨跌。</small>
           </label>
           <label>日期<input name="as_of" type="date" required></label>
           <p id="amount-error" class="efund-issue" role="alert" hidden></p>

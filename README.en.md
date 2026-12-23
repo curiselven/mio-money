@@ -119,6 +119,8 @@ The desktop app has Overview, Purposes, 长赢 units, Pending, Import · Fund E-
 
 Next to the net worth change, “Why it changed” explains the move between the two most recent dates with data, per account and holding. Cash changes are listed separately; the holding difference is split into an estimated flow valued at the end price and the remaining price effect. The estimate does not separate dividends, splits or intraday timing. The MCP tool `explain_change` returns the same result.
 
+Writing a cash snapshot accepts an optional “转入/转出” (transfer in/out): a positive amount moved into the account since its previous snapshot, a negative amount moved out, blank meaning none recorded. That money is not counted as a gain or loss. The overview headline, chart tooltip, and the “Why it changed” account and holding rows split “转入/转出” from “涨跌（不含转入）” (change excluding transfers); the total-asset curve itself is unchanged. Old snapshots have no recorded transfer and behave exactly as before.
+
 See [`docs/design-system.md`](docs/design-system.md) for tokens and components, and [`docs/efund-import.md`](docs/efund-import.md) for import steps, mapping, pending review and undo.
 
 ## MCP

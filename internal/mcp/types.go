@@ -5,13 +5,17 @@ import "github.com/curiselven/mio-money/internal/domain"
 type EmptyInput struct{}
 
 type SubmitSnapshotInput struct {
-	AccountID  string        `json:"account_id" jsonschema:"account id"`
-	AsOf       string        `json:"as_of" jsonschema:"date the data refers to, YYYY-MM-DD"`
-	Source     string        `json:"source,omitempty" jsonschema:"screenshot, mcp, statement or manual; defaults to mcp"`
-	SourceNote string        `json:"source_note,omitempty" jsonschema:"where the data came from"`
-	Currency   string        `json:"currency,omitempty" jsonschema:"snapshot currency; defaults to the account currency"`
-	CashCents  *int64        `json:"cash_cents,omitempty" jsonschema:"cash balance in integer cents; negative for liabilities"`
-	Items      []domain.Item `json:"items" jsonschema:"positions; an empty list means the position is fully closed"`
+	AccountID  string `json:"account_id" jsonschema:"account id"`
+	AsOf       string `json:"as_of" jsonschema:"date the data refers to, YYYY-MM-DD"`
+	Source     string `json:"source,omitempty" jsonschema:"screenshot, mcp, statement or manual; defaults to mcp"`
+	SourceNote string `json:"source_note,omitempty" jsonschema:"where the data came from"`
+	Currency   string `json:"currency,omitempty" jsonschema:"snapshot currency; defaults to the account currency"`
+	CashCents  *int64 `json:"cash_cents,omitempty" jsonschema:"cash balance in integer cents; negative for liabilities"`
+	// TransferCents is the external net amount moved into this account since
+	// the account's previous snapshot: positive means money came in, negative
+	// means money went out, 0 or omitted means no transfer was recorded.
+	TransferCents int64         `json:"transfer_cents,omitempty" jsonschema:"optional signed integer cents moved into the account since its previous snapshot: positive = transfer in, negative = transfer out, 0 or omitted = no transfer recorded. Set it for deposits and withdrawals so the change is reported as a transfer instead of market movement."`
+	Items         []domain.Item `json:"items" jsonschema:"positions; an empty list means the position is fully closed"`
 }
 
 type SnapshotIDInput struct {

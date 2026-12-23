@@ -189,7 +189,7 @@ func TestOpeningBalanceFollowsConfirmationPolicy(t *testing.T) {
 
 func updateBalanceError(t *testing.T, accounts *AccountService, accountID string, cents int64, asOf, want string) {
 	t.Helper()
-	if _, err := accounts.UpdateBalance(accountID, cents, asOf); err == nil || !strings.Contains(err.Error(), want) {
+	if _, err := accounts.UpdateBalance(accountID, cents, 0, asOf); err == nil || !strings.Contains(err.Error(), want) {
 		t.Fatalf("UpdateBalance(%s, %d, %s) 错误 %v，期望包含 %q", accountID, cents, asOf, err, want)
 	}
 }
@@ -203,7 +203,7 @@ func TestUpdateBalanceWritesSignedSnapshots(t *testing.T) {
 		t.Fatal(err)
 	}
 	submitCashConfirmed(t, accounts.svc, cash.ID, "2020-01-01", 5_000)
-	result, err := accounts.UpdateBalance(cash.ID, 12_345, today)
+	result, err := accounts.UpdateBalance(cash.ID, 12_345, 0, today)
 	if err != nil || result.Status != domain.StatusConfirmed {
 		t.Fatalf("现金更新结果 %+v，错误 %v", result, err)
 	}
@@ -212,7 +212,7 @@ func TestUpdateBalanceWritesSignedSnapshots(t *testing.T) {
 		snapshot.Source != domain.SourceManual || snapshot.SourceNote != "桌面端更新金额" {
 		t.Fatalf("现金金额快照 %+v，错误 %v", snapshot, err)
 	}
-	if _, err := accounts.UpdateBalance(cash.ID, 20_000, today); err != nil {
+	if _, err := accounts.UpdateBalance(cash.ID, 20_000, 0, today); err != nil {
 		t.Fatalf("同日更新被拒：%v", err)
 	}
 
@@ -220,7 +220,7 @@ func TestUpdateBalanceWritesSignedSnapshots(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	liabilityResult, err := accounts.UpdateBalance(liability.ID, 700, today)
+	liabilityResult, err := accounts.UpdateBalance(liability.ID, 700, 0, today)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,7 +347,7 @@ func TestUpdateBalanceFollowsConfirmationPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := accounts.UpdateBalance(cash.ID, 100, time.Now().Format(time.DateOnly))
+	result, err := accounts.UpdateBalance(cash.ID, 100, 0, time.Now().Format(time.DateOnly))
 	if err != nil || result.Status != domain.StatusPending {
 		t.Fatalf("更新结果 %+v，错误 %v", result, err)
 	}

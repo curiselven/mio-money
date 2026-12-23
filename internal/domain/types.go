@@ -114,17 +114,22 @@ type Item struct {
 }
 
 type Snapshot struct {
-	ID          string         `json:"id"`
-	AccountID   string         `json:"account_id"`
-	AsOf        string         `json:"as_of"`
-	Status      SnapshotStatus `json:"status"`
-	Source      Source         `json:"source"`
-	SourceNote  string         `json:"source_note,omitempty"`
-	Currency    string         `json:"currency"`
-	CashCents   *int64         `json:"cash_cents"`
-	Items       []Item         `json:"items"`
-	CreatedAt   time.Time      `json:"created_at"`
-	ConfirmedAt *time.Time     `json:"confirmed_at,omitempty"`
+	ID         string         `json:"id"`
+	AccountID  string         `json:"account_id"`
+	AsOf       string         `json:"as_of"`
+	Status     SnapshotStatus `json:"status"`
+	Source     Source         `json:"source"`
+	SourceNote string         `json:"source_note,omitempty"`
+	Currency   string         `json:"currency"`
+	CashCents  *int64         `json:"cash_cents"`
+	// TransferCents is the external net amount moved into this account since
+	// its previous snapshot: positive means money came in, negative means money
+	// went out, and 0 means no transfer was recorded. It is signed so the
+	// history and change explanation can subtract it from the day's change.
+	TransferCents int64      `json:"transfer_cents,omitempty"`
+	Items         []Item     `json:"items"`
+	CreatedAt     time.Time  `json:"created_at"`
+	ConfirmedAt   *time.Time `json:"confirmed_at,omitempty"`
 }
 
 // SnapshotActionResult is returned by Confirm and Reject. The embedded

@@ -173,7 +173,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +264,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +329,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +395,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +449,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +515,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != store.CashFlowExternalIDSchemaVersion {
+	if version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -872,7 +872,7 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	indexes, err := st.ListFundIndexes(ctx)
@@ -992,7 +992,7 @@ func TestFamilyMemberMigrationSeedsExistingOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	members, err := st.ListFamilyMembers(ctx)
@@ -1071,7 +1071,7 @@ func TestCashFlowsMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if snapshot, err := st.GetSnapshot(ctx, "snp_keep"); err != nil || snapshot == nil ||
@@ -1152,7 +1152,7 @@ func TestCashFlowExternalIDMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	rows, err = st.ListCashFlows(ctx, domain.CashFlowQuery{})
@@ -1170,5 +1170,98 @@ func TestCashFlowExternalIDMigrationKeepsExistingData(t *testing.T) {
 	added, err := st.GetCashFlow(ctx, "cf_new")
 	if err != nil || added == nil || added.ExternalID != "wechat:42001" {
 		t.Fatalf("new row = %+v, %v", added, err)
+	}
+}
+
+// 0029 给 snapshots 增加 transfer_cents：升级保留已有快照且默认 0，只读客户端仍能读 0028 的库。
+func TestSnapshotTransferMigrationKeepsExistingData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v28.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 28 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (28, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, currency, created_at, updated_at)
+			VALUES ('acc_old', '示例老账户', 'cash', 'CNY', '` + now + `', '` + now + `')`,
+		`INSERT INTO snapshots(id, account_id, as_of, status, source, currency, cash_cents, created_at)
+			VALUES ('snp_old', 'acc_old', '2026-11-01', 'confirmed', 'manual', 'CNY', 12300, '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.CheckReadOnlySchema(ctx); err != nil {
+		reader.Close()
+		t.Fatal(err)
+	}
+	legacy, err := reader.GetSnapshot(ctx, "snp_old")
+	if err != nil || legacy == nil || legacy.TransferCents != 0 {
+		reader.Close()
+		t.Fatalf("readonly snapshot = %+v, %v", legacy, err)
+	}
+	if total, err := reader.TransferCentsSince(ctx, "acc_old", "2026-10-01", "2026-12-01"); err != nil || total != 0 {
+		reader.Close()
+		t.Fatalf("readonly transfer = %d, %v", total, err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+		t.Fatalf("version = %d, err = %v", version, err)
+	}
+	migrated, err := st.GetSnapshot(ctx, "snp_old")
+	if err != nil || migrated == nil || migrated.TransferCents != 0 ||
+		migrated.CashCents == nil || *migrated.CashCents != 12300 {
+		t.Fatalf("snapshot after migration = %+v, %v", migrated, err)
+	}
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_new", AccountID: "acc_old", AsOf: "2026-11-02", Status: domain.StatusConfirmed,
+		Source: domain.SourceManual, Currency: "CNY", TransferCents: -2500, CreatedAt: time.Now().UTC(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if total, err := st.TransferCentsSince(ctx, "acc_old", "2026-11-01", "2026-11-02"); err != nil || total != -2500 {
+		t.Fatalf("transfer total = %d, %v", total, err)
 	}
 }

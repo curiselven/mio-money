@@ -20,22 +20,25 @@ func NewOverviewService(svc *domain.Service) *OverviewService {
 }
 
 type OverviewAccount struct {
-	CreatedAtMicros int64                    `json:"created_at_micros"`
-	Classification  string                   `json:"classification,omitempty"`
-	Excluded        bool                     `json:"excluded,omitempty"`
-	AccountID       string                   `json:"account_id"`
-	Name            string                   `json:"name"`
-	Type            domain.AccountType       `json:"type"`
-	AsOf            string                   `json:"as_of,omitempty"`
-	ValueCents      int64                    `json:"value_cents"`
-	SharePercent    float64                  `json:"share_percent"`
-	CashCents       *int64                   `json:"cash_cents,omitempty"`
-	Items           []domain.Item            `json:"items"`
-	Plan            *domain.PlanAccountBrief `json:"plan,omitempty"`
-	Loan            *domain.LoanBriefing     `json:"loan,omitempty"`
-	ParentID        string                   `json:"parent_id,omitempty"`
-	Depth           int                      `json:"depth"`
-	HasChildren     bool                     `json:"has_children"`
+	CreatedAtMicros int64              `json:"created_at_micros"`
+	Classification  string             `json:"classification,omitempty"`
+	Excluded        bool               `json:"excluded,omitempty"`
+	AccountID       string             `json:"account_id"`
+	Name            string             `json:"name"`
+	Type            domain.AccountType `json:"type"`
+	AsOf            string             `json:"as_of,omitempty"`
+	ValueCents      int64              `json:"value_cents"`
+	SharePercent    float64            `json:"share_percent"`
+	CashCents       *int64             `json:"cash_cents,omitempty"`
+	Items           []domain.Item      `json:"items"`
+	// TransferCents is the 转入/转出 recorded on the account's latest confirmed
+	// snapshot, so the account list can mark it instead of reading as growth.
+	TransferCents int64                    `json:"transfer_cents,omitempty"`
+	Plan          *domain.PlanAccountBrief `json:"plan,omitempty"`
+	Loan          *domain.LoanBriefing     `json:"loan,omitempty"`
+	ParentID      string                   `json:"parent_id,omitempty"`
+	Depth         int                      `json:"depth"`
+	HasChildren   bool                     `json:"has_children"`
 }
 
 // OverviewMember is one row of the family switcher and the 全家 breakdown.
@@ -51,24 +54,30 @@ type OverviewMember struct {
 }
 
 type Overview struct {
-	IncludeRealEstate       bool                        `json:"include_real_estate"`
-	Scope                   string                      `json:"scope"`
-	Members                 []OverviewMember            `json:"members"`
-	AsOf                    string                      `json:"as_of,omitempty"`
-	NetCents                int64                       `json:"net_cents"`
-	AssetsCents             int64                       `json:"assets_cents"`
-	LiabilitiesCents        int64                       `json:"liabilities_cents"`
-	ChangeCents             *int64                      `json:"change_cents,omitempty"`
-	ChangePercent           *float64                    `json:"change_percent,omitempty"`
-	ComparableChangeCents   *int64                      `json:"comparable_change_cents,omitempty"`
-	ComparableChangePercent *float64                    `json:"comparable_change_percent,omitempty"`
-	OnboardingCents         int64                       `json:"onboarding_cents,omitempty"`
-	Accounts                []OverviewAccount           `json:"accounts"`
-	AssetClasses            *domain.AssetClassBreakdown `json:"asset_classes,omitempty"`
-	History                 []domain.HistoryPoint       `json:"history"`
-	PendingCount            int                         `json:"pending_count"`
-	StaleAfterDays          int                         `json:"stale_after_days"`
-	Empty                   bool                        `json:"empty"`
+	IncludeRealEstate       bool             `json:"include_real_estate"`
+	Scope                   string           `json:"scope"`
+	Members                 []OverviewMember `json:"members"`
+	AsOf                    string           `json:"as_of,omitempty"`
+	NetCents                int64            `json:"net_cents"`
+	AssetsCents             int64            `json:"assets_cents"`
+	LiabilitiesCents        int64            `json:"liabilities_cents"`
+	ChangeCents             *int64           `json:"change_cents,omitempty"`
+	ChangePercent           *float64         `json:"change_percent,omitempty"`
+	ComparableChangeCents   *int64           `json:"comparable_change_cents,omitempty"`
+	ComparableChangePercent *float64         `json:"comparable_change_percent,omitempty"`
+	OnboardingCents         int64            `json:"onboarding_cents,omitempty"`
+	// TransferCents is the 转入/转出 recorded on the latest date.
+	TransferCents int64 `json:"transfer_cents,omitempty"`
+	// MarketChangeCents is ComparableChangeCents without TransferCents, i.e.
+	// the day's move that is market movement rather than money in or out.
+	MarketChangeCents   *int64                      `json:"market_change_cents,omitempty"`
+	MarketChangePercent *float64                    `json:"market_change_percent,omitempty"`
+	Accounts            []OverviewAccount           `json:"accounts"`
+	AssetClasses        *domain.AssetClassBreakdown `json:"asset_classes,omitempty"`
+	History             []domain.HistoryPoint       `json:"history"`
+	PendingCount        int                         `json:"pending_count"`
+	StaleAfterDays      int                         `json:"stale_after_days"`
+	Empty               bool                        `json:"empty"`
 }
 
 func resolveOverviewScope(value string, members []domain.FamilyMember) (domain.MemberScope, string, error) {
@@ -195,6 +204,14 @@ func (s *OverviewService) Get(member string) (*Overview, error) {
 			}
 		}
 		out.OnboardingCents = last.OnboardingCents
+		out.TransferCents = last.TransferCents
+		if market := last.MarketChangeCents; market != nil {
+			out.MarketChangeCents = market
+			if previous != 0 {
+				percent := float64(*market) / float64(previous) * 100
+				out.MarketChangePercent = &percent
+			}
+		}
 	}
 
 	for _, account := range scopedActive {
@@ -221,12 +238,13 @@ func (s *OverviewService) Get(member string) (*Overview, error) {
 			Type:            account.Type,
 			AsOf:            h.AsOf,
 			Classification:  account.Classification, Excluded: excluded,
-			ValueCents:   value,
-			SharePercent: share,
-			CashCents:    h.CashCents,
-			Items:        items,
-			Plan:         plan,
-			ParentID:     account.ParentID,
+			ValueCents:    value,
+			SharePercent:  share,
+			CashCents:     h.CashCents,
+			Items:         items,
+			TransferCents: h.TransferCents,
+			Plan:          plan,
+			ParentID:      account.ParentID,
 		})
 		if briefing, ok := loans[account.ID]; ok {
 			out.Accounts[len(out.Accounts)-1].Loan = &briefing

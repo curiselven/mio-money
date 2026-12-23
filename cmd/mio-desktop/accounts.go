@@ -246,7 +246,7 @@ func (s *AccountService) SaveAccount(in AccountFormInput) (*domain.Account, erro
 	})
 }
 
-func (s *AccountService) submitCashSnapshot(account *domain.Account, amountCents int64, asOf, note string) (*domain.SubmitResult, error) {
+func (s *AccountService) submitCashSnapshot(account *domain.Account, amountCents, transferCents int64, asOf, note string) (*domain.SubmitResult, error) {
 	balance := amountCents
 	if account.Type == domain.AccountLiability {
 		balance = -amountCents
@@ -254,6 +254,7 @@ func (s *AccountService) submitCashSnapshot(account *domain.Account, amountCents
 	return s.svc.Submit(context.Background(), domain.SubmitInput{
 		AccountID: account.ID, AsOf: asOf,
 		Source: domain.SourceManual, SourceNote: note, CashCents: &balance,
+		TransferCents: transferCents,
 	})
 }
 
@@ -271,10 +272,13 @@ func (s *AccountService) SubmitOpeningBalance(accountID string, amountCents int6
 	} else if has {
 		return nil, errors.New("该账户已有快照，请核对当前金额")
 	}
-	return s.submitCashSnapshot(account, amountCents, time.Now().Format(time.DateOnly), "新建账户时填写的金额")
+	return s.submitCashSnapshot(account, amountCents, 0, time.Now().Format(time.DateOnly), "新建账户时填写的金额")
 }
 
-func (s *AccountService) UpdateBalance(accountID string, amountCents int64, asOf string) (*domain.SubmitResult, error) {
+// UpdateBalance writes a cash-only snapshot. transferCents is optional and
+// signed: positive means money came into the account since its previous
+// snapshot, negative means money left it, and 0 means nothing was recorded.
+func (s *AccountService) UpdateBalance(accountID string, amountCents, transferCents int64, asOf string) (*domain.SubmitResult, error) {
 	ctx := context.Background()
 	account, err := s.st.GetAccount(ctx, accountID)
 	if err != nil {
@@ -314,7 +318,7 @@ func (s *AccountService) UpdateBalance(accountID string, amountCents int64, asOf
 	if latest != nil && asOf < latest.AsOf {
 		return nil, fmt.Errorf("日期不能早于最近快照 %s", latest.AsOf)
 	}
-	return s.submitCashSnapshot(account, amountCents, asOf, "桌面端更新金额")
+	return s.submitCashSnapshot(account, amountCents, transferCents, asOf, "桌面端更新金额")
 }
 
 func (s *AccountService) SavePortfolio(in PortfolioFormInput) (*domain.Account, error) {

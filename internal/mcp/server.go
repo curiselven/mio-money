@@ -48,20 +48,21 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_snapshot",
-		Description: "Submit a snapshot and return its status and diff. By default it is confirmed immediately. When confirmation is enabled it is pending: show the preview and confirm after user approval; anomalies require desktop review. Amounts are integer cents. quantity is a decimal string. Empty items means the position is fully closed.",
+		Description: "Submit a snapshot and return its status and diff. By default it is confirmed immediately. When confirmation is enabled it is pending: show the preview and confirm after user approval; anomalies require desktop review. Amounts are integer cents. quantity is a decimal string. Empty items means the position is fully closed. transfer_cents is optional and signed: positive means money was moved into this account since its previous snapshot, negative means money left it, 0 or omitted means no transfer was recorded. Record deposits and withdrawals there so get_history and explain_change report them as 转入/转出 instead of market movement.",
 	}, func(ctx context.Context, _ *sdk.CallToolRequest, in SubmitSnapshotInput) (*sdk.CallToolResult, domain.SubmitResult, error) {
 		if in.Source == string(domain.SourceEfundImport) || in.Source == string(domain.SourceLoan) {
 			return nil, domain.SubmitResult{}, errors.New("该来源不能通过 MCP submit_snapshot 写入")
 		}
 		cash := in.CashCents
 		res, err := svc.Submit(ctx, domain.SubmitInput{
-			AccountID:  in.AccountID,
-			AsOf:       in.AsOf,
-			Source:     domain.Source(in.Source),
-			SourceNote: in.SourceNote,
-			Currency:   in.Currency,
-			CashCents:  cash,
-			Items:      in.Items,
+			AccountID:     in.AccountID,
+			AsOf:          in.AsOf,
+			Source:        domain.Source(in.Source),
+			SourceNote:    in.SourceNote,
+			Currency:      in.Currency,
+			CashCents:     cash,
+			TransferCents: in.TransferCents,
+			Items:         in.Items,
 		})
 		if err != nil {
 			return nil, domain.SubmitResult{}, err

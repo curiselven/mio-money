@@ -77,6 +77,9 @@ type Repo interface {
 	LatestConfirmedPerAccount(ctx context.Context, asOf string) ([]*Snapshot, error)
 	ListConfirmed(ctx context.Context, accountID, from, to string) ([]*Snapshot, error)
 	ListPending(ctx context.Context) ([]*Snapshot, error)
+	// TransferCentsSince sums the explicit transfer_cents of confirmed
+	// snapshots with as_of in (after, to].
+	TransferCentsSince(ctx context.Context, accountID, after, to string) (int64, error)
 
 	AddAudit(ctx context.Context, e AuditEntry) error
 
@@ -117,14 +120,17 @@ func validDate(v string) error {
 }
 
 type SubmitInput struct {
-	AccountID   string
-	AsOf        string
-	Source      Source
-	SourceNote  string
-	Currency    string
-	CashCents   *int64
-	Items       []Item
-	AuditDetail string
+	AccountID  string
+	AsOf       string
+	Source     Source
+	SourceNote string
+	Currency   string
+	CashCents  *int64
+	// TransferCents is the external net amount moved into the account since
+	// its previous snapshot: positive for money in, negative for money out.
+	TransferCents int64
+	Items         []Item
+	AuditDetail   string
 }
 
 type SubmitResult struct {
@@ -179,16 +185,17 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, er
 		return nil, err
 	}
 	snapshot := &Snapshot{
-		ID:         newID("snp"),
-		AccountID:  account.ID,
-		AsOf:       in.AsOf,
-		Status:     StatusPending,
-		Source:     source,
-		SourceNote: in.SourceNote,
-		Currency:   currency,
-		CashCents:  in.CashCents,
-		Items:      items,
-		CreatedAt:  s.now().UTC(),
+		ID:            newID("snp"),
+		AccountID:     account.ID,
+		AsOf:          in.AsOf,
+		Status:        StatusPending,
+		Source:        source,
+		SourceNote:    in.SourceNote,
+		Currency:      currency,
+		CashCents:     in.CashCents,
+		TransferCents: in.TransferCents,
+		Items:         items,
+		CreatedAt:     s.now().UTC(),
 	}
 	prefs, err := s.repo.Preferences(ctx)
 	if err != nil {

@@ -9,7 +9,7 @@ import { ASSET_CLASS_COLORS, assetClassPercent, assetClassSlices, donutSlicePath
 import { groupState, importSummary, mergeResults, portfolioChoices, priorImportUndo, targetState } from "./efund_flow.mjs";
 import { accountPnl, itemPnl, quantityLabel } from "./holdings_pnl.mjs";
 import { daysBetween, staleAccounts, DEFAULT_STALE_AFTER_DAYS } from "./stale.mjs";
-import { changeAccountRows, periodText, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints } from "./change_explain.mjs";
+import { changeAccountRows, periodText, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints, transferPoints, explanationTotals, transferCents, transferDirection } from "./change_explain.mjs";
 import { applyUpDownColors, directionClass, normalizeUpDownColors } from "./direction.mjs";
 
 import { PURPOSE_ACCOUNTS_EMPTY, accountPurposeValue, purposeAccounts, purposeAssignBody, purposeAssignButtonLabel, purposeAssignOptions, purposeAssignedText, purposeAssignment, purposeChangeText, purposeDefinition, purposeDialogTitle, purposeProgressBar, yuanToCents } from "./purposes.mjs";
@@ -65,6 +65,7 @@ const changePeriod = document.getElementById("change-period");
 const changeFrom = document.getElementById("change-from");
 const changeTo = document.getElementById("change-to");
 const changeTotal = document.getElementById("change-total");
+const changeTransfer = document.getElementById("change-transfer");
 const changeOnboarding = document.getElementById("change-onboarding");
 const changeMovers = document.getElementById("change-movers");
 const changeAccounts = document.getElementById("change-accounts");
@@ -319,15 +320,22 @@ function renderOverview(overview) {
     netChange.hidden = true;
   } else {
     const percent = summary.percent == null ? "" : `（${signedPercent(summary.percent)}）`;
-    let text = `${summary.cents >= 0 ? "▲" : "▼"} ${signedMoney(summary.cents)}${percent} · 较上一有数据日期`;
+    const basis = summary.basis === "market" ? "涨跌（不含转入）" : summary.basis === "comparable" ? "同口径" : "";
+    let text = `${summary.cents >= 0 ? "▲" : "▼"} ${signedMoney(summary.cents)}${percent}`;
+    if (basis) text += ` · ${basis}`;
+    text += " · 较上一有数据日期";
+    if (summary.transferCents !== 0) {
+      text += `；${transferDirection(summary.transferCents)} ${signedMoney(summary.transferCents)}`;
+    }
     if (summary.onboardingCents !== 0) {
-      text += `（同口径）；新账户入账 ${signedMoney(summary.onboardingCents)}`;
+      text += `；新账户入账 ${signedMoney(summary.onboardingCents)}`;
     }
     netChange.textContent = text;
     netChange.className = `delta num ${directionClass(summary.cents)}`.trim();
-    netChange.title = summary.onboardingCents !== 0
-      ? "同口径已剔除当日首次出现快照的新账户入账"
-      : "";
+    const hints = [];
+    if (summary.basis === "market") hints.push("涨跌已剔除转入/转出");
+    if (summary.basis === "comparable" || summary.onboardingCents !== 0) hints.push("同口径已剔除当日首次出现快照的新账户入账");
+    netChange.title = hints.join("；");
     netChange.hidden = false;
   }
   lastHistory = overview.history || [];
@@ -373,6 +381,7 @@ function changeItemLine(item) {
   parts.push(item.statusLabel);
   if (item.flowCents != null) parts.push(`流向 ${signedMoney(item.flowCents)}`);
   if (item.priceEffectCents != null) parts.push(`价格 ${signedMoney(item.priceEffectCents)}`);
+  if (item.transferCents !== 0) parts.push(`${transferDirection(item.transferCents)} ${signedMoney(item.transferCents)}`);
   meta.textContent = parts.join(" · ");
   row.append(head, meta);
   return row;
@@ -400,6 +409,12 @@ function changeAccountBlock(account) {
   split.className = "change-account-split";
   split.textContent = `现金 ${signedMoney(account.cashChangeCents)} · 持仓 ${signedMoney(account.holdingsChangeCents)}`;
   box.append(head, split);
+  if (account.transferCents !== 0) {
+    const transfer = document.createElement("p");
+    transfer.className = "change-account-split";
+    transfer.textContent = `${transferDirection(account.transferCents)} ${signedMoney(account.transferCents)} · 涨跌（不含转入）${signedMoney(account.marketChangeCents)}`;
+    box.append(transfer);
+  }
   if (account.items.length > 0) {
     const items = document.createElement("ul");
     items.className = "change-items";
@@ -415,6 +430,14 @@ function renderChangeDialog(explanation) {
   const direction = total > 0 ? "增加" : total < 0 ? "减少" : "不变";
   changeTotal.textContent = `${signedMoney(total)} · ${direction}`;
   changeTotal.className = `change-total num ${directionClass(total)}`.trim();
+  const totals = explanationTotals(explanation);
+  if (totals.transferCents !== 0) {
+    changeTransfer.textContent = `${transferDirection(totals.transferCents)} ${signedMoney(totals.transferCents)} · 涨跌（不含转入）${signedMoney(totals.marketChangeCents)}`;
+    changeTransfer.hidden = false;
+  } else {
+    changeTransfer.textContent = "";
+    changeTransfer.hidden = true;
+  }
   const onboarding = onboardingExplanation(explanation);
   if (onboarding) {
     changeOnboarding.textContent = `区间内含新账户首次入账 ${signedMoney(onboarding.cents)}，不是涨跌；剔除后同口径变化 ${signedMoney(onboarding.comparableCents)}`;
@@ -724,6 +747,14 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
   tag.className = "tag";
   tag.textContent = typeLabels[account.type] || account.type;
   name.append(tag);
+  const rowTransfer = account.transfer_cents ?? 0;
+  if (rowTransfer !== 0) {
+    const transferTag = document.createElement("span");
+    transferTag.className = "tag";
+    transferTag.textContent = transferDirection(rowTransfer);
+    transferTag.title = `最新快照记录了${transferDirection(rowTransfer)} ${signedMoney(rowTransfer)}，这部分不计入涨跌`;
+    name.append(transferTag);
+  }
   row.append(cell(row, name, "l"));
   const value = cell(row, money(info.totalCents), `num ${account.type === "liability" ? "neg" : ""}`);
   value.dataset.label = "金额";
@@ -1160,8 +1191,11 @@ function svgEl(name, attributes) {
 function renderChart(points) {
   chartBox.replaceChildren();
   const onboarding = onboardingPoints(points);
+  const transfers = transferPoints(points);
   chartNote.textContent = points.length > 0
-    ? "近 " + points.length + " 个日期" + (onboarding.length > 0 ? ` · ${onboarding.length} 个点含新账户入账` : "")
+    ? "近 " + points.length + " 个日期"
+      + (onboarding.length > 0 ? ` · ${onboarding.length} 个点含新账户入账` : "")
+      + (transfers.length > 0 ? ` · ${transfers.length} 个点含转入/转出` : "")
     : "";
   if (points.length === 0) {
     const note = document.createElement("p");
@@ -1225,8 +1259,11 @@ function renderChart(points) {
       cx, cy, r: hasOnboarding ? 4.6 : 3.2,
       class: hasOnboarding ? "chart-dot chart-dot-onboarding" : "chart-dot",
     });
+    const transfer = point.transfer_cents ?? 0;
     const tip = svgEl("title", {});
     tip.textContent = `${point.as_of} · ${money(point.value_cents)}`
+      + (transfer !== 0 ? ` · ${transferDirection(transfer)} ${signedMoney(transfer)}` : "")
+      + (point.market_change_cents != null ? ` · 涨跌（不含转入）${signedMoney(point.market_change_cents)}` : "")
       + (hasOnboarding ? ` · 新账户入账 ${signedMoney(point.onboarding_cents)}` : "");
     dot.append(tip);
     svg.append(dot);
@@ -1334,7 +1371,9 @@ function renderPending(reviews) {
       card.querySelector(".diff").closest("section").hidden = true;
     } else {
       card.querySelector(".account").textContent = review.account_name;
-      card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`;
+      const pendingTransfer = review.transfer_cents ?? 0;
+      card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`
+        + (pendingTransfer !== 0 ? ` · ${transferDirection(pendingTransfer)} ${signedMoney(pendingTransfer)}` : "");
       const anomalies = card.querySelector(".anomalies");
       anomalies.closest("section").hidden = review.anomalies.length === 0;
       for (const anomaly of review.anomalies) {
@@ -3891,10 +3930,11 @@ amountForm.addEventListener("submit", async event => {
   const submit = amountForm.querySelector('[type="submit"]');
   const term = amountItem.type === "liability" ? "更新欠款" : "更新金额";
   if (!amountResult) {
-    let cents, asOf;
+    let cents, transfer, asOf;
     try {
       cents = amountCents(amountForm.elements.amount.value);
       if (cents == null) throw new Error("请填写金额");
+      transfer = transferCents(amountForm.elements.transfer.value) ?? 0;
       asOf = amountForm.elements.as_of.value;
       if (!asOf) throw new Error("请选择日期");
     } catch (error) {
@@ -3905,7 +3945,7 @@ amountForm.addEventListener("submit", async event => {
     amountForm.inert = true;
     submit.textContent = "正在更新…";
     try {
-      amountResult = await call("AccountService.UpdateBalance", amountItem.id, cents, asOf);
+      amountResult = await call("AccountService.UpdateBalance", amountItem.id, cents, transfer, asOf);
     } catch (error) {
       savingAmount = false;
       amountForm.inert = false;

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { changeAccountRows, periodText, quantityText, statusLabel, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints } from "./change_explain.mjs";
+import { changeAccountRows, periodText, quantityText, statusLabel, topMovers, netChangeSummary, historyDates, defaultChangeRange, normalizeChangeRange, onboardingExplanation, onboardingPoints, transferPoints, explanationTotals, transferCents, transferDirection } from "./change_explain.mjs";
 
 // 防止未知状态漏字或把内部英文状态直接显示给用户。
 test("状态显示中文标签并保留未知状态", () => {
@@ -65,6 +65,8 @@ test("账户和持仓行映射为弹窗字段", () => {
     changeClass: "rise",
     cashChangeCents: 20000,
     holdingsChangeCents: 10000,
+    transferCents: 0,
+    marketChangeCents: 30000,
     onboarded: false,
     items: [
       {
@@ -75,6 +77,8 @@ test("账户和持仓行映射为弹窗字段", () => {
         changeClass: "rise",
         flowCents: 20000,
         priceEffectCents: 0,
+        transferCents: 0,
+        marketChangeCents: 20000,
         status: "priced",
         statusLabel: "份额+价格",
       },
@@ -86,6 +90,8 @@ test("账户和持仓行映射为弹窗字段", () => {
         changeClass: "rise",
         flowCents: null,
         priceEffectCents: null,
+        transferCents: 0,
+        marketChangeCents: 2000,
         status: "unpriced",
         statusLabel: "无法拆分",
       },
@@ -131,15 +137,45 @@ test("同额主要变动按名称排序", () => {
   ]);
 });
 
+// 防止新账户入账被当成当天主要变动，或转入抵掉涨跌后仍占前排。
+test("主要变动排除新账户入账并只算涨跌（不含转入）", () => {
+  assert.deepEqual(topMovers({
+    accounts: [
+      { name: "新账户", change_cents: 900000, onboarded: true },
+      { name: "转入账户", change_cents: 500000, market_change_cents: 0 },
+      { name: "真实涨", change_cents: 30000, market_change_cents: 30000 },
+      { name: "真实跌", change_cents: -10000, market_change_cents: -10000 },
+    ],
+  }, 3), [
+    { name: "真实涨", changeCents: 30000 },
+    { name: "真实跌", changeCents: -10000 },
+  ]);
+});
+
 console.log("change_explain: ok");
 
-// 防止补录新账户的金额继续出现在总览涨幅里。
-test("总览变动优先用同口径并把新账户入账单列", () => {
-  assert.deepEqual(netChangeSummary({ change_cents: 510000, change_percent: 510, comparable_change_cents: 10000, comparable_change_percent: 10, onboarding_cents: 500000 }), {
-    cents: 10000, percent: 10, onboardingCents: 500000, comparable: true,
+// 防止补录新账户的金额继续出现在总览涨幅里，或把转入算成当天涨跌。
+test("总览标题用涨跌（不含转入）并单列转入和新账户入账", () => {
+  // 涨跌优先取 market_change_cents，转入和新账户入账各自单列。
+  assert.deepEqual(netChangeSummary({
+    change_cents: 530000, change_percent: 5.3,
+    comparable_change_cents: 30000, comparable_change_percent: 0.3,
+    market_change_cents: 0, market_change_percent: 0,
+    transfer_cents: 500000, onboarding_cents: 0,
+  }), {
+    cents: 0, percent: 0, transferCents: 500000, onboardingCents: 0, basis: "market",
   });
+  // 只有同口径时退回同口径，但仍然单列转入。
+  assert.deepEqual(netChangeSummary({
+    change_cents: 510000, change_percent: 510,
+    comparable_change_cents: 10000, comparable_change_percent: 10,
+    transfer_cents: 500000, onboarding_cents: 500000,
+  }), {
+    cents: 10000, percent: 10, transferCents: 500000, onboardingCents: 500000, basis: "comparable",
+  });
+  // 只有原始变化时直接用它，不能编造涨跌。
   assert.deepEqual(netChangeSummary({ change_cents: 24000, change_percent: 1.94 }), {
-    cents: 24000, percent: 1.94, onboardingCents: 0, comparable: false,
+    cents: 24000, percent: 1.94, transferCents: 0, onboardingCents: 0, basis: "change",
   });
   assert.equal(netChangeSummary({}), null);
 });

@@ -69,16 +69,16 @@ func (s *Store) CheckReadOnlySchema(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Versions 12 through 28 add optional settings, content proposals, grants,
+	// Versions 12 through 29 add optional settings, content proposals, grants,
 	// 长赢 plan accounts with an optional base, split external links, fund
 	// categories, tracked fund indexes, the family member registry, stored
 	// index quotes, the up/down color preference, index daily history, index
-	// display codes, family cash flow records and the external bill id used to
-	// deduplicate CSV imports. Asset queries still support v11; a pre-grant
-	// read-only CLI keeps its legacy token check until the desktop migrates the
-	// database, and plan, quote, history and cash flow tools are enabled only
-	// when their tables exist.
-	if current >= 12 && current <= CashFlowExternalIDSchemaVersion {
+	// display codes, family cash flow records, the external bill id used to
+	// deduplicate CSV imports and the explicit snapshot transfer_cents. Asset
+	// queries still support v11; a pre-grant read-only CLI keeps its legacy
+	// token check until the desktop migrates the database, and plan, quote,
+	// history and cash flow tools are enabled only when their tables exist.
+	if current >= 12 && current <= SnapshotTransferSchemaVersion {
 		current = 11
 	}
 	if version < current {

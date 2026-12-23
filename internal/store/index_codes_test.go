@@ -20,7 +20,7 @@ func TestIndexCodesSeedAndMutations(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("schema version = %d, err = %v", version, err)
 	}
 	codes, err := st.ListIndexCodes(ctx)
@@ -99,7 +99,7 @@ func TestIndexCodesMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.CashFlowExternalIDSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if code, err := st.GetIndexCode(ctx, "沪深300"); err != nil || code == nil || code.Code != "000300" {

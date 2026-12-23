@@ -119,7 +119,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 ### 写入
 | 工具 | 作用 |
 |---|---|
-| `submit_snapshot(account_id, as_of, source, items, cash_cents?)` | 返回 snapshot_id、status、message、差异和异常提示。默认直接生效，仅返回 pending 时需要再确认 |
+| `submit_snapshot(account_id, as_of, source, items, cash_cents?, transfer_cents?)` | 返回 snapshot_id、status、message、差异和异常提示。默认直接生效，仅返回 pending 时需要再确认。`transfer_cents` 为可选有符号整数分：正数表示自上一份快照以来转入本账户，负数表示转出，0 或省略表示没有记录 |
 | `confirm_snapshot(snapshot_id)` | 确认生效；已确认时返回 `outcome: "already_confirmed"`；命中异常规则时拒绝并提示去桌面端 |
 | `reject_snapshot(snapshot_id, reason?)` | 丢弃；已拒绝时返回 `outcome: "already_rejected"` |
 | `undo_snapshot(account_id)` | 撤回该账户最近一次确认 |
@@ -166,8 +166,8 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_data_health(stale_after_days?)` | 各活跃账户最新已确认快照日期、距今天数与 fresh/stale/missing 状态，以及待确认快照和用途变更数量。阈值默认 14 天 |
 | `get_holdings(account_id?)` | 当前持仓，可按账户过滤。有计划的贷款按下方余额规则估值 |
 | `get_net_worth(as_of?, exclude_real_estate?)` | 默认包含房产和房贷。传 true 后，总额及分组排除标记的不动产账户树。MCP 默认口径独立于桌面勾选框 |
-| `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列。每个点带 `onboarding_cents`（当日首次出现快照的账户带来的金额）和 `comparable_change_cents`（剔除新账户后与上一有数据日相比的变化） |
-| `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填。区间内首次出现快照的账户标记 `onboarded`，其金额另计为 `onboarding_cents`，`comparable_change_cents` 已剔除 |
+| `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列。每个点带 `onboarding_cents`（当日首次出现快照的账户带来的金额）、`comparable_change_cents`（剔除新账户后与上一有数据日相比的变化）、`transfer_cents`（当日记录的转入/转出合计，为 0 时省略）和 `market_change_cents`（`comparable_change_cents` 减去 `transfer_cents`） |
+| `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填。区间内首次出现快照的账户标记 `onboarded`，其金额另计为 `onboarding_cents`，`comparable_change_cents` 已剔除。另返回 `transfer_cents`（区间内记录的转入/转出合计）和 `market_change_cents`（同口径变化减去转入/转出） |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
@@ -189,8 +189,10 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 - `onboarding_cents`：该日首次出现快照的账户带来的金额（首次出现按账户在整条已确认快照历史里第一次出现判断，贷款计划生成的首个余额不计入）。没有新账户时省略。
 - `comparable_change_cents`：`value_cents` 减去上一有数据日的 `value_cents`，再减去当日 `onboarding_cents`，即剔除新账户入账后的同口径变化。最早一个历史点没有更早的日期可比，不返回该字段。使用 `from` 过滤时，窗口内第一个点仍与 `from` 之前最近的有数据日比较，且之前已出现过的账户不会再次算作入账。
+- `transfer_cents`：当日已确认快照记录的转入/转出合计（正数转入、负数转出），没有记录时省略。首次出现快照的账户整笔计入 `onboarding_cents`，不再重复计入转入。
+- `market_change_cents`：`comparable_change_cents` 减去 `transfer_cents`，即不含转入/转出的涨跌。最早一个历史点不返回。
 
-两个字段与 `account_id`、`exclude_real_estate` 口径一致。`explain_change` 同步返回 `onboarding_cents`（区间内没有期初余额、期末才首次出现的账户金额）和 `comparable_change_cents`，对应账户带 `onboarded: true`。
+这些字段与 `account_id`、`exclude_real_estate` 口径一致。`explain_change` 同步返回 `onboarding_cents`（区间内没有期初余额、期末才首次出现的账户金额）、`comparable_change_cents`、`transfer_cents` 和 `market_change_cents`，对应账户带 `onboarded: true`。
 
 ### 变化解释
 
@@ -199,6 +201,17 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 每个有变动的账户返回期初、期末、变动、现金变动和持仓变动。有变动的持仓按 code 优先、其次 name 对齐：两侧份额都能解析为正数时，`estimated_flow_cents` =（期末份额 − 期初份额）× 期末价格，其中期末价格 = 期末市值 ÷ 期末份额，整笔精确计算后四舍五入到分；`estimated_price_effect_cents` = 变动 − 估算流向。只有一侧存在的持仓分别为 `new`（流向为期末市值）和 `cleared`（流向为期初市值的相反数）；两侧都在但一侧份额显式为 `0` 时，按期末为零记 `cleared`、期初为零记 `new`，流向等于市值差额，价格影响为 0。份额缺失或两侧都为零时状态为 `unpriced`，两项估算省略，只返回市值差额。账户和持仓都按变动绝对值降序；没有变动且没有现金或持仓明细的账户不返回。
 
 估算把份额变化按期末价格折算成净买入/卖出，不区分分红、拆分或盘中交易时点，因此只用于解释方向。
+
+#### 转入/转出
+
+`submit_snapshot` 的可选 `transfer_cents` 记录「自上一份快照以来这个账户自己转进/转出了多少钱」，正数转入、负数转出、0 或省略表示没记。它随快照保存（迁移 0029 的 `snapshots.transfer_cents`），确认、拒绝、撤销和导出都保留；老快照读出为 0，行为与升级前一致。
+
+- 账户级 `transfer_cents`：区间 `(from, to]` 内该账户所有已确认快照的转入合计。区间内首次出现快照的账户整笔计入 `onboarding_cents`，其 `transfer_cents` 为 0，避免同一笔钱既算入账又算转入。
+- `market_change_cents`：账户级等于 `change_cents − transfer_cents`。
+- 持仓行 `transfer_cents`：按各行的 `change_cents` 比例分摊账户级转入，四舍五入到分后把尾差补给变动最大的行，保证行合计等于账户级转入；各行 `market_change_cents = change_cents − transfer_cents`。持仓行互相抵消（合计为 0）时整笔转入记在变动最大的行；没有持仓行时只在账户级记录，行内不出现转入。
+- 现有 `estimated_flow_cents` / `estimated_price_effect_cents` 的含义不变。
+
+例：同一天从招行现金转 5000 元到有知有行。两份快照都记 `transfer_cents`（转出 `-500000`、转入 `500000`），`get_history` 当天 `change_cents` 仍为 0、`transfer_cents` 为 0（一进一出相抵），`explain_change` 两个账户的 `market_change_cents` 都是 0。若只更新转入方，`explain_change` 的 `transfer_cents` 为 500000、`market_change_cents` 为 0。
 
 ### 本地文库与内容待确认
 

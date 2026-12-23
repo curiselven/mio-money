@@ -44,6 +44,9 @@ type Holdings struct {
 	CashCents  *int64 `json:"cash_cents"`
 	TotalCents int64  `json:"total_cents"`
 	Items      []Item `json:"items"`
+	// TransferCents is the explicit 转入/转出 recorded on the latest snapshot,
+	// so lists can mark an account whose balance moved because of a transfer.
+	TransferCents int64 `json:"transfer_cents,omitempty"`
 }
 
 func (s *Service) Holdings(ctx context.Context, accountID string) ([]Holdings, error) {
@@ -75,12 +78,13 @@ func (s *Service) HoldingsInScope(ctx context.Context, accountID string, scope M
 			continue
 		}
 		out = append(out, Holdings{
-			AccountID:  sn.AccountID,
-			Name:       a.Name,
-			AsOf:       sn.AsOf,
-			CashCents:  sn.CashCents,
-			TotalCents: sn.TotalCents(),
-			Items:      sn.Items,
+			AccountID:     sn.AccountID,
+			Name:          a.Name,
+			AsOf:          sn.AsOf,
+			CashCents:     sn.CashCents,
+			TotalCents:    sn.TotalCents(),
+			Items:         sn.Items,
+			TransferCents: sn.TransferCents,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -203,6 +207,15 @@ type HistoryPoint struct {
 	// OnboardingCents, so a newly added account no longer reads as growth. It
 	// is absent on the first dated point, where there is no previous date.
 	ComparableChangeCents *int64 `json:"comparable_change_cents,omitempty"`
+	// TransferCents is the explicit 转入/转出 recorded by this date's snapshots:
+	// positive for money moved into an account, negative for money moved out.
+	// An account that first appears on this date contributes 0, because its
+	// whole value already counts as onboarding.
+	TransferCents int64 `json:"transfer_cents,omitempty"`
+	// MarketChangeCents is ComparableChangeCents without TransferCents, i.e.
+	// the part of the move that is market movement rather than money in or out.
+	// It is absent on the first dated point for the same reason.
+	MarketChangeCents *int64 `json:"market_change_cents,omitempty"`
 }
 
 type History struct {
@@ -252,6 +265,8 @@ func (s *Service) HistoryInScope(ctx context.Context, accountID, from, to string
 		if previous != nil {
 			change := current.ValueCents - previous.ValueCents - current.OnboardingCents
 			current.ComparableChangeCents = &change
+			market := change - current.TransferCents
+			current.MarketChangeCents = &market
 		}
 		previous = current
 		if current.AsOf >= from {
@@ -279,7 +294,11 @@ func (s *Service) HistoryInScope(ctx context.Context, accountID, from, to string
 			current.ValueCents = total
 		}
 		if first && sn.Source != SourceLoan {
+			// A first-seen account's whole value is onboarding, so its transfer
+			// must not be subtracted again from the same point.
 			current.OnboardingCents += value
+		} else if sn.Source != SourceLoan {
+			current.TransferCents += sn.TransferCents
 		}
 	}
 	flush()
@@ -291,13 +310,16 @@ func (s *Service) Pending(ctx context.Context) ([]*Snapshot, error) {
 }
 
 type PendingReview struct {
-	SnapshotID  string    `json:"snapshot_id"`
-	AccountID   string    `json:"account_id"`
-	AccountName string    `json:"account_name"`
-	AsOf        string    `json:"as_of"`
-	Source      Source    `json:"source"`
-	Diff        Diff      `json:"diff"`
-	Anomalies   []Anomaly `json:"anomalies"`
+	SnapshotID  string `json:"snapshot_id"`
+	AccountID   string `json:"account_id"`
+	AccountName string `json:"account_name"`
+	AsOf        string `json:"as_of"`
+	Source      Source `json:"source"`
+	// TransferCents is the pending snapshot's explicit 转入/转出, so the
+	// desktop review card can show it before it is confirmed.
+	TransferCents int64     `json:"transfer_cents,omitempty"`
+	Diff          Diff      `json:"diff"`
+	Anomalies     []Anomaly `json:"anomalies"`
 }
 
 // With review enabled, ordinary pending snapshots are handled by the submitting agent.
@@ -331,13 +353,14 @@ func (s *Service) PendingReview(ctx context.Context) ([]PendingReview, error) {
 			continue
 		}
 		out = append(out, PendingReview{
-			SnapshotID:  snapshot.ID,
-			AccountID:   snapshot.AccountID,
-			AccountName: account.Name,
-			AsOf:        snapshot.AsOf,
-			Source:      snapshot.Source,
-			Diff:        ComputeDiff(prev, snapshot),
-			Anomalies:   anomalies,
+			SnapshotID:    snapshot.ID,
+			AccountID:     snapshot.AccountID,
+			AccountName:   account.Name,
+			AsOf:          snapshot.AsOf,
+			Source:        snapshot.Source,
+			TransferCents: snapshot.TransferCents,
+			Diff:          ComputeDiff(prev, snapshot),
+			Anomalies:     anomalies,
 		})
 	}
 	return out, nil
