@@ -79,8 +79,8 @@ func TestStreamableHTTPClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 37 {
-		t.Fatalf("got %d tools, want 32", len(tools.Tools))
+	if len(tools.Tools) != 40 {
+		t.Fatalf("got %d tools, want 40", len(tools.Tools))
 	}
 	if _, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "list_accounts", Arguments: map[string]any{}}); err != nil {
 		t.Fatalf("list_accounts: %v", err)

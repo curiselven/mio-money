@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900；`indexes-narrow`、`plans-narrow` 用 900×900，其余带 `-narrow` 后缀的截图用 960×768 窄窗口。截图覆盖首页、导入前后、账户列表与编辑、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、选题、草稿、看板和文章预览、贷款计划与逐期对账，以及各主要页面 960×768 窄窗口重排。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900；`indexes-narrow`、`plans-narrow` 用 900×900，其余带 `-narrow` 后缀的截图用 960×768 窄窗口。截图覆盖首页、导入前后、账户列表与编辑、内部转账（含弹窗、成功结果、撤销确认和窄窗口弹窗）、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、选题、草稿、看板和文章预览、贷款计划与逐期对账，以及各主要页面 960×768 窄窗口重排。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。无头 Chrome 的虚拟时间截图偶发在模块加载完成前退出，脚本每页最多尝试八次，全部失败才计入最终错误。
 
@@ -39,6 +39,10 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-member`（账户管理按成员查看，默认选中示例成员A；可用 `&scope=示例成员B` 或 `&scope=__unowned__` 指定范围）
 - `?page=accounts-add-empty`（账户管理点「＋ 添加成员」，空名称提交后的错误提示）
 - `?page=accounts-add-success`（账户管理添加成员「示例成员C」后选中该成员的空账户状态）
+- `?page=accounts-transfer`（账户管理点「内部转账」打开弹窗：转出/转入下拉含未归档账户和组合，金额、日期默认今天、备注选填）
+- `?page=accounts-transfer-done`（提交「示例现金 → 示例备用账户」¥2,000.00 后的结果提示、最近内部转账列表和账户金额刷新）
+- `?page=accounts-transfer-list`（只显示「最近内部转账」面板，查看已生效 / 待确认 / 已撤销三种状态、备注和撤销按钮）
+- `?page=accounts-transfer-undo`（对刚记录的转账点「撤销」，展示二次确认弹窗和撤销边界说明）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=cash-flows`（收支：区间卡片、每月收支、类别拆分和明细；含一笔给孩子的内部转账，演示它不计入收支和结余）
 - `?page=cash-flows-empty`（没有任何收支记录时的空状态与「添加记录」入口）
@@ -90,7 +94,7 @@ python3 -m http.server 8765 --directory "$site"
 
 - 整页自然纵向滚动，页面只有一个纵向滚动条，不出现横向滚动或溢出；宽屏 1280×900 / 1440×900 保持原有布局和卡片内滚动。全局顶部的「已确认快照与贷款计划 · CNY」和刷新按钮已移除，数据在切页、窗口重新聚焦/回到前台以及写操作后自动刷新。
 - 总览账户表、用途与目标、收支月表与明细、设置「接入」授权表、基金E账户持仓表隐藏表头，按单元格 `data-label` 重排成卡片；空的可选项不显示字段名。账户管理改为两行紧凑网格，待确认改动上下排列，贷款计划表单单列、计划/对账表改为整页滚动，文库看板与文章留白收窄。
-- 所有 `dialog.panel` 限制在视口内并居中；长弹窗（改动明细、用途分配）由弹窗自身纵向滚动，不出现弹窗内再套小滚动区或横向溢出。`?page=home-change`、`?page=purposes-assign`、`?page=settings-backups-confirm`、`?page=account-edit`、`?page=cash-flows-add`、`?page=loan-history` 等弹窗/交互页需检查。
+- 所有 `dialog.panel` 限制在视口内并居中；长弹窗（改动明细、用途分配）由弹窗自身纵向滚动，不出现弹窗内再套小滚动区或横向溢出。`?page=home-change`、`?page=purposes-assign`、`?page=settings-backups-confirm`、`?page=account-edit`、`?page=accounts-transfer`、`?page=accounts-transfer-undo`、`?page=cash-flows-add`、`?page=loan-history` 等弹窗/交互页需检查。
 - 页头长说明挪到 `<h1 title>`，去掉重复副标题，卡片下方和页面底部说明收进默认折叠的 `details.efund-details.page-notes`（摘要「说明」/「口径与说明」）；必要的提示、错误和空状态仍可见。`cmd/mio-desktop/assets/narrow_layout.test.mjs` 对这些结构和样式做静态断言。
 - 长赢份数和指数页在窄/矮窗口下取消「占满视口、只让表格内滚」，改为整页滚动、表格重排成卡片（表头隐藏，字段名由 `data-label` 显示）；宽屏 1280×900 / 1440×900 仍是页头固定、卡片内单滚动条和表头吸顶。
 

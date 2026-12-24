@@ -173,6 +173,7 @@
         share_percent: 1.68,
         cash_cents: w(42800),
         transfer_cents: w(5000),
+        source_note: "内部转账：来自「示例备用账户」 · 备注：虚构备用金调拨",
         items: [],
         parent_id: "",
         has_children: false,
@@ -660,6 +661,7 @@
       as_of: "2026-10-17",
       source: "manual",
       transfer_cents: w(-44000),
+      source_note: "内部转账：转出至「示例备用账户」 · 备注：虚构备用金调拨",
       anomalies: [{ code: "negative", message: "现金余额为负数" }],
       diff: {
         ...emptyDiff,
@@ -669,6 +671,52 @@
         total_after_cents: w(-1200),
         total_delta_cents: w(-44000),
       },
+    },
+  ];
+
+  const transfers = [
+    {
+      id: "trf_preview_01",
+      as_of: "2026-10-18",
+      from_account_id: "acc_cash",
+      from_account_name: "示例现金",
+      to_account_id: "acc_new",
+      to_account_name: "示例备用账户",
+      amount_cents: w(2000),
+      note: "虚构备用金调拨",
+      status: "confirmed",
+      from_snapshot_id: "snp_trf_preview_01_from",
+      to_snapshot_id: "snp_trf_preview_01_to",
+      created_at: "2026-10-18T02:00:00Z",
+    },
+    {
+      id: "trf_preview_02",
+      as_of: "2026-10-17",
+      from_account_id: "acc_cash",
+      from_account_name: "示例现金",
+      to_account_id: "acc_new",
+      to_account_name: "示例备用账户",
+      amount_cents: w(500),
+      note: "虚构日常备用",
+      status: "pending",
+      from_snapshot_id: "snp_trf_preview_02_from",
+      to_snapshot_id: "snp_trf_preview_02_to",
+      created_at: "2026-10-17T02:00:00Z",
+    },
+    {
+      id: "trf_preview_03",
+      as_of: "2026-10-10",
+      from_account_id: "acc_cash",
+      from_account_name: "示例现金",
+      to_account_id: "acc_new",
+      to_account_name: "示例备用账户",
+      amount_cents: w(1000),
+      note: "",
+      status: "undone",
+      from_snapshot_id: "snp_trf_preview_03_from",
+      to_snapshot_id: "snp_trf_preview_03_to",
+      created_at: "2026-10-10T02:00:00Z",
+      undone_at: "2026-10-10T03:00:00Z",
     },
   ];
 
@@ -1888,6 +1936,103 @@
             if (overviewItem) Object.assign(overviewItem, { cash_cents: signed, value_cents: signed, as_of: asOf, transfer_cents: transfer || 0 });
             return { status: "confirmed" };
           }
+          case "TransferService.List": {
+            const limit = Number(args[0]) || 20;
+            return transfers.slice(0, limit);
+          }
+          case "TransferService.Create": {
+            const [fromID, toID, cents, asOf, note] = args;
+            if (!fromID || !toID) throw new Error("请选择转出账户和转入账户");
+            if (fromID === toID) throw new Error("转出账户和转入账户不能相同");
+            if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error("转账金额必须为正数（整数分）");
+            const items = [...accountTree.accounts, ...accountTree.portfolios];
+            const from = items.find(item => item.id === fromID);
+            const to = items.find(item => item.id === toID);
+            if (!from || !to) throw new Error("账户不存在");
+            for (const [direction, item] of [["转出", from], ["转入", to]]) {
+              if (item.archived) throw new Error(`账户「${item.name}」已归档`);
+              if (item.has_children) throw new Error(`账户「${item.name}」下有组合，${direction}必须记在具体组合上`);
+              if ((item.currency || "CNY").toUpperCase() !== "CNY") throw new Error("内部转账目前只支持 CNY 账户");
+              if (item.latest_as_of && asOf < item.latest_as_of) {
+                throw new Error(`转账日期 ${asOf} 不能早于${direction}账户「${item.name}」最近的已确认快照 ${item.latest_as_of}`);
+              }
+            }
+            const fromOverview = overview.accounts.find(a => a.account_id === fromID);
+            const toOverview = overview.accounts.find(a => a.account_id === toID);
+            const fromCash = fromOverview ? (fromOverview.cash_cents ?? fromOverview.value_cents) : null;
+            if (fromOverview && fromCash < cents) throw new Error(`账户「${from.name}」现金余额不足，无法转出`);
+            const fromNote = `内部转账：转出至「${to.name}」` + (note ? ` · 备注：${note}` : "");
+            const toNote = `内部转账：来自「${from.name}」` + (note ? ` · 备注：${note}` : "");
+            const seq = transfers.length + 1;
+            const fromSnapshot = { id: `snp_trf_preview_${seq}_from`, as_of: asOf, cash_cents: fromOverview ? fromCash - cents : null, items: [], transfer_cents: -cents, source: "manual", source_note: fromNote };
+            const toSnapshot = { id: `snp_trf_preview_${seq}_to`, as_of: asOf, cash_cents: toOverview ? (toOverview.cash_cents ?? toOverview.value_cents) + cents : null, items: [], transfer_cents: cents, source: "manual", source_note: toNote };
+            const transfer = {
+              id: `trf_preview_${seq}`,
+              as_of: asOf,
+              from_account_id: fromID,
+              from_account_name: from.name,
+              to_account_id: toID,
+              to_account_name: to.name,
+              amount_cents: cents,
+              note: note || "",
+              status: prefs.confirm_large_changes ? "pending" : "confirmed",
+              from_snapshot_id: fromSnapshot.id,
+              to_snapshot_id: toSnapshot.id,
+              from_snapshot: fromSnapshot,
+              to_snapshot: toSnapshot,
+              created_at: "2026-10-18T12:00:00Z",
+            };
+            if (!prefs.confirm_large_changes) {
+              if (fromOverview) {
+                Object.assign(fromOverview, {
+                  cash_cents: fromCash - cents,
+                  value_cents: fromOverview.value_cents - cents,
+                  as_of: asOf,
+                  transfer_cents: -cents,
+                  source_note: fromNote,
+                });
+              }
+              if (toOverview) {
+                Object.assign(toOverview, {
+                  cash_cents: (toOverview.cash_cents ?? toOverview.value_cents) + cents,
+                  value_cents: toOverview.value_cents + cents,
+                  as_of: asOf,
+                  transfer_cents: cents,
+                  source_note: toNote,
+                });
+              }
+              Object.assign(from, { latest_value_cents: fromOverview?.value_cents ?? from.latest_value_cents, latest_as_of: asOf });
+              Object.assign(to, { latest_value_cents: toOverview?.value_cents ?? to.latest_value_cents, latest_as_of: asOf });
+            }
+            transfers.unshift(transfer);
+            return transfer;
+          }
+          case "TransferService.Undo": {
+            const transfer = transfers.find(item => item.id === args[0]);
+            if (!transfer) throw new Error("内部转账不存在");
+            if (transfer.status !== "confirmed") throw new Error("只有两侧快照都已确认且仍是各自最新已确认快照的内部转账才能撤销");
+            transfer.status = "undone";
+            transfer.undone_at = "2026-10-18T12:05:00Z";
+            const fromOverview = overview.accounts.find(a => a.account_id === transfer.from_account_id);
+            const toOverview = overview.accounts.find(a => a.account_id === transfer.to_account_id);
+            if (fromOverview) {
+              Object.assign(fromOverview, {
+                cash_cents: (fromOverview.cash_cents ?? fromOverview.value_cents) + transfer.amount_cents,
+                value_cents: fromOverview.value_cents + transfer.amount_cents,
+                transfer_cents: 0,
+                source_note: "",
+              });
+            }
+            if (toOverview) {
+              Object.assign(toOverview, {
+                cash_cents: (toOverview.cash_cents ?? toOverview.value_cents) - transfer.amount_cents,
+                value_cents: toOverview.value_cents - transfer.amount_cents,
+                transfer_cents: 0,
+                source_note: "",
+              });
+            }
+            return transfer;
+          }
           case "PurposeService.Pending":
             return purposeChanges;
           case "PurposeService.Submit": {
@@ -2445,6 +2590,40 @@
           await waitFor(() => document.querySelector('#accounts-scope .scope-tab[data-scope="示例成员C"]'));
           document.querySelector('#accounts-scope .scope-tab[data-scope="示例成员C"]').click();
           await waitFor(() => document.querySelector("#accounts-tree .empty.compact")?.textContent.includes("示例成员C还没有账户"));
+        } else if (page === "accounts-transfer-list") {
+          await waitFor(() => document.querySelector("#accounts-tree .manage-group") && document.querySelector("#transfer-rows tr"));
+          for (const selector of [".family-members-panel", "#accounts-tree", "#accounts-view .manage-toolbar"]) {
+            const panel = document.querySelector(selector);
+            if (panel) panel.style.display = "none";
+          }
+        } else if (page === "accounts-transfer" || page === "accounts-transfer-done" || page === "accounts-transfer-undo") {
+          await waitFor(() => document.querySelector("#accounts-tree .manage-group") && document.querySelector("#transfer-rows tr"));
+          document.getElementById("transfer-open").click();
+          await waitFor(() => document.getElementById("transfer-dialog").open);
+          const form = document.getElementById("transfer-form");
+          const set = (name, value) => {
+            const control = form.elements[name];
+            control.value = value;
+            control.dispatchEvent(new Event("change", { bubbles: true }));
+          };
+          set("from_account_id", "acc_cash");
+          set("to_account_id", "acc_new");
+          set("amount", "2000.00");
+          set("note", "虚构备用金调拨");
+          await waitFor(() => form.elements.as_of.value === "2026-10-18");
+          if (page !== "accounts-transfer") {
+            form.querySelector('[type="submit"]').click();
+            if (page === "accounts-transfer-done") {
+              await waitFor(() => !document.getElementById("transfer-dialog").open
+                && document.getElementById("status").textContent.includes("内部转账已记录")
+                && document.querySelector('#transfer-rows tr[data-transfer-id="trf_preview_4"]'));
+            } else {
+              await waitFor(() => !document.getElementById("transfer-dialog").open
+                && document.querySelector('#transfer-rows [data-undo-transfer="trf_preview_4"]'));
+              document.querySelector('#transfer-rows [data-undo-transfer="trf_preview_4"]').click();
+              await waitFor(() => document.getElementById("transfer-undo-dialog").open);
+            }
+          }
         } else {
           await waitFor(() => document.querySelector("#accounts-tree .manage-group"));
         }

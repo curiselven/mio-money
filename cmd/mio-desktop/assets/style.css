@@ -1988,6 +1988,39 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 
 .account-forms { margin-bottom: 0; }
 
+/* internal transfers */
+.transfers-panel { margin-top: var(--space-4); }
+.transfers-table .transfer-route { color: var(--ink-strong); font-weight: 600; }
+.transfers-table .transfer-note { max-width: 20rem; overflow: hidden; text-overflow: ellipsis; }
+.transfers-table .transfer-actions { white-space: nowrap; }
+#accounts-view .transfer-source-note {
+  display: inline-block;
+  max-width: 22rem;
+  margin-left: var(--space-1-5);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+#transfer-dialog::backdrop,
+#transfer-undo-dialog::backdrop { background: var(--ink); opacity: .30; }
+#transfer-form {
+  align-items: start;
+  padding: var(--space-4-5) var(--space-5) 0;
+  gap: var(--space-3-5);
+}
+#transfer-dialog .account-date { margin: 0; color: var(--ink-warm); font-size: var(--text-xs); }
+#transfer-error { grid-column: 1 / -1; margin: 0; }
+#transfer-dialog .form-actions {
+  margin: 0 calc(-1 * var(--space-5));
+  padding: var(--space-3-5) var(--space-5);
+  border-top: 1px solid var(--line);
+}
+#transfer-dialog .form-actions .btn { min-width: 0; }
+
 /* pending */
 
 .pending-panel { overflow: hidden; }
@@ -3442,7 +3475,9 @@ body:has(#indexes-view:not([hidden])) .wrap {
   #purposes-view #purpose-accounts-dialog,
   #settings-view #data-confirm-dialog,
   #plans-view #plan-account-dialog,
-  #plans-view #plan-link-dialog { margin: auto; }
+  #plans-view #plan-link-dialog,
+  #accounts-view #transfer-dialog,
+  #accounts-view #transfer-undo-dialog { margin: auto; }
   #change-dialog .change-body { max-height: none; overflow: visible; }
   .purpose-dialog-body { max-height: none; }
   .purpose-account-list { flex: none; overflow: visible; }
@@ -3801,6 +3836,70 @@ body:has(#indexes-view:not([hidden])) .wrap {
   #accounts-view .manage-actions { width: auto; justify-content: flex-end; flex-wrap: wrap; }
   #accounts-view .family-member-row { flex-wrap: wrap; }
   #accounts-view .family-member-actions { margin-left: auto; }
+  #overview-view .overview-accounts-table .transfer-source-note { max-width: 100%; white-space: normal; }
+
+  /* 内部转账：最近列表改成卡片，弹窗沿用窄窗口 dialog.panel 规则。 */
+  #accounts-view .transfers-panel .ph > span { display: none; }
+  #accounts-view .transfers-panel .table-wrap { overflow: visible; }
+  #accounts-view .transfers-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #accounts-view .transfers-table thead { display: none; }
+  #accounts-view .transfers-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  #accounts-view .transfers-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "route route"
+      "date amount"
+      "status action"
+      "note note";
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #accounts-view .transfers-table tbody tr:hover td { background: transparent; }
+  #accounts-view .transfers-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #accounts-view .transfers-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  #accounts-view .transfers-table td:nth-child(1) { grid-area: date; }
+  #accounts-view .transfers-table td:nth-child(2) { grid-area: route; }
+  #accounts-view .transfers-table td:nth-child(3) { grid-area: amount; text-align: right; }
+  #accounts-view .transfers-table td:nth-child(4) { grid-area: status; }
+  #accounts-view .transfers-table td:nth-child(5) { grid-area: note; }
+  #accounts-view .transfers-table td:nth-child(6) { grid-area: action; text-align: right; }
+  #accounts-view .transfers-table td:nth-child(3)[data-label]::before { text-align: right; }
+  #accounts-view .transfers-table .transfer-note {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 
   /* 设置：接入授权表格改成卡片，说明折叠；备份列表保持紧凑表格。 */
   .grant-table-wrap { overflow: visible; }

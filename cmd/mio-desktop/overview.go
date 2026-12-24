@@ -33,12 +33,15 @@ type OverviewAccount struct {
 	Items           []domain.Item      `json:"items"`
 	// TransferCents is the 转入/转出 recorded on the account's latest confirmed
 	// snapshot, so the account list can mark it instead of reading as growth.
-	TransferCents int64                    `json:"transfer_cents,omitempty"`
-	Plan          *domain.PlanAccountBrief `json:"plan,omitempty"`
-	Loan          *domain.LoanBriefing     `json:"loan,omitempty"`
-	ParentID      string                   `json:"parent_id,omitempty"`
-	Depth         int                      `json:"depth"`
-	HasChildren   bool                     `json:"has_children"`
+	TransferCents int64 `json:"transfer_cents,omitempty"`
+	// SourceNote is the latest snapshot's source note, naming the counterpart
+	// account for an internal transfer.
+	SourceNote  string                   `json:"source_note,omitempty"`
+	Plan        *domain.PlanAccountBrief `json:"plan,omitempty"`
+	Loan        *domain.LoanBriefing     `json:"loan,omitempty"`
+	ParentID    string                   `json:"parent_id,omitempty"`
+	Depth       int                      `json:"depth"`
+	HasChildren bool                     `json:"has_children"`
 }
 
 // OverviewMember is one row of the family switcher and the 全家 breakdown.
@@ -243,6 +246,7 @@ func (s *OverviewService) Get(member string) (*Overview, error) {
 			CashCents:     h.CashCents,
 			Items:         items,
 			TransferCents: h.TransferCents,
+			SourceNote:    h.SourceNote,
 			Plan:          plan,
 			ParentID:      account.ParentID,
 		})

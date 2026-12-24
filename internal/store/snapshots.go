@@ -76,6 +76,18 @@ func (s *Store) insertSnapshot(ctx context.Context, sn *domain.Snapshot, entry *
 		return err
 	}
 	defer tx.Rollback()
+	if err := insertSnapshotTx(ctx, tx, sn); err != nil {
+		return err
+	}
+	if entry != nil {
+		if err := insertAuditTx(ctx, tx, *entry); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func insertSnapshotTx(ctx context.Context, tx *sql.Tx, sn *domain.Snapshot) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO snapshots
 		(id, account_id, as_of, status, source, source_note, currency, cash_cents, transfer_cents, created_at, confirmed_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -91,13 +103,13 @@ func (s *Store) insertSnapshot(ctx context.Context, sn *domain.Snapshot, entry *
 			return err
 		}
 	}
-	if entry != nil {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at) VALUES (?,?,?,?,?)`,
-			entry.Action, entry.AccountID, entry.SnapshotID, entry.Detail, formatTime(entry.CreatedAt)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
+	return nil
+}
+
+func insertAuditTx(ctx context.Context, tx *sql.Tx, entry domain.AuditEntry) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO audit_log(action, account_id, snapshot_id, detail, created_at) VALUES (?,?,?,?,?)`,
+		entry.Action, entry.AccountID, entry.SnapshotID, entry.Detail, formatTime(entry.CreatedAt))
+	return err
 }
 
 func (s *Store) GetSnapshot(ctx context.Context, id string) (*domain.Snapshot, error) {

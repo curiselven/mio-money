@@ -1,6 +1,6 @@
 # 备份、恢复与导出
 
-> 状态：已实现，本文描述当前行为。2026-12-18。
+> 状态：已实现，本文描述当前行为。2026-12-24。
 
 ## 定位
 
@@ -95,13 +95,14 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
 ```json
 {
   "format": "mio-money-export",
-  "format_version": 12,
+  "format_version": 13,
   "exported_at": "RFC3339",
-  "schema_version": 29,
+  "schema_version": 30,
   "accounts": [],
   "family_members": [],
   "purposes": [],
   "snapshots": [],
+  "transfers": [],
   "loans": [],
   "loan_histories": [],
   "plan_accounts": [],
@@ -121,6 +122,7 @@ Mio 的数据都在一个 SQLite 文件里。设置页的「数据与备份」�
 - `family_members` 按成员顺序保存家庭成员登记（id、显示名、顺序与时间戳）；账户的 `owner` 仍保存成员显示名。
 - 包含长赢计划账户标记、每个品种的目标份数、且慢手填份数和外部持仓关联；份数是十进制字符串。计划账户的 `base_units` 可以为 `null`，表示不设总份数上限。`plan_holding_links` 按 (外部账户, 基金代码, 计划账户, 品种代码) 唯一，同一笔外部持仓可以有多条拆份关联。`plan_fund_categories` 按基金代码保存全局类别（1 现金、2 A 股、3 境内债券、4 海外新兴市场股票、5 海外债券、6 海外成熟市场股票、7 原油、8 黄金），同一个代码在所有计划账户和外部持仓里共用；没有记录的代码显示为未分类。`plan_fund_indexes` 按基金代码保存全局跟踪指数，同一个代码在所有计划账户里共用；没有记录的代码表示无指数（主动基金、货币基金、主动债券等）。`index_quotes` 按 (指数名称, 数据日期) 保存 Agent 采集的指数行情：点位、日涨跌、PE(TTM)、PB、3 年 PE 百分位和数据来源，指标可以为 `null`（债券、原油、黄金等没有估值），历史每天一行。
 - `index_codes` 按指数名称保存桌面端显示代码（`index_name`、`code`），没有记录的指数不显示代码。快照的 `transfer_cents`（显式转入/转出，有符号整数分，默认 0）让导出格式升到 12，`schema_version` 为 29。
+- `transfers` 保存内部转账记录（id、`as_of`、转出/转入账户 id 与名称、正整数分 `amount_cents`、`note`、由两份快照推导的 `status`、`from_snapshot_id`/`to_snapshot_id`、`created_at` 和可选的 `undone_at`）。迁移 0030 新增 `transfers` 表，导出格式升到 13、`schema_version` 为 30；两份生成的快照仍在 `snapshots` 里，带各自的 `transfer_cents`（转出负数、转入正数）和 `source_note`，`status` 不单独保存，确认、拒绝或撤销某一侧后与快照状态保持一致。旧备份没有 `transfers` 数组，按空列表处理。
 - `snapshots` 里的每份快照都带 `transfer_cents`：正数是转入、负数是转出、0 表示没有记录。旧备份里的快照没有该字段，恢复后按 0 处理，行为不变。
 - 金额是整数分，份额是十进制字符串，日期是 ISO 格式。
 - `index_daily` 历史日线暂不包含在 JSON 导出中；数据库备份文件会完整保留该表。

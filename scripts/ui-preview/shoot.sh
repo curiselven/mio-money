@@ -129,7 +129,7 @@ shot_size() {
 }
 
 failed=""
-for shot in home home-green-up home-member home-hide-zero home-change import import-done accounts accounts-member accounts-add-empty accounts-add-success account-edit pending purposes purposes-assign purposes-assign-moved plans plans-index plans-external plans-index-external plans-narrow plans-nobase plans-link plans-savebar plans-saved indexes indexes-green-up indexes-empty indexes-no-history indexes-scrolled indexes-narrow indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc cash-flows cash-flows-empty cash-flows-detail cash-flows-add cash-flows-add-error cash-flows-member cash-flows-delete cash-flows-import cash-flows-import-done settings settings-backups settings-backups-confirm inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off loan loan-history topics drafts home-narrow home-change-narrow purposes-narrow purposes-assign-narrow cash-flows-narrow cash-flows-add-narrow pending-narrow import-narrow accounts-narrow account-edit-narrow settings-narrow settings-backups-confirm-narrow loan-narrow loan-history-narrow board-narrow content-pending-narrow; do
+for shot in home home-green-up home-member home-hide-zero home-change import import-done accounts accounts-member accounts-add-empty accounts-add-success accounts-transfer accounts-transfer-done accounts-transfer-list accounts-transfer-undo account-edit pending purposes purposes-assign purposes-assign-moved plans plans-index plans-external plans-index-external plans-narrow plans-nobase plans-link plans-savebar plans-saved indexes indexes-green-up indexes-empty indexes-no-history indexes-scrolled indexes-narrow indexes-sort-pe-asc indexes-sort-pe-desc indexes-sort-low-asc indexes-sort-target-desc cash-flows cash-flows-empty cash-flows-detail cash-flows-add cash-flows-add-error cash-flows-member cash-flows-delete cash-flows-import cash-flows-import-done settings settings-backups settings-backups-confirm inbox board board-moved article edit edit-conflict quick-note new-topic content-pending home-content-off settings-content-off loan loan-history topics drafts home-narrow home-change-narrow purposes-narrow purposes-assign-narrow cash-flows-narrow cash-flows-add-narrow pending-narrow import-narrow accounts-narrow accounts-transfer-narrow account-edit-narrow settings-narrow settings-backups-confirm-narrow loan-narrow loan-history-narrow board-narrow content-pending-narrow; do
   page="$shot"
   content_off=0
   if [[ "$page" == *-content-off ]]; then
@@ -147,7 +147,7 @@ for shot in home home-green-up home-member home-hide-zero home-change import imp
   png="$out/$shot.png"
   size="$(shot_size "$shot")"
   budget=15000
-  if [[ "$shot" == board-moved || "$shot" == accounts-add-success || "$shot" == purposes-assign-moved ]]; then budget=2500; fi # 在成功提示收起前截图。
+  if [[ "$shot" == board-moved || "$shot" == accounts-add-success || "$shot" == accounts-transfer-done || "$shot" == purposes-assign-moved ]]; then budget=2500; fi # 在成功提示收起前截图。
   for attempt in 1 2 3 4 5 6 7 8; do
     rm -f "$png"
     page_rc=0

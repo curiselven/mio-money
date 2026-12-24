@@ -300,3 +300,23 @@ type SubmitCashFlowsOutput struct {
 	Created []domain.CashFlow `json:"created"`
 	Count   int               `json:"count"`
 }
+
+type CreateTransferInput struct {
+	FromAccountID string `json:"from_account_id" jsonschema:"outgoing account id"`
+	ToAccountID   string `json:"to_account_id" jsonschema:"incoming account id; must differ from from_account_id"`
+	AmountCents   int64  `json:"amount_cents" jsonschema:"transfer amount in positive integer cents"`
+	AsOf          string `json:"as_of,omitempty" jsonschema:"date YYYY-MM-DD; defaults to today"`
+	Note          string `json:"note,omitempty" jsonschema:"optional note, at most 200 characters"`
+}
+
+type ListTransfersInput struct {
+	Limit int `json:"limit,omitempty" jsonschema:"maximum rows, newest first; default 20, capped at 100"`
+}
+
+type ListTransfersOutput struct {
+	Transfers []domain.Transfer `json:"transfers"`
+}
+
+type TransferIDInput struct {
+	TransferID string `json:"transfer_id" jsonschema:"transfer id to undo"`
+}

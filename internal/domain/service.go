@@ -83,6 +83,11 @@ type Repo interface {
 
 	AddAudit(ctx context.Context, e AuditEntry) error
 
+	InsertTransfer(ctx context.Context, t *Transfer, fromSnapshot, toSnapshot *Snapshot, fromBaseID, toBaseID string, entries []AuditEntry) error
+	GetTransfer(ctx context.Context, id string) (*Transfer, error)
+	ListTransfers(ctx context.Context, limit int) ([]Transfer, error)
+	UndoTransfer(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []AuditEntry) (bool, error)
+
 	GetLoan(ctx context.Context, accountID string) (*LoanTerms, error)
 	ListLoans(ctx context.Context) ([]LoanTerms, error)
 	UpsertLoan(ctx context.Context, t *LoanTerms) error
@@ -169,15 +174,9 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, er
 	if currency == "" {
 		currency = account.Currency
 	}
-	items := make([]Item, len(in.Items))
-	for i, it := range in.Items {
-		if strings.TrimSpace(it.Name) == "" {
-			return nil, fmt.Errorf("items[%d].name is required", i)
-		}
-		if it.Quantity != "" && !quantityPattern.MatchString(it.Quantity) {
-			return nil, fmt.Errorf("items[%d].quantity %q must be a plain decimal string", i, it.Quantity)
-		}
-		items[i] = it
+	items, err := validateSnapshotItems(in.Items)
+	if err != nil {
+		return nil, err
 	}
 
 	prev, err := s.repo.LastConfirmedBefore(ctx, account.ID, in.AsOf)
@@ -218,6 +217,20 @@ func (s *Service) Submit(ctx context.Context, in SubmitInput) (*SubmitResult, er
 		Diff:       ComputeDiff(prev, snapshot),
 		Anomalies:  Anomalies(prev, snapshot, account, s.threshold),
 	}, nil
+}
+
+func validateSnapshotItems(in []Item) ([]Item, error) {
+	items := make([]Item, len(in))
+	for i, it := range in {
+		if strings.TrimSpace(it.Name) == "" {
+			return nil, fmt.Errorf("items[%d].name is required", i)
+		}
+		if it.Quantity != "" && !quantityPattern.MatchString(it.Quantity) {
+			return nil, fmt.Errorf("items[%d].quantity %q must be a plain decimal string", i, it.Quantity)
+		}
+		items[i] = it
+	}
+	return items, nil
 }
 
 // Confirm makes a pending snapshot live. Any anomaly blocks it. Confirming an

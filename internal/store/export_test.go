@@ -70,6 +70,15 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_confirmed_2", AccountID: "acc_archived", AsOf: "2026-11-01",
+		Status: domain.StatusConfirmed, Source: domain.SourceManual, Currency: "CNY",
+		CreatedAt: now, ConfirmedAt: &now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	mustExec(`INSERT INTO transfers(id, as_of, from_account_id, to_account_id, amount_cents, note, from_snapshot_id, to_snapshot_id, created_at, undone_at)
+		VALUES ('trf_export', '2026-11-02', 'acc_active', 'acc_archived', 25000, '虚构内部转账', 'snp_confirmed', 'snp_confirmed_2', '2026-11-02T00:00:00Z', NULL)`)
 
 	if err := st.UpsertLoan(ctx, &domain.LoanTerms{
 		AccountID: "acc_archived", AnchorDate: "2026-10-01", AnchorPrincipalCents: 9_000_000,
@@ -206,7 +215,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatalf("purpose names = %v", names)
 	}
 
-	if len(doc.Snapshots) != 3 {
+	if len(doc.Snapshots) != 4 {
 		t.Fatalf("snapshots = %+v", doc.Snapshots)
 	}
 	byID := map[string]domain.Snapshot{}
@@ -285,6 +294,12 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		doc.CashFlows[0].Direction != domain.CashFlowExpense || doc.CashFlows[0].AmountCents != 123_400 {
 		t.Fatalf("cash flows = %+v", doc.CashFlows)
 	}
+	if len(doc.Transfers) != 1 || doc.Transfers[0].ID != "trf_export" ||
+		doc.Transfers[0].FromAccountName != "虚构主账户" || doc.Transfers[0].ToAccountName != "虚构旧账户" ||
+		doc.Transfers[0].AmountCents != 25_000 || doc.Transfers[0].Status != domain.TransferConfirmed ||
+		doc.Transfers[0].FromSnapshotID != "snp_confirmed" || doc.Transfers[0].ToSnapshotID != "snp_confirmed_2" {
+		t.Fatalf("transfers = %+v", doc.Transfers)
+	}
 
 	data, err := json.Marshal(doc)
 	if err != nil {
@@ -296,7 +311,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}
 	wantKeys := []string{"accounts", "cash_flows", "exported_at", "family_members", "format", "format_version", "index_codes", "index_quotes", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
-		"plan_units", "purposes", "schema_version", "snapshots"}
+		"plan_units", "purposes", "schema_version", "snapshots", "transfers"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

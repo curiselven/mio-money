@@ -116,7 +116,7 @@ func TestDesktopMCPStartsWritableAndStopsOnQuit(t *testing.T) {
 		names = append(names, tool.Name)
 	}
 	slices.Sort(names)
-	want := []string{"confirm_purpose_change", "confirm_snapshot", "delete_cash_flow", "explain_change", "get_cash_flow_summary", "get_data_health", "get_history", "get_holdings", "get_index_history", "get_index_quotes", "get_loan", "get_loan_history", "get_net_worth", "get_plan_progress", "get_purpose_progress", "link_plan_holding", "list_accounts", "list_cash_flows", "list_pending", "reconcile_loan_history", "reject_purpose_change", "reject_snapshot", "set_fund_category", "set_fund_index", "set_index_code", "set_loan_history", "set_loan_terms", "set_plan_targets", "set_plan_units", "submit_cash_flows", "submit_index_history", "submit_index_quotes", "submit_purpose_change", "submit_snapshot", "undo_snapshot", "update_cash_flow", "upsert_account"}
+	want := []string{"confirm_purpose_change", "confirm_snapshot", "create_transfer", "delete_cash_flow", "explain_change", "get_cash_flow_summary", "get_data_health", "get_history", "get_holdings", "get_index_history", "get_index_quotes", "get_loan", "get_loan_history", "get_net_worth", "get_plan_progress", "get_purpose_progress", "link_plan_holding", "list_accounts", "list_cash_flows", "list_pending", "list_transfers", "reconcile_loan_history", "reject_purpose_change", "reject_snapshot", "set_fund_category", "set_fund_index", "set_index_code", "set_loan_history", "set_loan_terms", "set_plan_targets", "set_plan_units", "submit_cash_flows", "submit_index_history", "submit_index_quotes", "submit_purpose_change", "submit_snapshot", "undo_snapshot", "undo_transfer", "update_cash_flow", "upsert_account"}
 	if !slices.Equal(names, want) {
 		t.Fatalf("desktop tools: %v", names)
 	}

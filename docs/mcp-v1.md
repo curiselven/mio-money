@@ -47,6 +47,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | source | enum | 是 | screenshot / mcp / statement / manual |
 | source_note | string | 否 | 如「投资账本 MCP」「支付宝基金持有页截图」 |
 | cash_cents | int64 | 否 | 账户内现金余额 |
+| transfer_cents | int64 | 否 | 自上一份快照以来转入/转出的金额，正数转入、负数转出、0 或省略表示没记录（迁移 0029） |
 | items | list | 是 | 见下表；空列表表示清仓 |
 | created_at / confirmed_at | datetime | — | 系统记录 |
 
@@ -61,6 +62,22 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | note | string | 否 | |
 
 对齐规则：先按 code 匹配，没有 code 时按 name 匹配。
+
+### transfer（内部转账）
+迁移 0030 的 `transfers` 表记录一次内部转账和它生成的两份快照。`status` 不单独落库，读取时由两份快照的状态推导，避免确认、拒绝或撤销某一侧后两边不一致。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | string | 系统生成，`trf_` 开头 |
+| as_of | date | 转账日期 |
+| from_account_id / to_account_id | string | 转出、转入账户或组合 id |
+| from_account_name / to_account_name | string | 账户名，读取时关联账户表 |
+| amount_cents | int64 | 正整数分 |
+| note | string | 备注，可空，最多 200 字 |
+| status | enum | 读取时推导：pending / confirmed / undone / rejected / partial |
+| from_snapshot_id / to_snapshot_id | string | 两份生成的快照 id |
+| created_at | datetime | 创建时间 |
+| undone_at | datetime | `undo_transfer` 撤销时间，未撤销时省略 |
 
 ### 长赢计划账户（plan account）
 长赢不再另建一套「计划 / 品种」列表：一个现有账户（例如且慢下的长赢-150、长赢-S）就是一个计划。目标、手填份数和外部关联都按「账户 + 基金代码」存，与快照解耦。
@@ -120,6 +137,8 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | 工具 | 作用 |
 |---|---|
 | `submit_snapshot(account_id, as_of, source, items, cash_cents?, transfer_cents?)` | 返回 snapshot_id、status、message、差异和异常提示。默认直接生效，仅返回 pending 时需要再确认。`transfer_cents` 为可选有符号整数分：正数表示自上一份快照以来转入本账户，负数表示转出，0 或省略表示没有记录 |
+| `create_transfer(from_account_id, to_account_id, amount_cents, as_of?, note?)` | 一次填写两侧，原子写入转出、转入两份快照并返回转账和两份快照。`amount_cents` 为正整数分；`as_of` 默认今天；`note` 最多 200 字。两侧各自从 `as_of` 及之前最新的已确认快照生成新快照，净资产不变 |
+| `undo_transfer(transfer_id)` | 仅当两份生成的快照都已确认、且各自仍是账户最新已确认快照时，整笔撤销并返回更新后的转账；任一侧有更新快照、处于待确认/部分生效或已撤销时明确报错 |
 | `confirm_snapshot(snapshot_id)` | 确认生效；已确认时返回 `outcome: "already_confirmed"`；命中异常规则时拒绝并提示去桌面端 |
 | `reject_snapshot(snapshot_id, reason?)` | 丢弃；已拒绝时返回 `outcome: "already_rejected"` |
 | `undo_snapshot(account_id)` | 撤回该账户最近一次确认 |
@@ -169,6 +188,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `get_history(account_id?, from?, to?, exclude_real_estate?)` | 净资产或单个账户的余额序列。净资产支持相同的口径选项，单账户查询返回该账户的完整序列。每个点带 `onboarding_cents`（当日首次出现快照的账户带来的金额）、`comparable_change_cents`（剔除新账户后与上一有数据日相比的变化）、`transfer_cents`（当日记录的转入/转出合计，为 0 时省略）和 `market_change_cents`（`comparable_change_cents` 减去 `transfer_cents`） |
 | `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填。区间内首次出现快照的账户标记 `onboarded`，其金额另计为 `onboarding_cents`，`comparable_change_cents` 已剔除。另返回 `transfer_cents`（区间内记录的转入/转出合计）和 `market_change_cents`（同口径变化减去转入/转出） |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
+| `list_transfers(limit?)` | 最近内部转账，按创建时间倒序；每行带 id、as_of、转出/转入账户 id 与名称、amount_cents、note、推导的 status、两份快照 id、created_at 和可选的 undone_at。`limit` 默认 20、最大 100；`transfers` 为数组。只在完成迁移 0030 的库上提供 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
@@ -212,6 +232,107 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 - 现有 `estimated_flow_cents` / `estimated_price_effect_cents` 的含义不变。
 
 例：同一天从招行现金转 5000 元到有知有行。两份快照都记 `transfer_cents`（转出 `-500000`、转入 `500000`），`get_history` 当天 `change_cents` 仍为 0、`transfer_cents` 为 0（一进一出相抵），`explain_change` 两个账户的 `market_change_cents` 都是 0。若只更新转入方，`explain_change` 的 `transfer_cents` 为 500000、`market_change_cents` 为 0。
+
+#### 内部转账（create_transfer / list_transfers / undo_transfer）
+
+桌面「账户管理 → 内部转账」和 MCP 的 `create_transfer` 共用同一个领域服务：一次填写转出、转入两侧，在同一个事务里写入两份快照和一条 `transfers` 记录（迁移 `0030_transfers.sql`），任一侧校验或写入失败时什么都不写。`list_transfers` 查询最近记录，`undo_transfer` 整笔撤销。
+
+**输入**
+
+```json
+{
+  "from_account_id": "acc_cmb",
+  "to_account_id": "acc_yz",
+  "amount_cents": 500000,
+  "as_of": "2026-12-24",
+  "note": "招行转有知有行"
+}
+```
+
+- `from_account_id`、`to_account_id` 必须不同，且都是未归档、没有下级组合、币种为 CNY、没有贷款计划的账户或组合；顶层账户下有组合时直接选组合。归档账户、非 CNY 账户、有组合的上级账户、贷款账户都会明确报错。
+- `amount_cents` 是正整数分，上限 `1000000000000`（100 亿元）；`as_of` 为 `YYYY-MM-DD`，省略取今天；`note` 去掉首尾空白后最多 200 字。
+- 两侧在 `as_of` 及之前都必须有已确认快照；`as_of` 不能早于任一侧最新已确认快照的日期，否则新快照永远成不了当前余额，直接拒绝。
+
+**输出**
+
+`create_transfer` 和 `undo_transfer` 返回一份 `Transfer`，`list_transfers` 返回 `{"transfers": [...]}`（按创建时间倒序，`limit` 默认 20、最大 100）。列表行只带 `from_snapshot_id`、`to_snapshot_id`；创建和撤销还会带 `from_snapshot`、`to_snapshot` 两份完整快照：
+
+```json
+{
+  "id": "trf_...",
+  "as_of": "2026-12-24",
+  "from_account_id": "acc_cmb",
+  "from_account_name": "招行",
+  "to_account_id": "acc_yz",
+  "to_account_name": "有知有行稳钱",
+  "amount_cents": 500000,
+  "note": "招行转有知有行",
+  "status": "confirmed",
+  "from_snapshot_id": "snp_...",
+  "to_snapshot_id": "snp_...",
+  "from_snapshot": {
+    "id": "snp_...",
+    "account_id": "acc_cmb",
+    "as_of": "2026-12-24",
+    "status": "confirmed",
+    "source": "manual",
+    "source_note": "内部转账：转出至「有知有行稳钱」 · 备注：招行转有知有行",
+    "currency": "CNY",
+    "cash_cents": 1234500,
+    "items": [],
+    "transfer_cents": -500000,
+    "created_at": "2026-12-24T02:00:00Z",
+    "confirmed_at": "2026-12-24T02:00:00Z"
+  },
+  "to_snapshot": {
+    "id": "snp_...",
+    "account_id": "acc_yz",
+    "as_of": "2026-12-24",
+    "status": "confirmed",
+    "source": "manual",
+    "source_note": "内部转账：来自「招行」 · 备注：招行转有知有行",
+    "currency": "CNY",
+    "cash_cents": 850000,
+    "items": [],
+    "transfer_cents": 500000,
+    "created_at": "2026-12-24T02:00:00Z",
+    "confirmed_at": "2026-12-24T02:00:00Z"
+  },
+  "created_at": "2026-12-24T02:00:00Z"
+}
+```
+
+**余额调整规则**
+
+两份快照都以各自账户在 `as_of` 及之前最新的已确认快照为基准，日期记为 `as_of`，`source` 为 `manual`，`source_note` 写明「内部转账：转出至/来自「对方账户」」及备注。原基准快照的 `cash_cents`、持仓明细和成本会被复制或调整，不修改历史快照。
+
+- 转出：总额减去 `amount_cents`，`transfer_cents = -amount_cents`。基准有现金余额（`cash_cents` 非空）时从现金扣减，现金不足直接报错，不允许负现金；没有现金余额但有持仓且所有持仓都没有数量（`quantity` 为空）时，按各持仓市值占比扣减，任一持仓带份额则拒绝并提示「该账户持仓带份额，内部转账前需要先手动更新余额」；没有现金也没有持仓时明确报错。持仓市值合计不足也报错。
+- 转入：总额加上 `amount_cents`，`transfer_cents = +amount_cents`。有持仓且所有持仓都没有数量时，按市值占比增加各持仓并保持原有比例（同一快照里的现金余额保持不变）；否则基准有现金余额（包括 0）时加到现金；既带份额又没有现金余额时拒绝并提示「该账户持有带份额的基金/股票，转入需先手动更新余额快照」；没有现金也没有持仓时明确报错。
+- 按比例分配采用「先取整、尾差按最大余数分配」：每一项先拿精确份额的向下取整，剩余的分按小数余数从大到小逐项补 1（余数相同保持原顺序）。因此各项之和严格增加/减少 `amount_cents`，转出不会把任何一项扣成负数或超过其原市值，转入不会丢失分。例：三项市值各 1 分转入 2 分，按余数相同取前两项，结果各项增加 1、1、0 分。
+- 基准快照在读取后、事务写入前发生变化（例如并发写入了更新快照）时返回冲突错误，请重试；不会用过期基准写入。
+
+**确认与状态**
+
+- 两份快照沿用现有确认开关：默认直接 `confirmed`；开启「大额变动需要确认」后两份都是 `pending`，需要分别 `confirm_snapshot`。命中异常规则时 `confirm_snapshot` 返回 `ErrAnomaly`，需在桌面「待确认」里确认（桌面确认会绕过异常规则）或丢弃；不会悄悄跳过异常检查。
+- 转账 `status` 不单独保存，由两份快照状态实时推导：两侧都 `pending` → `pending`；都 `confirmed` → `confirmed`；都 `undone` → `undone`；都 `rejected` → `rejected`；其余不一致组合（如只确认了一侧、一侧确认一侧撤销）→ `partial`。确认、拒绝、撤销任意一侧后 `list_transfers` 立即反映，不会出现两边状态不一致。
+- 转账生成的两份快照在桌面总览账户行显示「转入/转出」标签及来源备注（`source_note`），待确认卡片也会展示来源备注。
+
+**同日多笔与同日手动快照**
+
+- 基准按 `as_of DESC, confirmed_at DESC, rowid DESC` 取最新已确认快照，因此同一天从同一账户连续转出三笔会逐笔级联：每笔以上一笔生成的快照为基准，最终余额等于起始余额减三笔合计。`get_history` 把同一天所有已确认快照的 `transfer_cents` 相加，所以当天 `transfer_cents` 是三笔合计（不是最后一笔）；每个子账户各记自己的转入；`explain_change(前一天, 当天)` 顶层 `transfer_cents` 为两侧合计 0、`market_change_cents` 和净资产不变；查询更早区间也不受影响。
+- 同一天已有手动快照在前：转账以该手动快照为基准，手动快照自己的 `transfer_cents` 为 0，当天合计仍只包含转账金额。转账之后再写一份同日手动快照：新快照成为最新已确认快照，`get_history` 仍把当天两份快照的 `transfer_cents` 相加（不丢失、不重复），但此后 `undo_transfer` 会因转入/转出侧有更新快照而拒绝。手动快照按转账后余额填写时当天 `market_change_cents` 为 0；若按转账前余额重填，则当天余额回退到重填值，差额体现在 `market_change_cents`（例如从 10 万转出 2 万后又手动写成 10 万，`transfer_cents` 仍是 -2 万，`market_change_cents` 为 +2 万）——这是按最新快照重述余额的结果，不会悄悄吞掉转账标记。
+
+**撤销边界**
+
+`undo_transfer(transfer_id)` 仅当两份生成的快照都是 `confirmed`，且各自仍是所在账户的最新已确认快照（按 `confirmed_at`、`rowid` 判断）时才允许。满足时在同一个事务里把两份快照都改为 `undone`、记录 `transfers.undone_at` 并各记一条 `undo` 审计；之后余额、`get_history`、`explain_change` 都回到转账前，当天 `transfer_cents` 不再包含这笔，也没有孤立的转入/转出标记（两份快照保留为 `undone` 行，不计入余额和走势）。
+
+- 任一侧在这笔转账之后有更新的已确认快照（包括同一天更晚的手动快照或另一笔转账）时拒绝，并指出是转出侧还是转入侧、最新快照日期；需要先撤销更新的快照（或用 `undo_transfer` 撤销更晚的转账）再重试。
+- 转账处于 `pending`、`partial`、`rejected` 或已 `undone` 时拒绝撤销；待确认的快照请先在待确认里确认或丢弃。
+- 同一天多笔转账按倒序撤销：先撤销最后一笔，再撤销前一笔；顺序正确时每一笔都能完整恢复。
+
+**只读与旧库**
+
+`create_transfer` 和 `undo_transfer` 只在可写服务中提供。`list_transfers` 只在完成迁移 0030 的数据库上暴露（只读服务按 schema 版本控制），迁移 0029 及更早的库仍可查询原有工具，需先启动桌面或可写 CLI 完成迁移。导出格式随迁移 0030 升到 13，详见 [备份、恢复与导出](backup.md#导出数据)。
 
 ### 本地文库与内容待确认
 
@@ -259,7 +380,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0028 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow` 和 `delete_cash_flow` 只在可写服务中提供。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`，完成迁移 0030（`transfers`）后才暴露 `list_transfers`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0030 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`，0029 给 `snapshots` 增加 `transfer_cents`，0030 新增 `transfers`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow`、`delete_cash_flow`、`create_transfer` 和 `undo_transfer` 只在可写服务中提供。
 
 ### 指数行情
 

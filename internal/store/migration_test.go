@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,7 +174,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -264,7 +265,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -329,7 +330,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -395,7 +396,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -449,7 +450,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -515,7 +516,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != store.SnapshotTransferSchemaVersion {
+	if version != store.TransfersSchemaVersion {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -872,7 +873,7 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != store.SnapshotTransferSchemaVersion {
+	if err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	indexes, err := st.ListFundIndexes(ctx)
@@ -992,7 +993,7 @@ func TestFamilyMemberMigrationSeedsExistingOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	members, err := st.ListFamilyMembers(ctx)
@@ -1071,7 +1072,7 @@ func TestCashFlowsMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if snapshot, err := st.GetSnapshot(ctx, "snp_keep"); err != nil || snapshot == nil ||
@@ -1152,7 +1153,7 @@ func TestCashFlowExternalIDMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	rows, err = st.ListCashFlows(ctx, domain.CashFlowQuery{})
@@ -1247,7 +1248,7 @@ func TestSnapshotTransferMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.SnapshotTransferSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	migrated, err := st.GetSnapshot(ctx, "snp_old")
@@ -1265,3 +1266,117 @@ func TestSnapshotTransferMigrationKeepsExistingData(t *testing.T) {
 		t.Fatalf("transfer total = %d, %v", total, err)
 	}
 }
+
+// 0030 新增 transfers 表：0029 的旧库只读可打开，升级后保留原有快照和转入/转出，
+// 并能记录和撤销内部转账。
+func TestTransfersMigrationKeepsExistingData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v29.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 29 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (29, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, currency, created_at, updated_at)
+			VALUES ('acc_old', '示例老账户', 'cash', 'CNY', '` + now + `', '` + now + `')`,
+		`INSERT INTO snapshots(id, account_id, as_of, status, source, currency, cash_cents, transfer_cents, created_at)
+			VALUES ('snp_old', 'acc_old', '2026-11-01', 'confirmed', 'manual', 'CNY', 12300, -2500, '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.CheckReadOnlySchema(ctx); err != nil {
+		reader.Close()
+		t.Fatal(err)
+	}
+	if transfers, err := reader.ListTransfers(ctx, 10); err != nil || len(transfers) != 0 {
+		reader.Close()
+		t.Fatalf("readonly transfers = %+v, %v", transfers, err)
+	}
+	if _, err := reader.GetTransfer(ctx, "trf_missing"); !errors.Is(err, domain.ErrTransferNotFound) {
+		reader.Close()
+		t.Fatalf("readonly missing transfer error = %v", err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+		t.Fatalf("version = %d, err = %v", version, err)
+	}
+	migrated, err := st.GetSnapshot(ctx, "snp_old")
+	if err != nil || migrated.TransferCents != -2500 || migrated.CashCents == nil || *migrated.CashCents != 12300 {
+		t.Fatalf("snapshot after migration = %+v, %v", migrated, err)
+	}
+	other := &domain.Account{ID: "acc_other", Name: "示例新账户", Type: domain.AccountCash, Currency: "CNY", CreatedAt: time.Now().UTC(), UpdatedAt: time.Now().UTC()}
+	if err := st.UpsertAccount(ctx, other); err != nil {
+		t.Fatal(err)
+	}
+	nowTime := time.Now().UTC()
+	if err := st.InsertSnapshot(ctx, &domain.Snapshot{
+		ID: "snp_other", AccountID: other.ID, AsOf: "2026-11-01", Status: domain.StatusConfirmed,
+		Source: domain.SourceManual, Currency: "CNY", CashCents: storeTestInt64p(50_000), CreatedAt: nowTime, ConfirmedAt: &nowTime,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetConfirmLargeChanges(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	svc := domain.NewService(st, 0.2)
+	transfer, err := svc.CreateTransfer(ctx, domain.CreateTransferInput{
+		FromAccountID: "acc_old", ToAccountID: other.ID, AmountCents: 1_000, AsOf: "2026-11-02",
+	})
+	if err != nil {
+		t.Fatalf("create transfer on migrated database: %v", err)
+	}
+	if transfer.Status != domain.TransferConfirmed || transfer.FromSnapshot.CashCents == nil ||
+		*transfer.FromSnapshot.CashCents != 11_300 || transfer.ToSnapshot.CashCents == nil ||
+		*transfer.ToSnapshot.CashCents != 51_000 {
+		t.Fatalf("transfer = %+v", transfer)
+	}
+	if _, err := svc.UndoTransfer(ctx, transfer.ID); err != nil {
+		t.Fatalf("undo transfer: %v", err)
+	}
+}
+
+func storeTestInt64p(v int64) *int64 { return &v }

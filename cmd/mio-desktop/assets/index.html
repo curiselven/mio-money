@@ -853,6 +853,7 @@
           <h1 title="按资产类型分组。点「编辑」修改账户资料、分类和用途。">账户管理</h1>
         </div>
         <div class="ph-actions">
+          <button id="transfer-open" class="btn" type="button" aria-controls="transfer-dialog" aria-haspopup="dialog">内部转账</button>
           <button id="portfolio-create-open" class="btn" type="button" aria-controls="portfolio-create-panel">新建组合</button>
           <button id="account-create-open" class="btn pri" type="button" aria-controls="account-edit-panel" aria-haspopup="dialog"><span aria-hidden="true">＋</span>新建账户</button>
         </div>
@@ -877,6 +878,32 @@
         <span id="manage-hint" class="hint">手动顺序下可拖动 ⋮⋮ 调整，只在同组内移动</span>
       </div>
       <div id="accounts-tree" class="account-tree"></div>
+
+      <section id="transfers-panel" class="panel transfers-panel" aria-labelledby="transfers-title">
+        <div class="ph">
+          <h2 id="transfers-title">最近内部转账</h2>
+          <span>一次填写，两侧自动记转出 / 转入；净资产不变</span>
+        </div>
+        <div id="transfers-table-wrap" class="table-wrap">
+          <table class="accounts-table transfers-table">
+            <thead>
+              <tr>
+                <th class="l">日期</th>
+                <th class="l">转出 → 转入</th>
+                <th>金额</th>
+                <th>状态</th>
+                <th class="l">备注</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="transfer-rows"></tbody>
+          </table>
+        </div>
+        <div id="transfers-empty" class="empty" hidden>
+          <strong>还没有内部转账</strong>
+          <span>点右上角「内部转账」记录一次账户间划转。</span>
+        </div>
+      </section>
 
       <div class="row2 account-forms">
         <section id="portfolio-create-panel" class="panel account-form-panel" hidden>
@@ -940,6 +967,38 @@
             <button class="btn pri" type="submit">保存</button>
           </footer>
         </form>
+      </dialog>
+      <dialog id="transfer-dialog" class="panel" aria-labelledby="transfer-title">
+        <form id="transfer-form" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="transfer-title">内部转账</h2>
+              <p class="account-date">转出账户减金额并记转出，转入账户加金额并记转入；净资产不变。</p>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label>转出账户<select name="from_account_id" required></select></label>
+          <label>转入账户<select name="to_account_id" required></select></label>
+          <label>金额（元）<input name="amount" inputmode="decimal" placeholder="如 1000.00" required></label>
+          <label>日期<input name="as_of" type="date" required></label>
+          <label class="field-wide">备注（选填）<input name="note" maxlength="200" placeholder="如 招行转券商"></label>
+          <p id="transfer-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn transfer-cancel" type="button">取消</button>
+            <button class="btn pri" type="submit">记录转账</button>
+          </footer>
+        </form>
+      </dialog>
+      <dialog id="transfer-undo-dialog" class="panel data-confirm" aria-labelledby="transfer-undo-title">
+        <div class="data-confirm-body">
+          <h2 id="transfer-undo-title">撤销内部转账</h2>
+          <p id="transfer-undo-text"></p>
+          <p id="transfer-undo-error" class="efund-issue" role="alert" hidden></p>
+          <div class="form-actions">
+            <button id="transfer-undo-cancel" class="btn" type="button">取消</button>
+            <button id="transfer-undo-ok" class="btn pri" type="button">确认撤销</button>
+          </div>
+        </div>
       </dialog>
       <dialog id="amount-panel" class="panel" aria-labelledby="amount-title">
         <form id="amount-form" class="account-form" novalidate>

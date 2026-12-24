@@ -2,6 +2,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
   await import("/wails/runtime.js");
 }
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
+import { canUndoTransfer, transferAccountOptions, transferDateRange, transferFormRequest, transferRoute, transferStatusClass, transferStatusLabel, transferStatusTitle, transferSuccessMessage, transferUndoText } from "./transfers.mjs";
 import { overviewEmptyText, overviewScopeTabs, memberBreakdownRows, memberBreakdownVisible, resolveOverviewScope } from "./overview_scope.mjs";
 import { accountScopeEmptyText, accountScopeTabs, filterAccountTree, filterOverviewAccounts, resolveAccountScope } from "./account_scope.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder, hiddenZeroAccounts } from "./account_tree.mjs";
@@ -91,6 +92,18 @@ const efundResultRoot = document.getElementById("efund-result");
 const efundUpload = document.getElementById("efund-upload");
 const efundSteps = [...document.querySelectorAll("#efund-steps [data-step]")];
 const accountsTree = document.getElementById("accounts-tree");
+const transferOpen = document.getElementById("transfer-open");
+const transfersTableWrap = document.getElementById("transfers-table-wrap");
+const transferRows = document.getElementById("transfer-rows");
+const transfersEmpty = document.getElementById("transfers-empty");
+const transferDialog = document.getElementById("transfer-dialog");
+const transferForm = document.getElementById("transfer-form");
+const transferError = document.getElementById("transfer-error");
+const transferUndoDialog = document.getElementById("transfer-undo-dialog");
+const transferUndoTextEl = document.getElementById("transfer-undo-text");
+const transferUndoError = document.getElementById("transfer-undo-error");
+const transferUndoOk = document.getElementById("transfer-undo-ok");
+const transferUndoCancel = document.getElementById("transfer-undo-cancel");
 const portfolioCreatePanel = document.getElementById("portfolio-create-panel");
 const accountEditPanel = document.getElementById("account-edit-panel");
 const accountCreateOpen = document.getElementById("account-create-open");
@@ -148,6 +161,7 @@ let efundBusy = false;
 let efundRefreshError = "";
 let efundSaveTimer = 0;
 let accountTree = null;
+let transfers = [];
 let archiveArmed = false;
 let editTriggerID = "";
 let createdAccountID = "";
@@ -750,10 +764,20 @@ function appendOverviewAccount(account, info, group, index, statuses = new Map()
   const rowTransfer = account.transfer_cents ?? 0;
   if (rowTransfer !== 0) {
     const transferTag = document.createElement("span");
-    transferTag.className = "tag";
+    transferTag.className = "tag transfer-tag";
     transferTag.textContent = transferDirection(rowTransfer);
-    transferTag.title = `最新快照记录了${transferDirection(rowTransfer)} ${signedMoney(rowTransfer)}，这部分不计入涨跌`;
+    const sourceNote = (account.source_note || "").trim();
+    transferTag.title = sourceNote
+      ? `${sourceNote}（${signedMoney(rowTransfer)}，不计入涨跌）`
+      : `最新快照记录了${transferDirection(rowTransfer)} ${signedMoney(rowTransfer)}，这部分不计入涨跌`;
     name.append(transferTag);
+    if (sourceNote) {
+      const note = document.createElement("span");
+      note.className = "transfer-source-note";
+      note.textContent = sourceNote;
+      note.title = sourceNote;
+      name.append(note);
+    }
   }
   row.append(cell(row, name, "l"));
   const value = cell(row, money(info.totalCents), `num ${account.type === "liability" ? "neg" : ""}`);
@@ -1372,8 +1396,10 @@ function renderPending(reviews) {
     } else {
       card.querySelector(".account").textContent = review.account_name;
       const pendingTransfer = review.transfer_cents ?? 0;
+      const pendingNote = (review.source_note || "").trim();
       card.querySelector(".meta").textContent = `${review.as_of} · 来源：${sourceLabels[review.source] || review.source}`
-        + (pendingTransfer !== 0 ? ` · ${transferDirection(pendingTransfer)} ${signedMoney(pendingTransfer)}` : "");
+        + (pendingTransfer !== 0 ? ` · ${transferDirection(pendingTransfer)} ${signedMoney(pendingTransfer)}` : "")
+        + (pendingNote ? ` · ${pendingNote}` : "");
       const anomalies = card.querySelector(".anomalies");
       anomalies.closest("section").hidden = review.anomalies.length === 0;
       for (const anomaly of review.anomalies) {
@@ -3690,8 +3716,9 @@ function showEditError(message) {
 }
 
 async function reloadAccounts() {
-  const [tree, overview, prefs] = await Promise.all([
+  const [tree, overview, prefs, , recentTransfers] = await Promise.all([
     call("AccountService.List"), call("OverviewService.Get", ""), call("PreferencesService.Get"), loadAccountLayout(),
+    call("TransferService.List", 20),
   ]);
   text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
   setPendingCount(overview.pending_count);
@@ -3701,6 +3728,8 @@ async function reloadAccounts() {
   renderAccountScopeTabs(accountTree);
   renderAccountTree(scopedAccountTree(accountTree));
   fillAccountOptions(accountTree);
+  transfers = recentTransfers || [];
+  renderTransfers();
   if (efundPreview && !efundBusy) {
     const token = efundPreview.token;
     try {
@@ -3973,6 +4002,296 @@ amountForm.addEventListener("submit", async event => {
   const message = amountResult.status === "pending" ? "金额变更待确认" : "金额已更新";
   amountPanel.close();
   showStatus(message);
+});
+
+/* ---------- internal transfers ---------- */
+
+let transferResult = null;
+let savingTransfer = false;
+let undoTransfer = null;
+let undoResult = null;
+let undoingTransfer = false;
+let undoTriggerID = "";
+
+function showTransferError(message) {
+  transferError.textContent = message;
+  transferError.hidden = false;
+}
+
+function showUndoError(message) {
+  transferUndoError.textContent = message;
+  transferUndoError.hidden = false;
+}
+
+function renderTransfers() {
+  transferRows.replaceChildren();
+  const hasRows = transfers.length > 0;
+  transfersTableWrap.hidden = !hasRows;
+  transfersEmpty.hidden = hasRows;
+  for (const transfer of transfers) {
+    const row = document.createElement("tr");
+    row.dataset.transferId = transfer.id;
+    const date = document.createElement("td");
+    date.className = "l num";
+    date.dataset.label = "日期";
+    date.textContent = transfer.as_of;
+    const route = document.createElement("td");
+    route.className = "l";
+    route.dataset.label = "转出 → 转入";
+    const routeText = document.createElement("span");
+    routeText.className = "transfer-route";
+    routeText.textContent = transferRoute(transfer);
+    route.append(routeText);
+    const amount = document.createElement("td");
+    amount.className = "num";
+    amount.dataset.label = "金额";
+    amount.textContent = money(transfer.amount_cents);
+    const status = document.createElement("td");
+    status.dataset.label = "状态";
+    const badge = document.createElement("span");
+    badge.className = transferStatusClass(transfer.status);
+    badge.textContent = transferStatusLabel(transfer.status);
+    badge.title = transferStatusTitle(transfer.status);
+    status.append(badge);
+    const note = document.createElement("td");
+    note.className = "l transfer-note";
+    note.dataset.label = "备注";
+    note.textContent = transfer.note || "—";
+    if (transfer.note) note.title = transfer.note;
+    const action = document.createElement("td");
+    action.className = "transfer-actions";
+    action.dataset.label = "操作";
+    if (canUndoTransfer(transfer.status)) {
+      const undo = document.createElement("button");
+      undo.type = "button";
+      undo.className = "btn small";
+      undo.textContent = "撤销";
+      undo.dataset.undoTransfer = transfer.id;
+      undo.setAttribute("aria-label", `撤销 ${transfer.as_of} 的 ${transferRoute(transfer)}`);
+      undo.addEventListener("click", () => openUndoTransfer(transfer));
+      action.append(undo);
+    } else {
+      const hint = document.createElement("span");
+      hint.className = "faint";
+      hint.textContent = "—";
+      action.append(hint);
+    }
+    row.append(date, route, amount, status, note, action);
+    transferRows.append(row);
+  }
+}
+
+function fillTransferSelect(select, options) {
+  select.replaceChildren(...options.map((option) => {
+    const item = new Option(option.label, option.id);
+    item.disabled = option.disabled;
+    return item;
+  }));
+}
+
+function syncTransferDateRange() {
+  const range = transferDateRange(
+    accountTree,
+    transferForm.elements.from_account_id.value,
+    transferForm.elements.to_account_id.value,
+    localToday(),
+  );
+  const asOf = transferForm.elements.as_of;
+  if (range.min) {
+    asOf.min = range.min;
+    if (!asOf.value || asOf.value < range.min) asOf.value = range.min;
+  } else {
+    asOf.removeAttribute("min");
+  }
+  asOf.max = range.max;
+  if (!asOf.value || asOf.value > range.max) asOf.value = range.max;
+}
+
+function syncTransferPair(changed) {
+  const { from_account_id: from, to_account_id: to } = transferForm.elements;
+  if (from.value === to.value) {
+    const other = [...to.options].find((option) => !option.disabled && option.value !== from.value);
+    if (other) {
+      if (changed === "from") to.value = other.value;
+      else from.value = other.value;
+    }
+  }
+  syncTransferDateRange();
+}
+
+function openTransferDialog() {
+  if (!accountTree) return;
+  transferResult = null;
+  savingTransfer = false;
+  transferForm.reset();
+  transferForm.inert = false;
+  for (const control of transferForm.elements) control.disabled = false;
+  const submit = transferForm.querySelector('[type="submit"]');
+  submit.textContent = "记录转账";
+  transferError.hidden = true;
+  const options = transferAccountOptions(accountTree);
+  fillTransferSelect(transferForm.elements.from_account_id, options);
+  fillTransferSelect(transferForm.elements.to_account_id, options);
+  const enabled = options.filter((option) => !option.disabled);
+  if (enabled.length >= 1) transferForm.elements.from_account_id.value = enabled[0].id;
+  if (enabled.length >= 2) transferForm.elements.to_account_id.value = enabled[1].id;
+  transferForm.elements.as_of.value = localToday();
+  syncTransferDateRange();
+  if (enabled.length < 2) {
+    submit.disabled = true;
+    showTransferError("至少需要两个未归档的人民币账户（或组合）才能内部转账");
+  }
+  transferDialog.showModal();
+  (enabled.length >= 2 ? transferForm.elements.amount : submit).focus();
+}
+
+function openUndoTransfer(transfer) {
+  undoTransfer = transfer;
+  undoResult = null;
+  undoingTransfer = false;
+  undoTriggerID = transfer.id;
+  transferUndoError.hidden = true;
+  transferUndoTextEl.textContent = transferUndoText(transfer, money);
+  transferUndoOk.disabled = false;
+  transferUndoCancel.disabled = false;
+  transferUndoOk.textContent = "确认撤销";
+  transferUndoDialog.showModal();
+  transferUndoCancel.focus();
+}
+
+transferOpen.addEventListener("click", openTransferDialog);
+transferForm.querySelector(".edit-close").addEventListener("click", () => transferDialog.close());
+transferForm.querySelector(".transfer-cancel").addEventListener("click", () => transferDialog.close());
+transferDialog.addEventListener("cancel", (event) => {
+  if (savingTransfer) event.preventDefault();
+});
+transferDialog.addEventListener("click", (event) => {
+  if (event.target === transferDialog && !savingTransfer) transferDialog.close();
+});
+transferDialog.addEventListener("close", () => {
+  transferResult = null;
+  savingTransfer = false;
+  transferOpen.focus();
+});
+transferForm.elements.from_account_id.addEventListener("change", () => syncTransferPair("from"));
+transferForm.elements.to_account_id.addEventListener("change", () => syncTransferPair("to"));
+
+transferForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (savingTransfer) return;
+  transferError.hidden = true;
+  const submit = transferForm.querySelector('[type="submit"]');
+  if (!transferResult) {
+    let request;
+    try {
+      request = transferFormRequest({
+        from_account_id: transferForm.elements.from_account_id.value,
+        to_account_id: transferForm.elements.to_account_id.value,
+        amount: transferForm.elements.amount.value,
+        as_of: transferForm.elements.as_of.value,
+        note: transferForm.elements.note.value,
+      });
+    } catch (error) {
+      showTransferError(errorText(error));
+      return;
+    }
+    savingTransfer = true;
+    transferForm.inert = true;
+    submit.textContent = "正在记录…";
+    try {
+      transferResult = await call(
+        "TransferService.Create",
+        request.from_account_id,
+        request.to_account_id,
+        request.amount_cents,
+        request.as_of,
+        request.note,
+      );
+    } catch (error) {
+      savingTransfer = false;
+      transferForm.inert = false;
+      submit.textContent = "记录转账";
+      showTransferError(errorText(error));
+      return;
+    }
+  } else {
+    savingTransfer = true;
+    transferForm.inert = true;
+    submit.textContent = "正在刷新…";
+  }
+  try {
+    await reloadAccounts();
+  } catch (error) {
+    savingTransfer = false;
+    transferForm.inert = false;
+    for (const control of transferForm.querySelectorAll("input, select, textarea")) control.disabled = true;
+    submit.textContent = "重试刷新";
+    showTransferError(`转账已提交，但账户列表刷新失败：${errorText(error)}`);
+    return;
+  }
+  const result = transferResult;
+  transferResult = null;
+  savingTransfer = false;
+  transferForm.inert = false;
+  transferDialog.close();
+  showStatus(transferSuccessMessage(result, money));
+});
+
+transferUndoCancel.addEventListener("click", () => {
+  if (!undoingTransfer) transferUndoDialog.close();
+});
+transferUndoDialog.addEventListener("cancel", (event) => {
+  if (undoingTransfer) event.preventDefault();
+});
+transferUndoDialog.addEventListener("click", (event) => {
+  if (event.target === transferUndoDialog && !undoingTransfer) transferUndoDialog.close();
+});
+transferUndoDialog.addEventListener("close", () => {
+  undoingTransfer = false;
+  undoTransfer = null;
+  undoResult = null;
+  const trigger = undoTriggerID && transferRows.querySelector(`[data-undo-transfer="${CSS.escape(undoTriggerID)}"]`);
+  (trigger || transferOpen).focus();
+});
+transferUndoOk.addEventListener("click", async () => {
+  if (undoingTransfer || !undoTransfer) return;
+  transferUndoError.hidden = true;
+  if (!undoResult) {
+    undoingTransfer = true;
+    transferUndoOk.disabled = true;
+    transferUndoCancel.disabled = true;
+    transferUndoOk.textContent = "正在撤销…";
+    try {
+      undoResult = await call("TransferService.Undo", undoTransfer.id);
+    } catch (error) {
+      undoingTransfer = false;
+      transferUndoOk.disabled = false;
+      transferUndoCancel.disabled = false;
+      transferUndoOk.textContent = "确认撤销";
+      showUndoError(errorText(error));
+      return;
+    }
+  } else {
+    undoingTransfer = true;
+    transferUndoOk.disabled = true;
+    transferUndoCancel.disabled = true;
+    transferUndoOk.textContent = "正在刷新…";
+  }
+  try {
+    await reloadAccounts();
+  } catch (error) {
+    undoingTransfer = false;
+    transferUndoOk.disabled = false;
+    transferUndoCancel.disabled = false;
+    transferUndoOk.textContent = "重试刷新";
+    showUndoError(`转账已撤销，但账户列表刷新失败：${errorText(error)}`);
+    return;
+  }
+  undoingTransfer = false;
+  undoTransfer = null;
+  undoResult = null;
+  transferUndoDialog.close();
+  showStatus("已撤销内部转账，两侧快照已标记为已撤销");
 });
 
 /* ---------- purposes ---------- */

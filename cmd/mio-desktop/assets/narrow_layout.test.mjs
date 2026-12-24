@@ -112,6 +112,20 @@ test("accounts, grants, efund holdings, loan schedule and content adapt in narro
   assert.match(manageRow, /"\. tags edit"/);
   assert.match(ruleIn(narrow, "#accounts-view .manage-toolbar .hint"), /display:\s*none;/);
 
+  assert.match(narrow, /#accounts-view #transfer-dialog[\s\S]*margin:\s*auto;/);
+  assert.match(ruleIn(narrow, "#accounts-view .transfers-table"), /display:\s*block;/);
+  assert.match(ruleIn(narrow, "#accounts-view .transfers-table thead"), /display:\s*none;/);
+  const transferRow = ruleIn(narrow, "#accounts-view .transfers-table tbody tr");
+  assert.match(transferRow, /display:\s*grid;/);
+  assert.match(transferRow, /"route route"/);
+  assert.match(transferRow, /"date amount"/);
+  assert.match(transferRow, /"status action"/);
+  assert.match(transferRow, /"note note"/);
+  assert.match(ruleIn(narrow, "#accounts-view .transfers-table td[data-label]::before"), /content:\s*attr\(data-label\);/);
+  for (const label of ["日期", "转出 → 转入", "金额", "状态", "备注", "操作"]) {
+    assert.match(app, new RegExp(`dataset\\.label = "${label}"`), `内部转账卡片缺少字段：${label}`);
+  }
+
   assert.match(ruleIn(narrow, ".grant-table-wrap"), /overflow:\s*visible;/);
   assert.match(ruleIn(narrow, "#settings-view .grant-table"), /display:\s*block;/);
   assert.match(ruleIn(narrow, "#settings-view .grant-table thead"), /display:\s*none;/);

@@ -47,6 +47,9 @@ type Holdings struct {
 	// TransferCents is the explicit 转入/转出 recorded on the latest snapshot,
 	// so lists can mark an account whose balance moved because of a transfer.
 	TransferCents int64 `json:"transfer_cents,omitempty"`
+	// SourceNote is the latest snapshot's source note, which names the
+	// counterpart account for an internal transfer.
+	SourceNote string `json:"source_note,omitempty"`
 }
 
 func (s *Service) Holdings(ctx context.Context, accountID string) ([]Holdings, error) {
@@ -85,6 +88,7 @@ func (s *Service) HoldingsInScope(ctx context.Context, accountID string, scope M
 			TotalCents:    sn.TotalCents(),
 			Items:         sn.Items,
 			TransferCents: sn.TransferCents,
+			SourceNote:    sn.SourceNote,
 		})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
@@ -318,6 +322,7 @@ type PendingReview struct {
 	// TransferCents is the pending snapshot's explicit 转入/转出, so the
 	// desktop review card can show it before it is confirmed.
 	TransferCents int64     `json:"transfer_cents,omitempty"`
+	SourceNote    string    `json:"source_note,omitempty"`
 	Diff          Diff      `json:"diff"`
 	Anomalies     []Anomaly `json:"anomalies"`
 }
@@ -359,6 +364,7 @@ func (s *Service) PendingReview(ctx context.Context) ([]PendingReview, error) {
 			AsOf:          snapshot.AsOf,
 			Source:        snapshot.Source,
 			TransferCents: snapshot.TransferCents,
+			SourceNote:    snapshot.SourceNote,
 			Diff:          ComputeDiff(prev, snapshot),
 			Anomalies:     anomalies,
 		})
