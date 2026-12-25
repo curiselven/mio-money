@@ -118,7 +118,7 @@ func TestMCPReadOnlyIndexHistory(t *testing.T) {
 		history bool
 		want    bool
 	}{{false, false}, {true, true}} {
-		server := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, tc.history, true, true)
+		server := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, tc.history, true, true, true)
 		a, b := sdk.NewInMemoryTransports()
 		if _, err := server.Connect(ctx, a, nil); err != nil {
 			t.Fatal(err)

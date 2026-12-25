@@ -79,6 +79,38 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | created_at | datetime | 创建时间 |
 | undone_at | datetime | `undo_transfer` 撤销时间，未撤销时省略 |
 
+### recurring plan（周期计划）
+迁移 0031 的 `recurring_plans` 表保存规则，`recurring_plan_runs` 保存每月执行记录。计划只描述规则，不直接写快照或转账；每次生成的结果单独保存在运行记录和对应的快照/转账里，编辑或删除计划不会改动已经生成的历史。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | string | 系统生成，`rpl_` 开头 |
+| name | string | 计划名称，最多 100 字 |
+| kind | enum | `transfer`（内部转账）或 `deposit`（单账户缴存转入） |
+| from_account_id / from_account_name | string | 转出账户，仅 `transfer` 计划有 |
+| to_account_id / to_account_name | string | 转入账户；`deposit` 计划为入账账户 |
+| amount_cents | int64 | 每月正整数分 |
+| day_of_month | int | 每月执行日，1–28（保证每个月都存在） |
+| start_month | string | 起始月 `YYYY-MM`，默认创建时的下一个月 |
+| active | bool | 是否启用；暂停不生成未来月份，恢复只补从未执行过的到期月份 |
+| note | string | 备注，可空，最多 200 字 |
+| created_at / updated_at | datetime | 创建、修改时间 |
+| last_run_status / last_run_month / last_run_as_of | string | 最近一条执行记录的推导状态、月份和日期；没有执行记录时省略 |
+
+**执行记录（recurring_plan_runs）**
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| id | string | 系统生成，`rpr_` 开头 |
+| plan_id | string | 所属计划 id；不设外键，删除计划后记录仍保留 |
+| plan_name / kind / amount_cents | string / enum / int64 | 生成时复制的计划快照，计划改名或改金额后历史不变 |
+| month | string | 归属月 `YYYY-MM`；同一计划同一月份唯一 |
+| as_of | date | 生成的快照日期，等于当月 `day_of_month` |
+| status | enum | 读取时推导：`pending` / `confirmed` / `undone` / `rejected` / `partial`；`skipped` 和 `failed` 保持落库状态 |
+| reason | string | `skipped` 或 `failed` 的原因 |
+| transfer_id / snapshot_id | string | 关联的内部转账或生成的快照，二者最多一个 |
+| created_at | datetime | 记录时间 |
+
 ### 长赢计划账户（plan account）
 长赢不再另建一套「计划 / 品种」列表：一个现有账户（例如且慢下的长赢-150、长赢-S）就是一个计划。目标、手填份数和外部关联都按「账户 + 基金代码」存，与快照解耦。
 
@@ -96,11 +128,11 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 
 ## 桌面自启与 HTTP 模式
 
-| 入口 | 工具与数据库 | 启动时贷款同步 |
-|---|---|---|
-| Mio 桌面自启 | 完整读写工具集，共用桌面的数据库和异常阈值 | 桌面启动入口执行一次 |
-| `mio`（stdio）或 `mio --http` | 完整读写工具集 | CLI 启动入口执行一次 |
-| `mio --http --read-only` | SQLite 只读连接，开放资产查询和已启用的文库查询 | 跳过 |
+| 入口 | 工具与数据库 | 启动时贷款同步 | 周期计划执行 |
+|---|---|---|---|
+| Mio 桌面自启 | 完整读写工具集，共用桌面的数据库和异常阈值 | 桌面启动入口执行一次 | 桌面启动时执行一次，之后每 30 分钟检查一次；也可调用 `run_due_recurring_plans` 立即执行 |
+| `mio`（stdio）或 `mio --http` | 完整读写工具集 | CLI 启动入口执行一次 | 不在启动时自动执行；用 `mio --recurring-sync` 或 MCP 的 `run_due_recurring_plans` 触发 |
+| `mio --http --read-only` | SQLite 只读连接，开放资产查询和已启用的文库查询 | 跳过 | 跳过 |
 
 桌面默认在后台监听 `127.0.0.1:7420`。设置里的「启动时自动开启 MCP」只影响下次启动：关闭时写入数据库同目录的 `mcp-autostart.disabled`，本次启动的服务继续运行，已建立的授权也不会被撤销；重新开启会在下次启动时删除该标记。桌面自启服务的空闲会话在 30 分钟后过期。
 
@@ -159,6 +191,12 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `submit_cash_flows(source, items)` | 写入家庭收入、支出和内部转账，`items` 每项为 `{month, occurred_on?, member, direction, category, amount_cents, note?}`；整批（最多 500 条）校验通过后才写入，任一条不合法则一条都不写。返回 `{"created": [...], "count": n}` |
 | `update_cash_flow(id, ...)` | 替换一条收支记录的可编辑字段，校验规则同 `submit_cash_flows`；id 不存在时明确报错 |
 | `delete_cash_flow(id)` | 删除一条收支记录；id 不存在时明确报错。返回 `{"id": ..., "deleted": true}` |
+| `create_recurring_plan(name, kind, from_account_id?, to_account_id, amount_cents, day_of_month, start_month?, note?)` | 新建每月固定日执行的周期计划；`kind` 为 `transfer`（需要转出和转入账户）或 `deposit`（只需入账账户）。创建时不写快照，返回计划 |
+| `update_recurring_plan(plan_id, name?, amount_cents?, day_of_month?, start_month?, note?, active?)` | 修改规则或启停；省略的字段保持不变，`note` 传空字符串可清除。只影响还没有执行记录的月份，已生成的历史不重算；返回更新后的计划 |
+| `delete_recurring_plan(plan_id)` | 只删除规则，保留已生成的执行记录、快照和转账；返回 `{"id": ..., "deleted": true}` |
+| `run_due_recurring_plans()` | 立即检查并生成所有到期且从未执行过的月份；返回 `as_of`、`generated`、`confirmed`、`pending`、`skipped`、`failed` 和逐项 `items`。可重复调用，已有任何执行记录的月份不会重生成 |
+| `undo_recurring_run(run_id)` | 撤销一期生成结果：转账沿用 `undo_transfer` 规则，缴存沿用快照撤销规则；撤销后该月不会自动重生成。跳过或失败记录没有可撤销对象，会明确报错 |
+| `skip_recurring_month(plan_id, month?)` | 手动把某一月标为跳过，不生成快照或转账；`month` 省略取当前月，必须不早于 `start_month` 且当月尚无执行记录。返回跳过的执行记录 |
 
 #### 确认与拒绝的幂等语义
 
@@ -189,6 +227,8 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `explain_change(from, to?, exclude_real_estate?)` | 解释两个日期之间的净资产变化，按账户和持仓拆分现金、份额流向和价格影响。`from` 必填。区间内首次出现快照的账户标记 `onboarded`，其金额另计为 `onboarding_cents`，`comparable_change_cents` 已剔除。另返回 `transfer_cents`（区间内记录的转入/转出合计）和 `market_change_cents`（同口径变化减去转入/转出） |
 | `list_pending()` | `snapshots` 为待确认快照，`purpose_changes` 为待确认用途变更 |
 | `list_transfers(limit?)` | 最近内部转账，按创建时间倒序；每行带 id、as_of、转出/转入账户 id 与名称、amount_cents、note、推导的 status、两份快照 id、created_at 和可选的 undone_at。`limit` 默认 20、最大 100；`transfers` 为数组。只在完成迁移 0030 的库上提供 |
+| `list_recurring_plans()` | 全部周期计划，每行带规则字段、账户名称和最近一次执行摘要（`last_run_status` / `last_run_month` / `last_run_as_of`）；返回 `{"plans": [...]}`。只在完成迁移 0031 的库上提供 |
+| `list_recurring_runs(plan_id?, limit?)` | 周期计划执行记录，按月份倒序；可按 `plan_id` 过滤，`limit` 默认 20、最大 100。每行带复制下来的计划名称、类型和金额、月份、日期、推导状态、跳过/失败原因和关联的转账或快照 id；返回 `{"runs": [...]}`。只在完成迁移 0031 的库上提供 |
 | `get_purpose_progress(purpose_id?)` | 按用途查询合计、目标、完成百分比。省略 ID 返回全部用途，包括余额为零的用途 |
 | `get_loan(account_id, schedule?)` | 贷款条款（含 `terms.day_count`）+ 当前剩余本金、剩余期数、下期月供/本金/利息、剩余总利息；`schedule:true` 返回未来全部期次 |
 | `get_loan_history(account_id, from?, to?, schedule?)` | 返回 `history.day_count`。完整历史计划的当前状态（含已还本金/利息/合计/提前还款合计）与每期明细；`from`/`to` 按期号（1 起）切片，`schedule:true` 返回全部 |
@@ -334,6 +374,172 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `create_transfer` 和 `undo_transfer` 只在可写服务中提供。`list_transfers` 只在完成迁移 0030 的数据库上暴露（只读服务按 schema 版本控制），迁移 0029 及更早的库仍可查询原有工具，需先启动桌面或可写 CLI 完成迁移。导出格式随迁移 0030 升到 13，详见 [备份、恢复与导出](backup.md#导出数据)。
 
+#### 周期计划（recurring plans）
+
+桌面「账户管理 → 周期计划」、MCP 的 `create_recurring_plan` / `update_recurring_plan` / `run_due_recurring_plans` 等工具共用同一套领域服务。计划在每月 `day_of_month`（1–28）从 `start_month` 起执行一次：
+
+- `kind: "transfer"`：从 `from_account_id` 向 `to_account_id` 转 `amount_cents`，内部复用 `create_transfer`，一次写两份快照和一条转账，净资产不变。账户规则与 `create_transfer` 相同（未归档、CNY、没有下级组合和贷款计划），两侧不能相同。
+- `kind: "deposit"`：向 `to_account_id` 记一笔缴存，只写一份快照，`transfer_cents = +amount_cents`，余额按转入规则增加：无份额持仓按市值比例增加并保持原比例（尾差按最大余数分配，合计严格等于金额），否则加到现金；持有带份额的基金/股票又没有现金余额时失败并记录原因。`from_account_id` 必须省略。
+- 名称最多 100 字，`note` 最多 200 字；金额为正整数分，上限 `1000000000000`；`start_month` 为 `2000-01` 到 `2100-12`，省略时取创建时的下一个月。创建计划不写任何快照，等到期后由同步生成。
+
+**到期判定与补生成**
+
+`run_due_recurring_plans` 以当前本地日期为 `today`，对每个 `active` 计划检查从 `start_month` 到当前月的每个月：
+
+1. 该月 `day_of_month` 拼出的日期不晚于 `today`（`day_of_month <= 当月天数` 由 1–28 的范围保证）；
+2. 该计划在这个月还没有任何执行记录（`UNIQUE(plan_id, month)`）。
+
+满足条件的月份按「月份从旧到新」生成，同一个月内按 `day_of_month` 从小到大、再按计划创建时间、id 排序，所以同一账户同一天的多条计划逐笔级联（后一条以上一条生成的同日快照为基准），较晚月份也建立在较早月份生成的余额之上。`start_month` 可以早于当前月，会按上述顺序补齐所有从未执行过的到期月份；一次检查最多回溯 600 个月。`today` 早于 `start_month` 或没有到期月份时返回空 `items`。
+
+**执行时机**
+
+- 桌面端在启动时执行一次（在打开窗口前），之后每 30 分钟检查一次，跨过午夜后由下一次检查补上当天到期的月份；窗口重新获得焦点或从后台恢复时自动重新加载当前页数据，新建、编辑、撤销等写操作后也会重新加载。
+- `mio --recurring-sync` 执行一次并把与 `run_due_recurring_plans` 相同的 JSON 摘要写到标准输出后退出；与 `--read-only` 互斥。`mio` 的 stdio / `--http` 正常启动不自动执行周期计划（与贷款同步不同）。
+- MCP 的 `run_due_recurring_plans` 可随时立即检查。
+
+**冲突与跳过规则**
+
+每一期在写入前先检查涉及的每个账户（转出侧和转入侧，缴存只看入账账户）：
+
+- 该账户在到期日 `due` 及之前没有已确认快照 → 本期记为 `skipped`，原因写明「账户「…」在 YYYY-MM-DD 及之前没有已确认快照」；
+- 该账户最新的已确认快照日期晚于 `due` → 本期记为 `skipped`，原因写明「账户「…」已有更晚的已确认快照 YYYY-MM-DD（晚于周期日 YYYY-MM-DD）」。
+
+跳过时只写一条 `status: skipped` 的执行记录和原因，不写快照、转账，也不覆盖或强制改写任何已有快照；其他计划、其他月份和同一计划的其他到期月份继续处理，不受影响。到期日当天已有的已确认快照（包括同日更早生成的其他周期计划）视为可用基准并继续级联，只有更晚日期的快照才算冲突。事务内若发现基准快照被并发修改（`ErrTransferConflict`），该期同样记为 `skipped`，原因「基础快照在记录过程中发生变化」。其他写入失败（例如转出侧现金不足、带份额持仓无法转入）记为 `failed` 并保存错误原因，不中断其他月份。
+
+**幂等与状态**
+
+- 同一计划同一月份唯一：`recurring_plan_runs` 的 `UNIQUE(plan_id, month)` 加上「检查是否存在 + 写结果」在同一事务里完成，任何已有执行记录（`confirmed`、`pending`、`skipped`、`failed`、`undone`、`rejected`、`partial`）都会阻止该月再次生成。重复调用 `run_due_recurring_plans` 或 `--recurring-sync` 是空操作，不重复写快照；并发同步只有一方成功，另一方按已存在跳过。
+- 执行记录与生成的转账/快照在同一事务写入；转账通过 `InsertTransferWithRun` 写入，缴存通过 `InsertRecurringSnapshot` 写入（同时校验基准快照仍是当前最新已确认快照），不会出现「有记录没快照」或「有快照没记录」。
+- 关联了 `transfer_id` 或 `snapshot_id` 的执行记录在读取时按转账或快照当前状态推导：转账沿用 pending / confirmed / undone / rejected / partial，缴存为 pending / confirmed / undone / rejected。因此确认、拒绝或撤销对应快照后，`list_recurring_runs` 和计划的 `last_run_status` 立即反映；`skipped` 和 `failed` 保留落库状态。
+- 生成的快照沿用现有确认开关：默认直接 `confirmed`；开启「大额变动需要确认」后，缴存快照为 `pending`，转账两侧都是 `pending`，需要分别 `confirm_snapshot`。待确认的执行记录同样计入 `generated` 并计入 `pending`，且已经占用该月份，不会因再次同步而重新生成。周期生成的转账、缴存快照在桌面总览/待确认里和其他转账/快照一样展示，来源备注为「周期计划：{计划名}」并附带计划备注（截断到 200 字）。
+
+**暂停、恢复与编辑**
+
+- `active: false`（暂停）后不再生成任何新月份，已生成的快照、转账和执行记录不受影响；暂停期间到期的月份不会在暂停时写入任何记录。
+- 重新启用（`active: true`）时只补齐「到期且从未有过执行记录」的月份；暂停期间被手动跳过、或曾失败、已撤销、已拒绝的月份都不会自动重生成。
+- `update_recurring_plan` 可改名称、金额、每月日、起始月、备注和启停，只影响还没有执行记录的月份；已生成的执行记录保留当时的 `plan_name` / `kind` / `amount_cents`，历史快照和转账不重算。把 `start_month` 改早会补生成此前从未执行过的到期月份；改晚不会删除已有历史。计划的类型（`transfer` / `deposit`）和账户在创建后不可修改，需要换账户请新建计划。
+- `delete_recurring_plan` 只删除规则，执行记录（含复制的计划名、类型、金额）、生成的快照和转账全部保留，未来月份不再生成。
+- `skip_recurring_month` 把某一月标为 `skipped`（原因「手动跳过本月」）：`month` 省略取当前月，必须不早于 `start_month`、计划处于启用状态且该月尚无执行记录；跳过后的月份不会自动重生成，也不会再生成快照。
+
+**撤销边界**
+
+`undo_recurring_run(run_id)` 只撤销一期已生成的结果，并沿用各自既有规则：
+
+- 转账期：等同 `undo_transfer`，要求生成的两份快照都是 `confirmed` 且各自仍是账户最新已确认快照；同事务把两份快照标为 `undone`、记录 `transfers.undone_at`、把执行记录标为 `undone` 并记审计。任一侧有更晚的已确认快照、处于 `pending` / `partial` / `rejected` / `undone` 时拒绝并说明原因。
+- 缴存期：要求生成的快照是 `confirmed` 且仍是该账户最新已确认快照；同事务把快照标为 `undone`、执行记录标为 `undone` 并记 `undo` 审计。待确认（`pending`）需先确认或拒绝，有更新快照需先撤销更新的快照。
+- `skipped`、`failed` 记录没有可撤销对象，调用会明确报错；已 `undone` 的记录不能重复撤销。撤销后的月份保留 `undone` 记录，不会自动重新生成；需要再次记录时只能手工转账/提交快照或新建计划。
+
+**输入与输出示例**
+
+创建缴存计划：
+
+```json
+{
+  "name": "公积金缴存",
+  "kind": "deposit",
+  "to_account_id": "acc_fund",
+  "amount_cents": 425000,
+  "day_of_month": 22,
+  "start_month": "2026-12",
+  "note": "每月缴存"
+}
+```
+
+返回：
+
+```json
+{
+  "id": "rpl_...",
+  "name": "公积金缴存",
+  "kind": "deposit",
+  "to_account_id": "acc_fund",
+  "to_account_name": "公积金",
+  "amount_cents": 425000,
+  "day_of_month": 22,
+  "start_month": "2026-12",
+  "active": true,
+  "note": "每月缴存",
+  "created_at": "2026-12-25T02:00:00Z",
+  "updated_at": "2026-12-25T02:00:00Z"
+}
+```
+
+创建内部转账计划（`{"name":"招行转秋宝","kind":"transfer","from_account_id":"acc_cmb","to_account_id":"acc_qb","amount_cents":300000,"day_of_month":20,"start_month":"2026-12"}`）后调用 `run_due_recurring_plans`，假设当天是 2026-12-25，两份计划都已到期且账户在到期日及之前都有已确认快照：
+
+```json
+{
+  "as_of": "2026-12-25",
+  "generated": 2,
+  "confirmed": 2,
+  "pending": 0,
+  "skipped": 0,
+  "failed": 0,
+  "items": [
+    {
+      "plan_id": "rpl_...",
+      "plan_name": "招行转秋宝",
+      "kind": "transfer",
+      "month": "2026-12",
+      "as_of": "2026-12-20",
+      "amount_cents": 300000,
+      "status": "confirmed",
+      "run_id": "rpr_...",
+      "transfer_id": "trf_..."
+    },
+    {
+      "plan_id": "rpl_...",
+      "plan_name": "公积金缴存",
+      "kind": "deposit",
+      "month": "2026-12",
+      "as_of": "2026-12-22",
+      "amount_cents": 425000,
+      "status": "confirmed",
+      "run_id": "rpr_...",
+      "snapshot_id": "snp_..."
+    }
+  ]
+}
+```
+
+`list_recurring_runs` 返回（`{"runs": [...]}`，按月份倒序；跳过和撤销行保留原因/关联 id）：
+
+```json
+{
+  "runs": [
+    {
+      "id": "rpr_...",
+      "plan_id": "rpl_...",
+      "plan_name": "公积金缴存",
+      "kind": "deposit",
+      "month": "2026-12",
+      "as_of": "2026-12-22",
+      "amount_cents": 425000,
+      "status": "confirmed",
+      "snapshot_id": "snp_...",
+      "created_at": "2026-12-22T02:00:00Z"
+    },
+    {
+      "id": "rpr_...",
+      "plan_id": "rpl_...",
+      "plan_name": "招行转秋宝",
+      "kind": "transfer",
+      "month": "2026-11",
+      "as_of": "2026-11-20",
+      "amount_cents": 300000,
+      "status": "skipped",
+      "reason": "账户「招行」已有更晚的已确认快照 2026-11-21（晚于周期日 2026-11-20）",
+      "created_at": "2026-12-25T02:00:00Z"
+    }
+  ]
+}
+```
+
+`undo_recurring_run` 返回更新后的执行记录（`status: "undone"`，保留 `transfer_id` 或 `snapshot_id`）；`skip_recurring_month` 返回新建的 `skipped` 记录；`update_recurring_plan` 返回更新后的计划（含最新 `last_run_status` 等）。
+
+**只读与旧库**
+
+`create_recurring_plan`、`update_recurring_plan`、`delete_recurring_plan`、`run_due_recurring_plans`、`undo_recurring_run` 和 `skip_recurring_month` 只在可写服务中提供。`list_recurring_plans` 和 `list_recurring_runs` 在完成迁移 0031 的数据库上暴露（只读服务按 schema 版本控制）；迁移 0030 及更早的库仍可查询原有工具，需先启动桌面或可写 CLI 完成迁移。导出格式随迁移 0031 升到 14，新增 `recurring_plans` 和 `recurring_plan_runs`，详见 [备份、恢复与导出](backup.md#导出数据)。
+
 ### 本地文库与内容待确认
 
 在桌面设置中开启「内容」并指定文库和扫描映射后，桌面、CLI 的 stdio 和 HTTP 模式都可以读取文章。可写服务提供下表七个工具，`--read-only` 提供其中五个查询工具。关闭模块后，全部 `content_*` 工具从列表消失，已有会话的调用也会被拒绝。资产开关控制桌面入口，资产工具沿用原有规则。
@@ -380,7 +586,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`，完成迁移 0030（`transfers`）后才暴露 `list_transfers`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0030 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`，0029 给 `snapshots` 增加 `transfer_cents`，0030 新增 `transfers`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow`、`delete_cash_flow`、`create_transfer` 和 `undo_transfer` 只在可写服务中提供。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`，完成迁移 0030（`transfers`）后才暴露 `list_transfers`，完成迁移 0031（`recurring_plans`、`recurring_plan_runs`）后才暴露 `list_recurring_plans` 和 `list_recurring_runs`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0031 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`，0029 给 `snapshots` 增加 `transfer_cents`，0030 新增 `transfers`，0031 新增 `recurring_plans` 和 `recurring_plan_runs`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow`、`delete_cash_flow`、`create_transfer`、`undo_transfer`、`create_recurring_plan`、`update_recurring_plan`、`delete_recurring_plan`、`run_due_recurring_plans`、`undo_recurring_run` 和 `skip_recurring_month` 只在可写服务中提供。
 
 ### 指数行情
 
@@ -577,6 +783,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 对落在利率调整当期的样本，会在原生效日 ±10 天（限制在该期 `prev < d <= cur`）和三种 `principal_rule` 中搜索，优先不改日期、其次用默认算法；多个样本按时间顺序处理，前一处修正会影响后面的余额。返回的建议通过 `set_loan_history` 由用户确认后写入。
 - `--loan-sync` 与可写入口的启动同步会按计划从首期补写已过扣款日的负债快照。
+- `mio --recurring-sync` 跑一次周期计划到期检查，按 JSON 输出与 `run_due_recurring_plans` 相同的摘要后退出；与 `--read-only` 互斥。桌面端启动时执行一次、之后每 30 分钟执行一次；`mio` 的 stdio / `--http` 正常启动不自动执行。
 
 ## 已定（2026-11-18）
 

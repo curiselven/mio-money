@@ -94,7 +94,7 @@ func TestMCPCashFlowsRoundTripAndReadOnlyGating(t *testing.T) {
 
 	// 只读服务只在迁移 0027 后暴露读取，且始终不暴露写入、编辑和删除。
 	for _, tc := range []struct{ cashFlows, want bool }{{false, false}, {true, true}} {
-		readOnly := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, tc.cashFlows, true)
+		readOnly := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, tc.cashFlows, true, true)
 		c, d := sdk.NewInMemoryTransports()
 		if _, err := readOnly.Connect(ctx, c, nil); err != nil {
 			t.Fatal(err)

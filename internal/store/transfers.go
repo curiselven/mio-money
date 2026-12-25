@@ -48,6 +48,16 @@ func scanTransfer(row rowScanner) (*domain.Transfer, error) {
 // latest confirmed snapshot on or before as_of is still the base the service
 // built from, so a concurrent write cannot leave a silently wrong balance.
 func (s *Store) InsertTransfer(ctx context.Context, t *domain.Transfer, fromSnapshot, toSnapshot *domain.Snapshot, fromBaseID, toBaseID string, entries []domain.AuditEntry) error {
+	return s.insertTransfer(ctx, t, fromSnapshot, toSnapshot, fromBaseID, toBaseID, entries, nil)
+}
+
+// InsertTransferWithRun writes the transfer, both snapshots and the recurring
+// plan run in the same transaction so a crash cannot duplicate the transfer.
+func (s *Store) InsertTransferWithRun(ctx context.Context, t *domain.Transfer, fromSnapshot, toSnapshot *domain.Snapshot, fromBaseID, toBaseID string, entries []domain.AuditEntry, run *domain.RecurringRun) error {
+	return s.insertTransfer(ctx, t, fromSnapshot, toSnapshot, fromBaseID, toBaseID, entries, run)
+}
+
+func (s *Store) insertTransfer(ctx context.Context, t *domain.Transfer, fromSnapshot, toSnapshot *domain.Snapshot, fromBaseID, toBaseID string, entries []domain.AuditEntry, run *domain.RecurringRun) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -76,6 +86,11 @@ func (s *Store) InsertTransfer(ctx context.Context, t *domain.Transfer, fromSnap
 		t.ID, t.AsOf, t.FromAccountID, t.ToAccountID, t.AmountCents, t.Note,
 		t.FromSnapshotID, t.ToSnapshotID, formatTime(t.CreatedAt), nullableTime(t.UndoneAt)); err != nil {
 		return err
+	}
+	if run != nil {
+		if err := insertRecurringRunTx(ctx, tx, run); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -150,6 +165,16 @@ func (s *Store) ListTransfers(ctx context.Context, limit int) ([]domain.Transfer
 // latest confirmed snapshot; if either moved on, nothing changes and ok is
 // false.
 func (s *Store) UndoTransfer(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []domain.AuditEntry) (bool, error) {
+	return s.undoTransfer(ctx, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID, at, entries, "")
+}
+
+// UndoTransferWithRun also marks the recurring run undone in the same
+// transaction when runID is non-empty.
+func (s *Store) UndoTransferWithRun(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []domain.AuditEntry, runID string) (bool, error) {
+	return s.undoTransfer(ctx, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID, at, entries, runID)
+}
+
+func (s *Store) undoTransfer(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []domain.AuditEntry, runID string) (bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -174,6 +199,19 @@ func (s *Store) UndoTransfer(ctx context.Context, transferID, fromAccountID, fro
 	}
 	if changed == 0 {
 		return false, nil
+	}
+	if runID != "" {
+		res, err = tx.ExecContext(ctx, `UPDATE recurring_plan_runs SET status = 'undone' WHERE id = ? AND status <> 'undone'`, runID)
+		if err != nil {
+			return false, err
+		}
+		changed, err = res.RowsAffected()
+		if err != nil {
+			return false, err
+		}
+		if changed == 0 {
+			return false, nil
+		}
 	}
 	for _, entry := range entries {
 		if err := insertAuditTx(ctx, tx, entry); err != nil {

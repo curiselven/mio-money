@@ -10,7 +10,7 @@
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" ./scripts/ui-preview/shoot.sh
 ```
 
-默认输出到当前目录的 `./shots`，尺寸 1280×900；`indexes-narrow`、`plans-narrow` 用 900×900，其余带 `-narrow` 后缀的截图用 960×768 窄窗口。截图覆盖首页、导入前后、账户列表与编辑、内部转账（含弹窗、成功结果、撤销确认和窄窗口弹窗）、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、选题、草稿、看板和文章预览、贷款计划与逐期对账，以及各主要页面 960×768 窄窗口重排。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
+默认输出到当前目录的 `./shots`，尺寸 1280×900；`indexes-narrow`、`plans-narrow` 用 900×900，其余带 `-narrow` 后缀的截图用 960×768 窄窗口。截图覆盖首页、导入前后、账户列表与编辑、内部转账（含弹窗、成功结果、撤销确认和窄窗口弹窗）、待确认、用途（含分配账户弹窗与移走后的刷新）、长赢份数（含按类别、按指数、外部关联展开和窄窗口）、收支（含空态、明细、添加弹窗、输入错误、成员筛选和删除确认）、设置（含备份列表与恢复确认弹窗）、收集箱、选题、草稿、看板和文章预览、贷款计划与逐期对账，以及各主要页面 960×768 窄窗口重排。截图还覆盖周期计划（列表、新建/编辑弹窗、跳过/撤销/删除确认和窄窗口卡片）。`home-green-up.png` 和 `indexes-green-up.png` 展示绿涨红跌，`home.png` 和 `indexes.png` 为默认的红涨绿跌。`home-content-off.png` 和 `settings-content-off.png` 展示关闭内容模块后的首页与设置。Chrome 按 `CHROME`、`google-chrome`、`chromium`、macOS Chrome 路径依次查找。
 
 模拟页面在目标内容渲染后设置 `data-preview-ready`；脚本检查同一次截图的页面标记，标记不符、PNG 缺失或小于 16 KiB 时删除该图。无头 Chrome 的虚拟时间截图偶发在模块加载完成前退出，脚本每页最多尝试八次，全部失败才计入最终错误。
 
@@ -43,6 +43,12 @@ python3 -m http.server 8765 --directory "$site"
 - `?page=accounts-transfer-done`（提交「示例现金 → 示例备用账户」¥2,000.00 后的结果提示、最近内部转账列表和账户金额刷新）
 - `?page=accounts-transfer-list`（只显示「最近内部转账」面板，查看已生效 / 待确认 / 已撤销三种状态、备注和撤销按钮）
 - `?page=accounts-transfer-undo`（对刚记录的转账点「撤销」，展示二次确认弹窗和撤销边界说明）
+- `?page=accounts-recurring`（账户管理页的周期计划区块：缴存/内部转账计划、启停开关、跳过/编辑/删除，以及下方已生效、已跳过、已撤销的执行记录）
+- `?page=accounts-recurring-new`（点「周期计划」打开新建弹窗，填好公积金缴存：缴存转入、入账账户、金额、每月 22 号、起始月和备注）
+- `?page=accounts-recurring-edit`（编辑已有转账计划：类型与账户锁定，改金额、日期、起始月和备注）
+- `?page=accounts-recurring-skip`（对本月还没有执行记录的计划点「跳过本月」，展示确认弹窗）
+- `?page=accounts-recurring-undo`（对已生效的缴存执行点「撤销」，展示二次确认弹窗和撤销边界说明）
+- `?page=accounts-recurring-delete`（删除已暂停计划的二次确认弹窗，说明历史快照和执行记录保留）
 - `?page=account-edit`（直接打开两列编辑弹窗，可查看分类与用途，默认保存用途后立即更新标签，在设置开启确认后可预览待确认流程）
 - `?page=cash-flows`（收支：区间卡片、每月收支、类别拆分和明细；含一笔给孩子的内部转账，演示它不计入收支和结余）
 - `?page=cash-flows-empty`（没有任何收支记录时的空状态与「添加记录」入口）

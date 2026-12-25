@@ -50,6 +50,8 @@ func TestToolsRoundTrip(t *testing.T) {
 		"submit_index_quotes", "get_index_quotes", "submit_index_history", "get_index_history", "set_index_code",
 		"submit_cash_flows", "list_cash_flows", "get_cash_flow_summary", "update_cash_flow", "delete_cash_flow",
 		"create_transfer", "list_transfers", "undo_transfer",
+		"list_recurring_plans", "create_recurring_plan", "update_recurring_plan", "delete_recurring_plan",
+		"run_due_recurring_plans", "list_recurring_runs", "undo_recurring_run", "skip_recurring_month",
 	}
 	if len(tools.Tools) != len(want) {
 		t.Fatalf("got %d tools, want %d", len(tools.Tools), len(want))

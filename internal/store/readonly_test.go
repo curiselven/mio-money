@@ -142,7 +142,7 @@ func TestReadOnlyAcceptsCashFlowsSchema(t *testing.T) {
 
 // 只读 CLI 接受含 transfers 的迁移 0030，也继续接受迁移 0029。
 func TestReadOnlyAcceptsTransfersSchema(t *testing.T) {
-	for _, version := range []int{SnapshotTransferSchemaVersion, TransfersSchemaVersion} {
+	for _, version := range []int{SnapshotTransferSchemaVersion, TransfersSchemaVersion, RecurringPlansSchemaVersion} {
 		st, err := OpenReadOnly(writeSchemaDB(t, version, true))
 		if err != nil {
 			t.Fatal(err)

@@ -12,7 +12,7 @@ import (
 const ExportFormat = "mio-money-export"
 
 // ExportFormatVersion is bumped when the document shape changes.
-const ExportFormatVersion = 13
+const ExportFormatVersion = 14
 
 // ExportDocument is a portable snapshot of the financial data. Content,
 // preferences, pending change previews, tokens and the audit log are
@@ -39,6 +39,8 @@ type ExportDocument struct {
 	IndexCodes         []domain.IndexCode       `json:"index_codes"`
 	CashFlows          []domain.CashFlow        `json:"cash_flows"`
 	Transfers          []domain.Transfer        `json:"transfers"`
+	RecurringPlans     []domain.RecurringPlan   `json:"recurring_plans"`
+	RecurringPlanRuns  []domain.RecurringRun    `json:"recurring_plan_runs"`
 }
 
 // ExportData reads every exported table in one read transaction so the document
@@ -71,6 +73,8 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 		IndexCodes:         []domain.IndexCode{},
 		CashFlows:          []domain.CashFlow{},
 		Transfers:          []domain.Transfer{},
+		RecurringPlans:     []domain.RecurringPlan{},
+		RecurringPlanRuns:  []domain.RecurringRun{},
 	}
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_version`).
 		Scan(&doc.SchemaVersion); err != nil {
@@ -389,6 +393,44 @@ func (s *Store) ExportData(ctx context.Context) (*ExportDocument, error) {
 				return nil, err
 			}
 			doc.Transfers = append(doc.Transfers, *transfer)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+	}
+
+	if doc.SchemaVersion >= RecurringPlansSchemaVersion {
+		rows, err = tx.QueryContext(ctx, `SELECT `+recurringPlanColumns+recurringPlanFrom+` ORDER BY p.created_at, p.id`)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			plan, err := scanRecurringPlan(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			doc.RecurringPlans = append(doc.RecurringPlans, *plan)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		rows.Close()
+
+		rows, err = tx.QueryContext(ctx, `SELECT `+recurringRunColumns+recurringRunFrom+` ORDER BY r.month, r.created_at, r.id`)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			run, err := scanRecurringRun(rows)
+			if err != nil {
+				rows.Close()
+				return nil, err
+			}
+			doc.RecurringPlanRuns = append(doc.RecurringPlanRuns, *run)
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()

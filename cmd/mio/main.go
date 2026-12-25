@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"io"
 	"log"
 	"net"
 	"os"
@@ -47,14 +48,15 @@ func main() {
 	allow := flag.String("allow", httpserver.DefaultAllow, "comma-separated CIDRs allowed to connect")
 	sessionIdle := flag.Duration("session-idle", httpserver.DefaultSessionIdle, "expire idle HTTP MCP sessions after this duration")
 	loanSync := flag.Bool("loan-sync", false, "generate loan snapshots for elapsed payment dates, print a JSON summary and exit")
+	recurringSync := flag.Bool("recurring-sync", false, "generate due recurring plan snapshots, print a JSON summary and exit")
 	flag.Parse()
 
 	if *maxChange < 0 {
 		log.Fatal("--max-change must be >= 0")
 	}
 	if *readOnly {
-		if !*httpMode || *loanSync || *allow != httpserver.DefaultAllow || *sessionIdle != httpserver.DefaultSessionIdle {
-			log.Fatal("--read-only requires --http, loopback access and 30m session idle, and cannot run loan sync")
+		if !*httpMode || *loanSync || *recurringSync || *allow != httpserver.DefaultAllow || *sessionIdle != httpserver.DefaultSessionIdle {
+			log.Fatal("--read-only requires --http, loopback access and 30m session idle, and cannot run loan sync or recurring sync")
 		}
 		token, err := httpserver.ReadToken(*dbPath)
 		if err != nil {
@@ -102,6 +104,12 @@ func main() {
 		}
 		return
 	}
+	if *recurringSync {
+		if err := writeRecurringSync(context.Background(), svc, time.Now().Format("2006-01-02"), os.Stdout); err != nil {
+			log.Fatalf("recurring sync: %v", err)
+		}
+		return
+	}
 	if result, err := svc.SyncLoans(context.Background(), time.Now().Format("2006-01-02"), ""); err != nil {
 		log.Printf("loan sync: %v", err)
 	} else if result.Created > 0 {
@@ -124,4 +132,16 @@ func main() {
 	if err := mioserver.NewServer(svc, st).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("mcp server: %v", err)
 	}
+}
+
+// writeRecurringSync runs the due check once and writes the JSON summary used
+// by --recurring-sync.
+func writeRecurringSync(ctx context.Context, svc *domain.Service, today string, out io.Writer) error {
+	result, err := svc.SyncRecurringPlans(ctx, today)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(result)
 }

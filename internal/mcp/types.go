@@ -320,3 +320,55 @@ type ListTransfersOutput struct {
 type TransferIDInput struct {
 	TransferID string `json:"transfer_id" jsonschema:"transfer id to undo"`
 }
+
+type CreateRecurringPlanInput struct {
+	Name          string `json:"name" jsonschema:"plan name, required"`
+	Kind          string `json:"kind" jsonschema:"transfer (internal transfer from from_account_id to to_account_id) or deposit (single-account deposit into to_account_id)"`
+	FromAccountID string `json:"from_account_id,omitempty" jsonschema:"outgoing account id; required for transfer, omit for deposit"`
+	ToAccountID   string `json:"to_account_id" jsonschema:"incoming account id for transfer, or the credited account for deposit"`
+	AmountCents   int64  `json:"amount_cents" jsonschema:"amount moved each month in positive integer cents"`
+	DayOfMonth    int    `json:"day_of_month" jsonschema:"day of each month, 1-28"`
+	StartMonth    string `json:"start_month,omitempty" jsonschema:"first month YYYY-MM; defaults to next month when omitted"`
+	Note          string `json:"note,omitempty" jsonschema:"optional note, at most 200 characters"`
+}
+
+type UpdateRecurringPlanInput struct {
+	PlanID      string  `json:"plan_id" jsonschema:"recurring plan id"`
+	Name        *string `json:"name,omitempty" jsonschema:"new name; omit to keep the current one"`
+	AmountCents *int64  `json:"amount_cents,omitempty" jsonschema:"new monthly amount in positive integer cents; omit to keep the current one"`
+	DayOfMonth  *int    `json:"day_of_month,omitempty" jsonschema:"new day of month 1-28; omit to keep the current one"`
+	StartMonth  *string `json:"start_month,omitempty" jsonschema:"new first month YYYY-MM; omit to keep the current one"`
+	Note        *string `json:"note,omitempty" jsonschema:"new note, at most 200 characters; pass an empty string to clear it"`
+	Active      *bool   `json:"active,omitempty" jsonschema:"true to enable future months, false to pause; omit to keep the current state"`
+}
+
+type PlanIDInput struct {
+	PlanID string `json:"plan_id" jsonschema:"recurring plan id"`
+}
+
+type DeleteRecurringPlanOutput struct {
+	ID      string `json:"id"`
+	Deleted bool   `json:"deleted"`
+}
+
+type ListRecurringPlansOutput struct {
+	Plans []domain.RecurringPlan `json:"plans"`
+}
+
+type ListRecurringRunsInput struct {
+	PlanID string `json:"plan_id,omitempty" jsonschema:"optional recurring plan id; omit for every plan"`
+	Limit  int    `json:"limit,omitempty" jsonschema:"maximum rows, newest month first; default 20, capped at 100"`
+}
+
+type ListRecurringRunsOutput struct {
+	Runs []domain.RecurringRun `json:"runs"`
+}
+
+type RunIDInput struct {
+	RunID string `json:"run_id" jsonschema:"recurring run id to undo"`
+}
+
+type SkipRecurringMonthInput struct {
+	PlanID string `json:"plan_id" jsonschema:"recurring plan id"`
+	Month  string `json:"month,omitempty" jsonschema:"month YYYY-MM to skip; defaults to the current month"`
+}

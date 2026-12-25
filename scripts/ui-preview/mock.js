@@ -720,6 +720,75 @@
     },
   ];
 
+  const recurringPlans = [
+    {
+      id: "rpl_preview_01", name: "示例公积金缴存", kind: "deposit",
+      from_account_id: "", from_account_name: "", to_account_id: "acc_cash", to_account_name: "示例现金",
+      amount_cents: w(4250), day_of_month: 22, start_month: "2026-09", active: true, note: "每月缴存",
+      created_at: "2026-09-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z",
+    },
+    {
+      id: "rpl_preview_02", name: "示例稳钱定投", kind: "transfer",
+      from_account_id: "acc_cash", from_account_name: "示例现金",
+      to_account_id: "acc_new", to_account_name: "示例备用账户",
+      amount_cents: w(2000), day_of_month: 20, start_month: "2026-09", active: true, note: "",
+      created_at: "2026-09-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z",
+    },
+    {
+      id: "rpl_preview_03", name: "示例长钱定投", kind: "transfer",
+      from_account_id: "acc_cash", from_account_name: "示例现金",
+      to_account_id: "acc_fund_core", to_account_name: "示例组合C",
+      amount_cents: w(1000), day_of_month: 20, start_month: "2026-10", active: true, note: "",
+      created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z",
+    },
+    {
+      id: "rpl_preview_04", name: "示例海外长钱", kind: "transfer",
+      from_account_id: "acc_cash", from_account_name: "示例现金",
+      to_account_id: "acc_growth", to_account_name: "示例组合A",
+      amount_cents: w(1000), day_of_month: 20, start_month: "2026-11", active: false, note: "暂停中",
+      created_at: "2026-10-02T00:00:00Z", updated_at: "2026-10-02T00:00:00Z",
+    },
+  ];
+  const recurringRuns = [
+    {
+      id: "rpr_preview_01", plan_id: "rpl_preview_01", plan_name: "示例公积金缴存", kind: "deposit",
+      month: "2026-10", as_of: "2026-10-22", amount_cents: w(4250), status: "confirmed",
+      snapshot_id: "snp_rpr_preview_01", created_at: "2026-10-22T02:00:00Z",
+    },
+    {
+      id: "rpr_preview_02", plan_id: "rpl_preview_02", plan_name: "示例稳钱定投", kind: "transfer",
+      month: "2026-10", as_of: "2026-10-20", amount_cents: w(2000), status: "confirmed",
+      transfer_id: "trf_preview_01", created_at: "2026-10-20T02:00:00Z",
+    },
+    {
+      id: "rpr_preview_03", plan_id: "rpl_preview_02", plan_name: "示例稳钱定投", kind: "transfer",
+      month: "2026-09", as_of: "2026-09-20", amount_cents: w(2000), status: "skipped",
+      reason: "账户「示例现金」已有更晚的已确认快照 2026-09-21（晚于周期日 2026-09-20）",
+      created_at: "2026-09-25T02:00:00Z",
+    },
+    {
+      id: "rpr_preview_04", plan_id: "rpl_preview_01", plan_name: "示例公积金缴存", kind: "deposit",
+      month: "2026-09", as_of: "2026-09-22", amount_cents: w(4250), status: "undone",
+      snapshot_id: "snp_rpr_preview_04", created_at: "2026-09-22T02:00:00Z",
+    },
+  ];
+  function recurringPlanView(plan) {
+    const runs = recurringRuns
+      .filter((run) => run.plan_id === plan.id)
+      .sort((a, b) => (a.month === b.month ? String(b.created_at).localeCompare(String(a.created_at)) : (a.month < b.month ? 1 : -1)));
+    const latest = runs[0];
+    return {
+      ...plan,
+      last_run_status: latest?.status || "",
+      last_run_month: latest?.month || "",
+      last_run_as_of: latest?.as_of || "",
+    };
+  }
+  function recurringAccountName(id) {
+    const item = [...accountTree.accounts, ...accountTree.portfolios].find((account) => account.id === id);
+    return item?.name || "";
+  }
+
   function holding(seq, code, name, quantity, nav, cents, navDate = "2026-10-17") {
     return {
       seq,
@@ -2033,6 +2102,105 @@
             }
             return transfer;
           }
+          case "RecurringService.List":
+            return recurringPlans.map(recurringPlanView);
+          case "RecurringService.Runs": {
+            const [planID, limit] = args;
+            const rows = recurringRuns
+              .filter((run) => !planID || run.plan_id === planID)
+              .slice()
+              .sort((a, b) => (a.month === b.month
+                ? String(b.created_at).localeCompare(String(a.created_at))
+                : (a.month < b.month ? 1 : -1)));
+            return rows.slice(0, Number(limit) || 30);
+          }
+          case "RecurringService.Save": {
+            const input = args[0] || {};
+            const name = String(input.name || "").trim();
+            if (!name) throw new Error("name 不能为空");
+            if (!["transfer", "deposit"].includes(input.kind)) throw new Error("kind 必须是 transfer 或 deposit");
+            if (!Number.isSafeInteger(input.amount_cents) || input.amount_cents <= 0) throw new Error("金额必须为正数（整数分）");
+            if (!Number.isInteger(input.day_of_month) || input.day_of_month < 1 || input.day_of_month > 28) throw new Error("每月日必须在 1 到 28 之间");
+            if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(input.start_month || ""))) throw new Error("start_month: 月份格式应为 YYYY-MM");
+            if (input.kind === "transfer") {
+              if (!input.from_account_id) throw new Error("from_account_id is required for transfer plans");
+              if (input.from_account_id === input.to_account_id) throw new Error("转出账户和转入账户不能相同");
+            } else if (input.from_account_id) {
+              throw new Error("deposit 计划不需要 from_account_id");
+            }
+            if (input.id) {
+              const plan = recurringPlans.find((item) => item.id === input.id);
+              if (!plan) throw new Error("周期计划不存在");
+              Object.assign(plan, {
+                name, amount_cents: input.amount_cents, day_of_month: input.day_of_month,
+                start_month: input.start_month, note: input.note || "", updated_at: "2026-10-18T12:00:00Z",
+              });
+              return recurringPlanView(plan);
+            }
+            const plan = {
+              id: `rpl_preview_${recurringPlans.length + 1}`,
+              name, kind: input.kind,
+              from_account_id: input.kind === "transfer" ? input.from_account_id : "",
+              from_account_name: input.kind === "transfer" ? recurringAccountName(input.from_account_id) : "",
+              to_account_id: input.to_account_id,
+              to_account_name: recurringAccountName(input.to_account_id),
+              amount_cents: input.amount_cents, day_of_month: input.day_of_month,
+              start_month: input.start_month, active: true, note: input.note || "",
+              created_at: "2026-10-18T12:00:00Z", updated_at: "2026-10-18T12:00:00Z",
+            };
+            recurringPlans.push(plan);
+            return recurringPlanView(plan);
+          }
+          case "RecurringService.SetActive": {
+            const [id, active] = args;
+            const plan = recurringPlans.find((item) => item.id === id);
+            if (!plan) throw new Error("周期计划不存在");
+            plan.active = Boolean(active);
+            plan.updated_at = "2026-10-18T12:00:00Z";
+            return recurringPlanView(plan);
+          }
+          case "RecurringService.Delete": {
+            const index = recurringPlans.findIndex((item) => item.id === args[0]);
+            if (index < 0) throw new Error("周期计划不存在");
+            recurringPlans.splice(index, 1);
+            return null;
+          }
+          case "RecurringService.SkipMonth": {
+            const [planID, rawMonth] = args;
+            const plan = recurringPlans.find((item) => item.id === planID);
+            if (!plan) throw new Error("周期计划不存在");
+            if (!plan.active) throw new Error("计划已暂停，不能跳过");
+            const month = rawMonth || "2026-10";
+            if (month < plan.start_month) throw new Error(`月份 ${month} 早于计划起始月 ${plan.start_month}`);
+            if (recurringRuns.some((run) => run.plan_id === planID && run.month === month)) {
+              throw new Error("该周期计划当月已有执行记录");
+            }
+            const run = {
+              id: `rpr_preview_${recurringRuns.length + 1}`,
+              plan_id: plan.id, plan_name: plan.name, kind: plan.kind,
+              month, as_of: `${month}-${String(plan.day_of_month).padStart(2, "0")}`,
+              amount_cents: plan.amount_cents, status: "skipped", reason: "手动跳过本月",
+              created_at: "2026-10-18T12:00:00Z",
+            };
+            recurringRuns.push(run);
+            return run;
+          }
+          case "RecurringService.UndoRun": {
+            const run = recurringRuns.find((item) => item.id === args[0]);
+            if (!run) throw new Error("周期执行记录不存在");
+            if (run.status === "undone") throw new Error("该周期执行已撤销，不能重复撤销");
+            if (!run.transfer_id && !run.snapshot_id) throw new Error("该执行记录没有可撤销的转账或快照");
+            if (run.status !== "confirmed") throw new Error("只有已确认且仍是账户最新已确认快照的周期执行才能撤销");
+            run.status = "undone";
+            if (run.transfer_id) {
+              const transfer = transfers.find((item) => item.id === run.transfer_id);
+              if (transfer) {
+                transfer.status = "undone";
+                transfer.undone_at = "2026-10-18T12:05:00Z";
+              }
+            }
+            return run;
+          }
           case "PurposeService.Pending":
             return purposeChanges;
           case "PurposeService.Submit": {
@@ -2595,6 +2763,46 @@
           for (const selector of [".family-members-panel", "#accounts-tree", "#accounts-view .manage-toolbar"]) {
             const panel = document.querySelector(selector);
             if (panel) panel.style.display = "none";
+          }
+        } else if (page.startsWith("accounts-recurring")) {
+          await waitFor(() => document.querySelector("#accounts-tree .manage-group")
+            && document.querySelector("#recurring-plan-rows tr")
+            && document.querySelector("#recurring-run-rows tr"));
+          if (page === "accounts-recurring") {
+            for (const selector of [".family-members-panel", "#accounts-tree", "#accounts-view .manage-toolbar", "#transfers-panel"]) {
+              const panel = document.querySelector(selector);
+              if (panel) panel.style.display = "none";
+            }
+          }
+          const dialog = document.getElementById("recurring-dialog");
+          const form = document.getElementById("recurring-form");
+          if (page === "accounts-recurring-new") {
+            document.getElementById("recurring-open").click();
+            await waitFor(() => dialog.open);
+            const set = (name, value) => {
+              const control = form.elements[name];
+              control.value = value;
+              control.dispatchEvent(new Event("change", { bubbles: true }));
+            };
+            set("name", "示例公积金缴存");
+            set("kind", "deposit");
+            set("to_account_id", "acc_cash");
+            set("amount", "4250.00");
+            set("day_of_month", "22");
+            set("start_month", "2026-11");
+            set("note", "每月缴存");
+          } else if (page === "accounts-recurring-edit") {
+            document.querySelector('#recurring-plan-rows [data-edit-recurring="rpl_preview_02"]').click();
+            await waitFor(() => dialog.open);
+          } else if (page === "accounts-recurring-skip") {
+            document.querySelector('#recurring-plan-rows [data-skip-recurring="rpl_preview_03"]').click();
+            await waitFor(() => document.getElementById("recurring-confirm-dialog").open);
+          } else if (page === "accounts-recurring-undo") {
+            document.querySelector('#recurring-run-rows [data-undo-recurring="rpr_preview_01"]').click();
+            await waitFor(() => document.getElementById("recurring-confirm-dialog").open);
+          } else if (page === "accounts-recurring-delete") {
+            document.querySelector('#recurring-plan-rows [data-delete-recurring="rpl_preview_04"]').click();
+            await waitFor(() => document.getElementById("recurring-confirm-dialog").open);
           }
         } else if (page === "accounts-transfer" || page === "accounts-transfer-done" || page === "accounts-transfer-undo") {
           await waitFor(() => document.querySelector("#accounts-tree .manage-group") && document.querySelector("#transfer-rows tr"));

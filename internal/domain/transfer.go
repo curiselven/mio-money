@@ -93,6 +93,13 @@ type CreateTransferInput struct {
 // net worth is unchanged. Both snapshots follow the database confirmation
 // switch: confirmed immediately by default, pending when confirmation is on.
 func (s *Service) CreateTransfer(ctx context.Context, in CreateTransferInput) (*Transfer, error) {
+	return s.createTransfer(ctx, in, nil)
+}
+
+// createTransfer is shared by the MCP/desktop path and recurring plans. When
+// run is non-nil the run row is written in the same transaction as the transfer
+// and its two snapshots, so a crash cannot leave a transfer without its run.
+func (s *Service) createTransfer(ctx context.Context, in CreateTransferInput, run *RecurringRun) (*Transfer, error) {
 	if strings.TrimSpace(in.FromAccountID) == "" {
 		return nil, errors.New("from_account_id is required")
 	}
@@ -119,11 +126,11 @@ func (s *Service) CreateTransfer(ctx context.Context, in CreateTransferInput) (*
 	if utf8.RuneCountInString(note) > maxTransferNote {
 		return nil, fmt.Errorf("备注最多 %d 字", maxTransferNote)
 	}
-	from, err := s.transferAccount(ctx, in.FromAccountID, "转出")
+	from, err := s.transferAccount(ctx, in.FromAccountID, "转出", "记录内部转账")
 	if err != nil {
 		return nil, err
 	}
-	to, err := s.transferAccount(ctx, in.ToAccountID, "转入")
+	to, err := s.transferAccount(ctx, in.ToAccountID, "转入", "记录内部转账")
 	if err != nil {
 		return nil, err
 	}
@@ -184,9 +191,16 @@ func (s *Service) CreateTransfer(ctx context.Context, in CreateTransferInput) (*
 		{Action: action, AccountID: from.ID, SnapshotID: fromSnap.ID, Detail: "内部转账 " + transferID, CreatedAt: now},
 		{Action: action, AccountID: to.ID, SnapshotID: toSnap.ID, Detail: "内部转账 " + transferID, CreatedAt: now},
 	}
-	if err := s.repo.InsertTransfer(ctx, transfer, fromSnap, toSnap, fromBase.ID, toBase.ID, entries); err != nil {
+	if run != nil {
+		run.TransferID = transfer.ID
+		run.Status = RecurringRunStatus(transfer.Status)
+		err = s.repo.InsertTransferWithRun(ctx, transfer, fromSnap, toSnap, fromBase.ID, toBase.ID, entries, run)
+	} else {
+		err = s.repo.InsertTransfer(ctx, transfer, fromSnap, toSnap, fromBase.ID, toBase.ID, entries)
+	}
+	if err != nil {
 		if errors.Is(err, ErrTransferConflict) {
-			return nil, fmt.Errorf("账户「%s」或「%s」的最新已确认快照在记录过程中发生变化，请重试", from.Name, to.Name)
+			return nil, fmt.Errorf("账户「%s」或「%s」的最新已确认快照在记录过程中发生变化，请重试: %w", from.Name, to.Name, err)
 		}
 		return nil, err
 	}
@@ -195,8 +209,8 @@ func (s *Service) CreateTransfer(ctx context.Context, in CreateTransferInput) (*
 
 // transferAccount checks that an account can take a transfer snapshot: it must
 // exist, be unarchived, have no child portfolios, be CNY and have no loan plan.
-func (s *Service) transferAccount(ctx context.Context, id, direction string) (*Account, error) {
-	account, err := s.writableAccount(ctx, id, "记录内部转账")
+func (s *Service) transferAccount(ctx context.Context, id, direction, action string) (*Account, error) {
+	account, err := s.writableAccount(ctx, id, action)
 	if err != nil {
 		return nil, err
 	}
@@ -450,6 +464,12 @@ func (s *Service) ListTransfers(ctx context.Context, limit int) ([]Transfer, err
 // are still confirmed and each is its account's latest confirmed snapshot. Both
 // snapshots become undone and undone_at is recorded in one transaction.
 func (s *Service) UndoTransfer(ctx context.Context, transferID string) (*Transfer, error) {
+	return s.undoTransfer(ctx, transferID, "")
+}
+
+// undoTransfer is shared by undo_transfer and undo_recurring_run. When runID is
+// non-empty the run row is marked undone in the same transaction.
+func (s *Service) undoTransfer(ctx context.Context, transferID, runID string) (*Transfer, error) {
 	transferID = strings.TrimSpace(transferID)
 	if transferID == "" {
 		return nil, errors.New("transfer_id is required")
@@ -493,7 +513,7 @@ func (s *Service) UndoTransfer(ctx context.Context, transferID string) (*Transfe
 		{Action: "undo", AccountID: transfer.FromAccountID, SnapshotID: fromSnap.ID, Detail: "撤销内部转账 " + transfer.ID, CreatedAt: now},
 		{Action: "undo", AccountID: transfer.ToAccountID, SnapshotID: toSnap.ID, Detail: "撤销内部转账 " + transfer.ID, CreatedAt: now},
 	}
-	ok, err := s.repo.UndoTransfer(ctx, transfer.ID, transfer.FromAccountID, fromSnap.ID, transfer.ToAccountID, toSnap.ID, now, entries)
+	ok, err := s.repo.UndoTransferWithRun(ctx, transfer.ID, transfer.FromAccountID, fromSnap.ID, transfer.ToAccountID, toSnap.ID, now, entries, runID)
 	if err != nil {
 		return nil, err
 	}

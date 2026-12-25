@@ -3,6 +3,7 @@ if (window.location.protocol === "wails:" || window.location.hostname === "wails
 }
 import { accountDetailChanges, accountEditValues, amountCents, defaultAccountType, defaultAccountOwner, accountOwnerNote, accountPortfolioView } from "./account_form.mjs";
 import { canUndoTransfer, transferAccountOptions, transferDateRange, transferFormRequest, transferRoute, transferStatusClass, transferStatusLabel, transferStatusTitle, transferSuccessMessage, transferUndoText } from "./transfers.mjs";
+import { canSkipRecurringMonth, canUndoRecurringRun, currentMonth, recurringDeleteText, recurringFormRequest, recurringFormValues, recurringKindLabel, recurringPlanRoute, recurringRunStatusClass, recurringRunStatusLabel, recurringRunStatusTitle, recurringSchedule, recurringSkipText, recurringUndoText } from "./recurring.mjs";
 import { overviewEmptyText, overviewScopeTabs, memberBreakdownRows, memberBreakdownVisible, resolveOverviewScope } from "./overview_scope.mjs";
 import { accountScopeEmptyText, accountScopeTabs, filterAccountTree, filterOverviewAccounts, resolveAccountScope } from "./account_scope.mjs";
 import { showLoanAction, accountGroupID, accountGroups, accountRows, allocationTotals, movedAccountOrder, hiddenZeroAccounts } from "./account_tree.mjs";
@@ -104,6 +105,26 @@ const transferUndoTextEl = document.getElementById("transfer-undo-text");
 const transferUndoError = document.getElementById("transfer-undo-error");
 const transferUndoOk = document.getElementById("transfer-undo-ok");
 const transferUndoCancel = document.getElementById("transfer-undo-cancel");
+const recurringOpen = document.getElementById("recurring-open");
+const recurringPlanRows = document.getElementById("recurring-plan-rows");
+const recurringPlansWrap = document.getElementById("recurring-plans-wrap");
+const recurringPlansEmpty = document.getElementById("recurring-plans-empty");
+const recurringRunRows = document.getElementById("recurring-run-rows");
+const recurringRunsWrap = document.getElementById("recurring-runs-wrap");
+const recurringRunsEmpty = document.getElementById("recurring-runs-empty");
+const recurringDialog = document.getElementById("recurring-dialog");
+const recurringForm = document.getElementById("recurring-form");
+const recurringDialogTitle = document.getElementById("recurring-dialog-title");
+const recurringDialogSub = document.getElementById("recurring-dialog-sub");
+const recurringFromField = document.getElementById("recurring-from-field");
+const recurringToLabel = document.getElementById("recurring-to-label");
+const recurringError = document.getElementById("recurring-error");
+const recurringConfirmDialog = document.getElementById("recurring-confirm-dialog");
+const recurringConfirmTitle = document.getElementById("recurring-confirm-title");
+const recurringConfirmText = document.getElementById("recurring-confirm-text");
+const recurringConfirmError = document.getElementById("recurring-confirm-error");
+const recurringConfirmOk = document.getElementById("recurring-confirm-ok");
+const recurringConfirmCancel = document.getElementById("recurring-confirm-cancel");
 const portfolioCreatePanel = document.getElementById("portfolio-create-panel");
 const accountEditPanel = document.getElementById("account-edit-panel");
 const accountCreateOpen = document.getElementById("account-create-open");
@@ -162,6 +183,16 @@ let efundRefreshError = "";
 let efundSaveTimer = 0;
 let accountTree = null;
 let transfers = [];
+let recurringPlans = [];
+let recurringRuns = [];
+let recurringEditing = null;
+let recurringResult = null;
+let savingRecurring = false;
+let recurringToggleBusy = false;
+let recurringConfirm = null;
+let recurringConfirmResult = null;
+let recurringConfirmBusy = false;
+let recurringConfirmTriggerID = "";
 let archiveArmed = false;
 let editTriggerID = "";
 let createdAccountID = "";
@@ -3716,9 +3747,10 @@ function showEditError(message) {
 }
 
 async function reloadAccounts() {
-  const [tree, overview, prefs, , recentTransfers] = await Promise.all([
+  const [tree, overview, prefs, , recentTransfers, planList, runList] = await Promise.all([
     call("AccountService.List"), call("OverviewService.Get", ""), call("PreferencesService.Get"), loadAccountLayout(),
     call("TransferService.List", 20),
+    call("RecurringService.List"), call("RecurringService.Runs", "", 30),
   ]);
   text("#purpose-help", prefs.confirm_large_changes ? "用途变更需在「待确认」中确认后生效。" : "保存后，用途变更直接生效。");
   setPendingCount(overview.pending_count);
@@ -3730,6 +3762,9 @@ async function reloadAccounts() {
   fillAccountOptions(accountTree);
   transfers = recentTransfers || [];
   renderTransfers();
+  recurringPlans = planList || [];
+  recurringRuns = runList || [];
+  renderRecurring();
   if (efundPreview && !efundBusy) {
     const token = efundPreview.token;
     try {
@@ -4292,6 +4327,402 @@ transferUndoOk.addEventListener("click", async () => {
   undoResult = null;
   transferUndoDialog.close();
   showStatus("已撤销内部转账，两侧快照已标记为已撤销");
+});
+
+/* ---------- recurring plans ---------- */
+
+function showRecurringError(message) {
+  recurringError.textContent = message;
+  recurringError.hidden = false;
+}
+
+function showRecurringConfirmError(message) {
+  recurringConfirmError.textContent = message;
+  recurringConfirmError.hidden = false;
+}
+
+function recurringCell(label, className = "") {
+  const cell = document.createElement("td");
+  if (className) cell.className = className;
+  cell.dataset.label = label;
+  return cell;
+}
+
+function renderRecurring() {
+  recurringPlanRows.replaceChildren();
+  const hasPlans = recurringPlans.length > 0;
+  recurringPlansWrap.hidden = !hasPlans;
+  recurringPlansEmpty.hidden = hasPlans;
+  for (const plan of recurringPlans) {
+    const row = document.createElement("tr");
+    row.dataset.recurringPlanId = plan.id;
+    const name = recurringCell("名称", "l");
+    const nameText = efundNode("span", "recurring-name", plan.name);
+    name.append(nameText);
+    if (plan.note) {
+      const note = efundNode("div", "account-date recurring-plan-note", plan.note);
+      note.title = plan.note;
+      name.append(note);
+    }
+    const kind = recurringCell("类型", "l");
+    kind.append(efundNode("span", "efund-tag muted-tag", recurringKindLabel(plan.kind)));
+    const route = recurringCell("转出 → 转入", "l");
+    route.append(efundNode("span", "transfer-route", recurringPlanRoute(plan)));
+    const amount = recurringCell("金额", "num");
+    amount.textContent = money(plan.amount_cents);
+    const day = recurringCell("每月", "l num");
+    day.textContent = recurringSchedule(plan);
+    const start = recurringCell("起始月", "l num");
+    start.textContent = plan.start_month;
+    const toggle = recurringCell("启用", "recurring-toggle-cell");
+    const toggleButton = efundNode("button", `btn small recurring-switch${plan.active ? " on" : ""}`, plan.active ? "启用" : "已暂停");
+    toggleButton.type = "button";
+    toggleButton.setAttribute("role", "switch");
+    toggleButton.setAttribute("aria-checked", String(plan.active));
+    toggleButton.dataset.toggleRecurring = plan.id;
+    toggleButton.setAttribute("aria-label", `${plan.active ? "暂停" : "启用"}周期计划「${plan.name}」`);
+    toggleButton.title = plan.active ? "点击暂停：不再生成新月份，历史不变" : "点击启用：只补到期且从未执行过的月份";
+    toggleButton.addEventListener("click", () => toggleRecurringPlan(plan, toggleButton));
+    toggle.append(toggleButton);
+    const action = recurringCell("操作", "recurring-actions");
+    const edit = efundNode("button", "btn small", "编辑");
+    edit.type = "button";
+    edit.dataset.editRecurring = plan.id;
+    edit.setAttribute("aria-label", `编辑周期计划「${plan.name}」`);
+    edit.addEventListener("click", () => openRecurringDialog(plan));
+    const skip = efundNode("button", "btn small", "跳过本月");
+    skip.type = "button";
+    skip.dataset.skipRecurring = plan.id;
+    const canSkip = canSkipRecurringMonth(plan, recurringRuns, localToday());
+    skip.disabled = !canSkip;
+    skip.title = canSkip ? "把本月标为已跳过，不再自动生成这一期" : "已暂停、起始月未到或本月已有执行记录";
+    skip.setAttribute("aria-label", `跳过「${plan.name}」本月`);
+    skip.addEventListener("click", () => openRecurringConfirm("skip", { plan, month: currentMonth(localToday()) }));
+    const del = efundNode("button", "btn small", "删除");
+    del.type = "button";
+    del.dataset.deleteRecurring = plan.id;
+    del.setAttribute("aria-label", `删除周期计划「${plan.name}」`);
+    del.addEventListener("click", () => openRecurringConfirm("delete", plan));
+    action.append(edit, skip, del);
+    row.append(name, kind, route, amount, day, start, toggle, action);
+    recurringPlanRows.append(row);
+  }
+
+  recurringRunRows.replaceChildren();
+  const hasRuns = recurringRuns.length > 0;
+  recurringRunsWrap.hidden = !hasRuns;
+  recurringRunsEmpty.hidden = hasRuns;
+  for (const run of recurringRuns) {
+    const row = document.createElement("tr");
+    row.dataset.recurringRunId = run.id;
+    const month = recurringCell("月份", "l num");
+    month.textContent = run.month;
+    const plan = recurringCell("计划", "l");
+    plan.append(efundNode("span", "recurring-name", run.plan_name || run.plan_id));
+    const status = recurringCell("状态");
+    const badge = efundNode("span", recurringRunStatusClass(run.status), recurringRunStatusLabel(run.status));
+    badge.title = recurringRunStatusTitle(run.status);
+    status.append(badge);
+    if (run.reason) {
+      const reason = efundNode("div", "account-date recurring-reason", run.reason);
+      reason.title = run.reason;
+      status.append(reason);
+    }
+    const asOf = recurringCell("日期", "l num");
+    asOf.textContent = run.as_of;
+    const amount = recurringCell("金额", "num");
+    amount.textContent = money(run.amount_cents);
+    const action = recurringCell("操作", "recurring-actions");
+    if (canUndoRecurringRun(run)) {
+      const undo = efundNode("button", "btn small", "撤销");
+      undo.type = "button";
+      undo.dataset.undoRecurring = run.id;
+      undo.setAttribute("aria-label", `撤销 ${run.month}「${run.plan_name || run.plan_id}」`);
+      undo.addEventListener("click", () => openRecurringConfirm("undo", run));
+      action.append(undo);
+    } else {
+      action.append(efundNode("span", "faint", "—"));
+    }
+    row.append(month, plan, status, asOf, amount, action);
+    recurringRunRows.append(row);
+  }
+}
+
+function fillRecurringSelect(select, options, selectedID, selectedName) {
+  fillTransferSelect(select, options);
+  if (selectedID && ![...select.options].some((option) => option.value === selectedID)) {
+    select.append(new Option(`账户：${selectedName || selectedID}（当前）`, selectedID));
+  }
+  if (selectedID) select.value = selectedID;
+}
+
+function syncRecurringForm() {
+  const elements = recurringForm.elements;
+  const editing = Boolean(recurringEditing);
+  const transfer = elements.kind.value === "transfer";
+  recurringFromField.hidden = !transfer;
+  elements.from_account_id.disabled = !transfer || editing;
+  recurringToLabel.textContent = transfer ? "转入账户" : "入账账户";
+  elements.kind.disabled = editing;
+  elements.to_account_id.disabled = editing;
+  if (!editing) {
+    if (transfer && elements.from_account_id.value === elements.to_account_id.value) {
+      const other = [...elements.to_account_id.options].find((option) => !option.disabled && option.value !== elements.from_account_id.value);
+      if (other) elements.to_account_id.value = other.value;
+      else {
+        const otherFrom = [...elements.from_account_id.options].find((option) => !option.disabled && option.value !== elements.to_account_id.value);
+        if (otherFrom) elements.from_account_id.value = otherFrom.value;
+      }
+    }
+    if (!transfer && elements.to_account_id.selectedOptions[0]?.disabled) {
+      const enabled = [...elements.to_account_id.options].find((option) => !option.disabled);
+      if (enabled) elements.to_account_id.value = enabled.value;
+    }
+    const enabledCount = [...elements.to_account_id.options].filter((option) => !option.disabled && option.value).length;
+    const ready = transfer ? enabledCount >= 2 : enabledCount >= 1;
+    recurringForm.querySelector('[type="submit"]').disabled = !ready;
+    if (!ready) {
+      showRecurringError(transfer ? "至少需要两个未归档的人民币账户（或组合）才能内部转账" : "至少需要一个未归档的人民币账户（或组合）才能缴存");
+    } else if (recurringError.textContent.startsWith("至少需要")) {
+      recurringError.hidden = true;
+    }
+  }
+}
+
+function openRecurringDialog(plan = null) {
+  if (!accountTree) return;
+  recurringEditing = plan;
+  recurringResult = null;
+  savingRecurring = false;
+  recurringForm.reset();
+  recurringForm.inert = false;
+  for (const control of recurringForm.elements) control.disabled = false;
+  const submit = recurringForm.querySelector('[type="submit"]');
+  submit.disabled = false;
+  submit.textContent = plan ? "保存修改" : "保存计划";
+  recurringError.hidden = true;
+  recurringDialogTitle.textContent = plan ? "编辑周期计划" : "新建周期计划";
+  recurringDialogSub.textContent = plan
+    ? "类型和账户创建后不可修改；改金额、日期或起始月只影响之后未执行的月份。"
+    : "每月固定日自动生成一份缴存快照或内部转账；同一计划同一月份只生成一次。";
+  const options = transferAccountOptions(accountTree);
+  const enabled = options.filter((option) => !option.disabled);
+  const values = recurringFormValues(plan || {}, localToday());
+  if (!plan) {
+    values.day_of_month = Math.min(28, Math.max(1, Number(localToday().slice(8, 10)) || 1));
+    values.from_account_id = enabled[0]?.id || "";
+    values.to_account_id = (enabled[1] || enabled[0])?.id || "";
+  }
+  fillRecurringSelect(recurringForm.elements.from_account_id, options, values.from_account_id, plan?.from_account_name);
+  fillRecurringSelect(recurringForm.elements.to_account_id, options, values.to_account_id, plan?.to_account_name);
+  recurringForm.elements.name.value = values.name;
+  recurringForm.elements.kind.value = values.kind;
+  recurringForm.elements.amount.value = values.amount;
+  recurringForm.elements.day_of_month.value = values.day_of_month;
+  recurringForm.elements.start_month.value = values.start_month;
+  recurringForm.elements.note.value = values.note;
+  syncRecurringForm();
+  recurringDialog.showModal();
+  (plan ? recurringForm.elements.amount : recurringForm.elements.name).focus();
+}
+
+recurringOpen.addEventListener("click", () => openRecurringDialog());
+recurringForm.elements.kind.addEventListener("change", syncRecurringForm);
+recurringForm.querySelector(".edit-close").addEventListener("click", () => recurringDialog.close());
+recurringForm.querySelector(".recurring-cancel").addEventListener("click", () => recurringDialog.close());
+recurringDialog.addEventListener("cancel", (event) => {
+  if (savingRecurring) event.preventDefault();
+});
+recurringDialog.addEventListener("click", (event) => {
+  if (event.target === recurringDialog && !savingRecurring) recurringDialog.close();
+});
+recurringDialog.addEventListener("close", () => {
+  const triggerID = recurringEditing?.id || "";
+  recurringEditing = null;
+  recurringResult = null;
+  savingRecurring = false;
+  const trigger = triggerID && recurringPlanRows.querySelector(`[data-edit-recurring="${CSS.escape(triggerID)}"]`);
+  (trigger || recurringOpen).focus();
+});
+
+recurringForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (savingRecurring) return;
+  recurringError.hidden = true;
+  const submit = recurringForm.querySelector('[type="submit"]');
+  const elements = recurringForm.elements;
+  const editing = Boolean(recurringEditing);
+  if (!recurringResult) {
+    let request;
+    try {
+      request = recurringFormRequest({
+        name: elements.name.value,
+        kind: elements.kind.value,
+        from_account_id: elements.from_account_id.value,
+        to_account_id: elements.to_account_id.value,
+        amount: elements.amount.value,
+        day_of_month: elements.day_of_month.value,
+        start_month: elements.start_month.value,
+        note: elements.note.value,
+      });
+    } catch (error) {
+      showRecurringError(errorText(error));
+      return;
+    }
+    if (editing) request.id = recurringEditing.id;
+    savingRecurring = true;
+    recurringForm.inert = true;
+    submit.textContent = "正在保存…";
+    try {
+      recurringResult = await call("RecurringService.Save", request);
+    } catch (error) {
+      savingRecurring = false;
+      recurringForm.inert = false;
+      submit.textContent = editing ? "保存修改" : "保存计划";
+      showRecurringError(errorText(error));
+      return;
+    }
+  } else {
+    savingRecurring = true;
+    recurringForm.inert = true;
+    submit.textContent = "正在刷新…";
+  }
+  try {
+    await reloadAccounts();
+  } catch (error) {
+    savingRecurring = false;
+    recurringForm.inert = false;
+    for (const control of recurringForm.querySelectorAll("input, select, textarea")) control.disabled = true;
+    submit.textContent = "重试刷新";
+    showRecurringError(`计划已保存，但账户列表刷新失败：${errorText(error)}`);
+    return;
+  }
+  const result = recurringResult;
+  recurringResult = null;
+  savingRecurring = false;
+  recurringForm.inert = false;
+  recurringDialog.close();
+  showStatus(editing ? `周期计划已更新：${result.name}` : `周期计划已创建：${result.name}`);
+});
+
+async function toggleRecurringPlan(plan, button) {
+  if (recurringToggleBusy) return;
+  recurringToggleBusy = true;
+  button.disabled = true;
+  try {
+    await call("RecurringService.SetActive", plan.id, !plan.active);
+    await reloadAccounts();
+    showStatus(plan.active ? `已暂停「${plan.name}」，不再生成新月份` : `已启用「${plan.name}」，会补生成到期且从未执行过的月份`);
+  } catch (error) {
+    button.disabled = false;
+    showStatus(errorText(error), "error");
+  } finally {
+    recurringToggleBusy = false;
+  }
+}
+
+function openRecurringConfirm(kind, target) {
+  recurringConfirm = { kind, target };
+  recurringConfirmResult = null;
+  recurringConfirmBusy = false;
+  recurringConfirmTriggerID = kind === "undo" ? target.id : kind === "skip" ? target.plan.id : target.id;
+  recurringConfirmError.hidden = true;
+  recurringConfirmOk.disabled = false;
+  recurringConfirmCancel.disabled = false;
+  if (kind === "delete") {
+    recurringConfirmTitle.textContent = "删除周期计划";
+    recurringConfirmText.textContent = recurringDeleteText(target);
+    recurringConfirmOk.textContent = "确认删除";
+  } else if (kind === "skip") {
+    recurringConfirmTitle.textContent = "跳过本月";
+    recurringConfirmText.textContent = recurringSkipText(target.plan, target.month);
+    recurringConfirmOk.textContent = "确认跳过";
+  } else {
+    recurringConfirmTitle.textContent = "撤销周期执行";
+    recurringConfirmText.textContent = recurringUndoText(target, money);
+    recurringConfirmOk.textContent = "确认撤销";
+  }
+  recurringConfirmDialog.showModal();
+  recurringConfirmCancel.focus();
+}
+
+function recurringConfirmActionText(kind, busy) {
+  if (kind === "delete") return busy ? "正在删除…" : "确认删除";
+  if (kind === "skip") return busy ? "正在跳过…" : "确认跳过";
+  return busy ? "正在撤销…" : "确认撤销";
+}
+
+recurringConfirmCancel.addEventListener("click", () => {
+  if (!recurringConfirmBusy) recurringConfirmDialog.close();
+});
+recurringConfirmDialog.addEventListener("cancel", (event) => {
+  if (recurringConfirmBusy) event.preventDefault();
+});
+recurringConfirmDialog.addEventListener("click", (event) => {
+  if (event.target === recurringConfirmDialog && !recurringConfirmBusy) recurringConfirmDialog.close();
+});
+recurringConfirmDialog.addEventListener("close", () => {
+  const triggerID = recurringConfirmTriggerID;
+  const kind = recurringConfirm?.kind || "";
+  recurringConfirmBusy = false;
+  recurringConfirm = null;
+  recurringConfirmResult = null;
+  const selector = kind === "undo" ? `[data-undo-recurring="${CSS.escape(triggerID)}"]`
+    : kind === "skip" ? `[data-skip-recurring="${CSS.escape(triggerID)}"]`
+      : `[data-delete-recurring="${CSS.escape(triggerID)}"]`;
+  const panel = recurringPlanRows.closest("#recurring-panel") || document;
+  const trigger = triggerID && panel.querySelector(selector);
+  (trigger || recurringOpen).focus();
+});
+recurringConfirmOk.addEventListener("click", async () => {
+  if (recurringConfirmBusy || !recurringConfirm) return;
+  recurringConfirmError.hidden = true;
+  const { kind, target } = recurringConfirm;
+  const actionLabel = kind === "delete" ? "删除" : kind === "skip" ? "跳过" : "撤销";
+  if (!recurringConfirmResult) {
+    recurringConfirmBusy = true;
+    recurringConfirmOk.disabled = true;
+    recurringConfirmCancel.disabled = true;
+    recurringConfirmOk.textContent = recurringConfirmActionText(kind, true);
+    try {
+      if (kind === "delete") {
+        await call("RecurringService.Delete", target.id);
+        recurringConfirmResult = { ok: true };
+      } else if (kind === "skip") {
+        recurringConfirmResult = (await call("RecurringService.SkipMonth", target.plan.id, target.month)) || { ok: true };
+      } else {
+        recurringConfirmResult = (await call("RecurringService.UndoRun", target.id)) || { ok: true };
+      }
+    } catch (error) {
+      recurringConfirmBusy = false;
+      recurringConfirmOk.disabled = false;
+      recurringConfirmCancel.disabled = false;
+      recurringConfirmOk.textContent = recurringConfirmActionText(kind, false);
+      showRecurringConfirmError(errorText(error));
+      return;
+    }
+  } else {
+    recurringConfirmBusy = true;
+    recurringConfirmOk.disabled = true;
+    recurringConfirmCancel.disabled = true;
+    recurringConfirmOk.textContent = "正在刷新…";
+  }
+  try {
+    await reloadAccounts();
+  } catch (error) {
+    recurringConfirmBusy = false;
+    recurringConfirmOk.disabled = false;
+    recurringConfirmCancel.disabled = false;
+    recurringConfirmOk.textContent = "重试刷新";
+    showRecurringConfirmError(`${actionLabel}已提交，但列表刷新失败：${errorText(error)}`);
+    return;
+  }
+  recurringConfirmBusy = false;
+  recurringConfirmResult = null;
+  recurringConfirm = null;
+  recurringConfirmDialog.close();
+  showStatus(kind === "delete" ? "周期计划已删除，历史快照和执行记录已保留"
+    : kind === "skip" ? "已跳过本期，不再自动生成这一期" : "已撤销周期执行，这一期不会自动重生成");
 });
 
 /* ---------- purposes ---------- */

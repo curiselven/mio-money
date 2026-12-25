@@ -154,6 +154,22 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	mustExec(`INSERT INTO purpose_changes(id, preview, status, created_at) VALUES ('pc1', '{}', 'pending', '2026-11-01T00:00:00Z')`)
 	mustExec(`UPDATE preferences SET account_layout = '{"marker":"偏好哨兵"}' WHERE id = 1`)
 
+	recurringPlan := &domain.RecurringPlan{
+		ID: "rpl_export", Name: "虚构周期缴存", Kind: domain.PlanKindDeposit,
+		ToAccountID: "acc_active", AmountCents: 1000, DayOfMonth: 15, StartMonth: "2026-11",
+		Active: true, Note: "虚构备注", CreatedAt: now, UpdatedAt: now,
+	}
+	if err := st.CreateRecurringPlan(ctx, recurringPlan); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.InsertRecurringRun(ctx, &domain.RecurringRun{
+		ID: "rpr_export", PlanID: "rpl_export", PlanName: "虚构周期缴存", Kind: domain.PlanKindDeposit,
+		Month: "2026-11", AsOf: "2026-11-15", AmountCents: 1000, Status: domain.RunConfirmed,
+		SnapshotID: "snp_confirmed", CreatedAt: now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := st.InsertCashFlows(ctx, []domain.CashFlow{{
 		ID: "cf_export", Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A",
 		Direction: domain.CashFlowExpense, Category: "生活", AmountCents: 123_400,
@@ -301,6 +317,17 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 		t.Fatalf("transfers = %+v", doc.Transfers)
 	}
 
+	if len(doc.RecurringPlans) != 1 || doc.RecurringPlans[0].ID != "rpl_export" ||
+		doc.RecurringPlans[0].ToAccountName != "虚构主账户" || doc.RecurringPlans[0].AmountCents != 1000 ||
+		!doc.RecurringPlans[0].Active || doc.RecurringPlans[0].DayOfMonth != 15 {
+		t.Fatalf("recurring plans = %+v", doc.RecurringPlans)
+	}
+	if len(doc.RecurringPlanRuns) != 1 || doc.RecurringPlanRuns[0].ID != "rpr_export" ||
+		doc.RecurringPlanRuns[0].Status != domain.RunConfirmed || doc.RecurringPlanRuns[0].SnapshotID != "snp_confirmed" ||
+		doc.RecurringPlanRuns[0].Month != "2026-11" || doc.RecurringPlanRuns[0].AsOf != "2026-11-15" {
+		t.Fatalf("recurring runs = %+v", doc.RecurringPlanRuns)
+	}
+
 	data, err := json.Marshal(doc)
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +338,7 @@ func TestExportDataIncludesFinancialTablesAndOmitsExcludedOnes(t *testing.T) {
 	}
 	wantKeys := []string{"accounts", "cash_flows", "exported_at", "family_members", "format", "format_version", "index_codes", "index_quotes", "loan_histories", "loans",
 		"plan_accounts", "plan_fund_categories", "plan_fund_indexes", "plan_holding_links", "plan_targets",
-		"plan_units", "purposes", "schema_version", "snapshots", "transfers"}
+		"plan_units", "purposes", "recurring_plan_runs", "recurring_plans", "schema_version", "snapshots", "transfers"}
 	gotKeys := make([]string, 0, len(document))
 	for key := range document {
 		gotKeys = append(gotKeys, key)

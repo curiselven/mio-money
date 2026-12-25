@@ -160,6 +160,35 @@ test("accounts, grants, efund holdings, loan schedule and content adapt in narro
   assert.match(ruleIn(narrow, ".content-diff pre"), /overflow:\s*visible;/);
 });
 
+test("recurring plans and runs become cards with field labels in narrow windows", () => {
+  assert.match(narrow, /#accounts-view #recurring-dialog[\s\S]*margin:\s*auto;/);
+  assert.match(narrow, /#accounts-view #recurring-confirm-dialog[\s\S]*margin:\s*auto;/);
+  assert.match(ruleIn(narrow, "#accounts-view .recurring-table,\n  #accounts-view .recurring-runs-table"), /display:\s*block;/);
+  assert.match(ruleIn(narrow, "#accounts-view .recurring-table thead,\n  #accounts-view .recurring-runs-table thead"), /display:\s*none;/);
+  const planRow = ruleIn(narrow, "#accounts-view .recurring-table tbody tr");
+  assert.match(planRow, /display:\s*grid;/);
+  assert.match(planRow, /"name toggle"/);
+  assert.match(planRow, /"route route"/);
+  assert.match(planRow, /"type amount"/);
+  assert.match(planRow, /"day start"/);
+  assert.match(planRow, /"action action"/);
+  const runRow = ruleIn(narrow, "#accounts-view .recurring-runs-table tbody tr");
+  assert.match(runRow, /display:\s*grid;/);
+  assert.match(runRow, /"month status"/);
+  assert.match(runRow, /"plan plan"/);
+  assert.match(runRow, /"date amount"/);
+  assert.match(runRow, /"action action"/);
+  assert.match(ruleIn(narrow, "#accounts-view .recurring-table td[data-label]::before,\n  #accounts-view .recurring-runs-table td[data-label]::before"), /content:\s*attr\(data-label\);/);
+  for (const label of ["名称", "类型", "转出 → 转入", "金额", "每月", "起始月", "启用", "操作"]) {
+    assert.match(app, new RegExp(`recurringCell\\(\"${label}\"`), `周期计划卡片缺少字段：${label}`);
+  }
+  for (const label of ["月份", "计划", "状态", "日期"]) {
+    assert.match(app, new RegExp(`recurringCell\\(\"${label}\"`), `周期执行卡片缺少字段：${label}`);
+  }
+  assert.match(app, /recurringCell\("操作"/);
+  assert.match(app, /recurringCell\("金额"/);
+});
+
 test("page explanations fold into h1 titles and collapsed notes", () => {
   for (const title of [
     "按最新已确认快照汇总",

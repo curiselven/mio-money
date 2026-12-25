@@ -174,7 +174,7 @@ func TestLoanHistoryMigrationKeepsAnchorLoan(t *testing.T) {
 	if history, err := st.GetLoanHistory(ctx, "acc_old"); err != nil || history != nil {
 		t.Fatalf("history = %+v, err = %v", history, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -265,7 +265,7 @@ func TestDisbursementMigrationKeepsHistory(t *testing.T) {
 	if err != nil || updated == nil || updated.DisbursementDate != "2025-12-15" {
 		t.Fatalf("updated = %+v, err = %v", updated, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -330,7 +330,7 @@ func TestEfundSourceMigrationKeepsSnapshots(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("insert efund snapshot: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -396,7 +396,7 @@ func TestAccountParentMigration(t *testing.T) {
 	if err != nil || got.ParentID != "acc_old" {
 		t.Fatalf("child = %+v, err=%v", got, err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 }
@@ -450,7 +450,7 @@ func TestSiblingNameIndexSkipsExistingDuplicates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migration with duplicates failed: %v", err)
 	}
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if hasSiblingNameIndex(t, path) {
@@ -516,7 +516,7 @@ func TestPlanAccountMigrationDropsStandalonePlanTables(t *testing.T) {
 	if err := st.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if version != store.TransfersSchemaVersion {
+	if version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("schema version = %d", version)
 	}
 
@@ -873,7 +873,7 @@ func TestPlanFundIndexMigrationSeedsCodesAndKeepsData(t *testing.T) {
 	}
 	defer st.Close()
 	version, err := st.SchemaVersion(ctx)
-	if err != nil || version != store.TransfersSchemaVersion {
+	if err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	indexes, err := st.ListFundIndexes(ctx)
@@ -993,7 +993,7 @@ func TestFamilyMemberMigrationSeedsExistingOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	members, err := st.ListFamilyMembers(ctx)
@@ -1072,7 +1072,7 @@ func TestCashFlowsMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	if snapshot, err := st.GetSnapshot(ctx, "snp_keep"); err != nil || snapshot == nil ||
@@ -1153,7 +1153,7 @@ func TestCashFlowExternalIDMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	rows, err = st.ListCashFlows(ctx, domain.CashFlowQuery{})
@@ -1248,7 +1248,7 @@ func TestSnapshotTransferMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	migrated, err := st.GetSnapshot(ctx, "snp_old")
@@ -1341,7 +1341,7 @@ func TestTransfersMigrationKeepsExistingData(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if version, err := st.SchemaVersion(ctx); err != nil || version != store.TransfersSchemaVersion {
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
 		t.Fatalf("version = %d, err = %v", version, err)
 	}
 	migrated, err := st.GetSnapshot(ctx, "snp_old")
@@ -1380,3 +1380,114 @@ func TestTransfersMigrationKeepsExistingData(t *testing.T) {
 }
 
 func storeTestInt64p(v int64) *int64 { return &v }
+
+// 0031 新增 recurring_plans 和 recurring_plan_runs：0030 的旧库只读可打开，
+// 升级后保留原有快照和内部转账，并能建周期计划生成快照。
+func TestRecurringPlansMigrationKeepsExistingData(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "v30.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`PRAGMA foreign_keys=OFF`); err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob("migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		version, err := strconv.Atoi(filepath.Base(file)[:4])
+		if err != nil || version > 30 {
+			continue
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(string(raw)); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, stmt := range []string{
+		`INSERT INTO schema_version(version, applied_at) VALUES (30, '` + now + `')`,
+		`INSERT INTO accounts(id, name, type, currency, created_at, updated_at)
+			VALUES ('acc_old', '示例老账户', 'cash', 'CNY', '` + now + `', '` + now + `')`,
+		`INSERT INTO snapshots(id, account_id, as_of, status, source, currency, cash_cents, transfer_cents, created_at)
+			VALUES ('snp_old', 'acc_old', '2026-11-01', 'confirmed', 'manual', 'CNY', 12300, -2500, '` + now + `')`,
+	} {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reader, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reader.CheckReadOnlySchema(ctx); err != nil {
+		reader.Close()
+		t.Fatal(err)
+	}
+	if plans, err := reader.ListRecurringPlans(ctx); err != nil || len(plans) != 0 {
+		reader.Close()
+		t.Fatalf("readonly plans = %+v, %v", plans, err)
+	}
+	if runs, err := reader.ListRecurringRuns(ctx, "", 10); err != nil || len(runs) != 0 {
+		reader.Close()
+		t.Fatalf("readonly runs = %+v, %v", runs, err)
+	}
+	if _, err := reader.GetRecurringPlan(ctx, "rpl_missing"); !errors.Is(err, domain.ErrRecurringPlanNotFound) {
+		reader.Close()
+		t.Fatalf("readonly missing plan error = %v", err)
+	}
+	if err := reader.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if version, err := st.SchemaVersion(ctx); err != nil || version != store.RecurringPlansSchemaVersion {
+		t.Fatalf("version = %d, err = %v", version, err)
+	}
+	migrated, err := st.GetSnapshot(ctx, "snp_old")
+	if err != nil || migrated.TransferCents != -2500 || migrated.CashCents == nil || *migrated.CashCents != 12300 {
+		t.Fatalf("snapshot after migration = %+v, %v", migrated, err)
+	}
+	if err := st.SetConfirmLargeChanges(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	svc := domain.NewService(st, 0.2)
+	plan, err := svc.CreateRecurringPlan(ctx, domain.CreateRecurringPlanInput{
+		Name: "示例周期缴存", Kind: domain.PlanKindDeposit, ToAccountID: "acc_old",
+		AmountCents: 1_000, DayOfMonth: 15, StartMonth: "2026-11",
+	})
+	if err != nil {
+		t.Fatalf("create recurring plan: %v", err)
+	}
+	result, err := svc.SyncRecurringPlans(ctx, "2026-11-20")
+	if err != nil || result.Generated != 1 || result.Confirmed != 1 {
+		t.Fatalf("sync = %+v, %v", result, err)
+	}
+	latest, err := st.LastConfirmed(ctx, "acc_old")
+	if err != nil || latest == nil || latest.AsOf != "2026-11-15" || latest.CashCents == nil || *latest.CashCents != 13_300 ||
+		latest.TransferCents != 1_000 || latest.Source != domain.SourceManual {
+		t.Fatalf("recurring snapshot = %+v, %v", latest, err)
+	}
+	runs, err := svc.ListRecurringRuns(ctx, plan.ID, 10)
+	if err != nil || len(runs) != 1 || runs[0].Status != domain.RunConfirmed || runs[0].SnapshotID != latest.ID {
+		t.Fatalf("runs = %+v, %v", runs, err)
+	}
+}

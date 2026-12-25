@@ -854,6 +854,7 @@
         </div>
         <div class="ph-actions">
           <button id="transfer-open" class="btn" type="button" aria-controls="transfer-dialog" aria-haspopup="dialog">内部转账</button>
+          <button id="recurring-open" class="btn" type="button" aria-controls="recurring-dialog" aria-haspopup="dialog">周期计划</button>
           <button id="portfolio-create-open" class="btn" type="button" aria-controls="portfolio-create-panel">新建组合</button>
           <button id="account-create-open" class="btn pri" type="button" aria-controls="account-edit-panel" aria-haspopup="dialog"><span aria-hidden="true">＋</span>新建账户</button>
         </div>
@@ -902,6 +903,54 @@
         <div id="transfers-empty" class="empty" hidden>
           <strong>还没有内部转账</strong>
           <span>点右上角「内部转账」记录一次账户间划转。</span>
+        </div>
+      </section>
+
+      <section id="recurring-panel" class="panel recurring-panel" aria-labelledby="recurring-title">
+        <div class="ph">
+          <h2 id="recurring-title">周期计划</h2>
+          <span>每月固定日自动生成转入 / 内部转账；到期检查在启动时和每 30 分钟跑一次</span>
+        </div>
+        <div id="recurring-plans-wrap" class="table-wrap">
+          <table class="accounts-table recurring-table">
+            <thead>
+              <tr>
+                <th class="l">名称</th>
+                <th class="l">类型</th>
+                <th class="l">转出 → 转入</th>
+                <th>金额</th>
+                <th>每月</th>
+                <th>起始月</th>
+                <th>启用</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="recurring-plan-rows"></tbody>
+          </table>
+        </div>
+        <div id="recurring-plans-empty" class="empty" hidden>
+          <strong>还没有周期计划</strong>
+          <span>点右上角「周期计划」把每月固定日、固定金额的缴存或转账交给 Mio 自动生成。</span>
+        </div>
+        <h3 class="recurring-runs-title">最近执行记录</h3>
+        <div id="recurring-runs-wrap" class="table-wrap">
+          <table class="accounts-table recurring-runs-table">
+            <thead>
+              <tr>
+                <th class="l">月份</th>
+                <th class="l">计划</th>
+                <th>状态</th>
+                <th class="l">日期</th>
+                <th>金额</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody id="recurring-run-rows"></tbody>
+          </table>
+        </div>
+        <div id="recurring-runs-empty" class="empty" hidden>
+          <strong>还没有执行记录</strong>
+          <span>到期后会在这里列出每月生成、跳过或失败的结果。</span>
         </div>
       </section>
 
@@ -997,6 +1046,46 @@
           <div class="form-actions">
             <button id="transfer-undo-cancel" class="btn" type="button">取消</button>
             <button id="transfer-undo-ok" class="btn pri" type="button">确认撤销</button>
+          </div>
+        </div>
+      </dialog>
+      <dialog id="recurring-dialog" class="panel" aria-labelledby="recurring-dialog-title">
+        <form id="recurring-form" class="account-form" novalidate>
+          <header class="edit-head">
+            <div>
+              <h2 id="recurring-dialog-title">新建周期计划</h2>
+              <p id="recurring-dialog-sub" class="account-date">每月固定日自动生成一份缴存快照或内部转账；同一计划同一月份只生成一次。</p>
+            </div>
+            <button class="btn edit-close" type="button" aria-label="关闭弹窗">×</button>
+          </header>
+          <label>名称<input name="name" maxlength="100" required placeholder="如 公积金缴存"></label>
+          <label>类型
+            <select name="kind">
+              <option value="transfer">内部转账</option>
+              <option value="deposit">缴存转入</option>
+            </select>
+          </label>
+          <label id="recurring-from-field">转出账户<select name="from_account_id" required></select></label>
+          <label><span id="recurring-to-label">转入账户</span><select name="to_account_id" required></select></label>
+          <label>金额（元）<input name="amount" inputmode="decimal" placeholder="如 2000.00" required></label>
+          <label>每月日（1–28）<input name="day_of_month" type="number" min="1" max="28" step="1" required></label>
+          <label>起始月<input name="start_month" type="month" required></label>
+          <label class="field-wide">备注（选填）<input name="note" maxlength="200" placeholder="如 每月缴存"></label>
+          <p id="recurring-error" class="efund-issue field-wide" role="alert" hidden></p>
+          <footer class="form-actions">
+            <button class="btn recurring-cancel" type="button">取消</button>
+            <button class="btn pri" type="submit">保存计划</button>
+          </footer>
+        </form>
+      </dialog>
+      <dialog id="recurring-confirm-dialog" class="panel data-confirm" aria-labelledby="recurring-confirm-title">
+        <div class="data-confirm-body">
+          <h2 id="recurring-confirm-title">确认操作</h2>
+          <p id="recurring-confirm-text"></p>
+          <p id="recurring-confirm-error" class="efund-issue" role="alert" hidden></p>
+          <div class="form-actions">
+            <button id="recurring-confirm-cancel" class="btn" type="button">取消</button>
+            <button id="recurring-confirm-ok" class="btn pri" type="button">确认</button>
           </div>
         </div>
       </dialog>

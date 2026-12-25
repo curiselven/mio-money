@@ -113,7 +113,7 @@ func TestMCPInternalTransferRoundTripAndReadOnlyGating(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ transfers, want bool }{{false, false}, {true, true}} {
-		readOnly := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, true, tc.transfers)
+		readOnly := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, true, tc.transfers, true)
 		c, d := sdk.NewInMemoryTransports()
 		if _, err := readOnly.Connect(ctx, c, nil); err != nil {
 			t.Fatal(err)

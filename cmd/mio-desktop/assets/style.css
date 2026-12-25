@@ -2021,6 +2021,42 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 }
 #transfer-dialog .form-actions .btn { min-width: 0; }
 
+/* recurring plans */
+.recurring-panel { margin-top: var(--space-4); }
+.recurring-panel .recurring-name { color: var(--ink-strong); font-weight: 600; }
+.recurring-panel .recurring-plan-note,
+.recurring-panel .recurring-reason {
+  max-width: 18rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.recurring-panel .recurring-reason { max-width: 16rem; white-space: normal; overflow-wrap: anywhere; margin-top: var(--space-0-5); }
+.recurring-panel .recurring-actions { white-space: nowrap; }
+.recurring-panel .recurring-actions .btn + .btn { margin-left: var(--space-1); }
+.recurring-panel .recurring-switch { min-width: 0; padding: var(--space-0-5) var(--space-2); }
+.recurring-panel .recurring-switch.on { border-color: var(--green); color: var(--green); background: var(--surface-success); }
+.recurring-panel .recurring-switch:not(.on) { color: var(--muted); background: var(--surface-muted); }
+.recurring-runs-title { margin: var(--space-4) var(--space-4) 0; font-size: var(--text-sm); color: var(--ink-strong); }
+.recurring-panel .recurring-runs-table { margin-top: var(--space-2); }
+#recurring-dialog::backdrop,
+#recurring-confirm-dialog::backdrop { background: var(--ink); opacity: .30; }
+#recurring-form {
+  align-items: start;
+  padding: var(--space-4-5) var(--space-5) 0;
+  gap: var(--space-3-5);
+}
+#recurring-dialog .account-date { margin: 0; color: var(--ink-warm); font-size: var(--text-xs); }
+#recurring-error { grid-column: 1 / -1; margin: 0; }
+#recurring-dialog .form-actions {
+  margin: 0 calc(-1 * var(--space-5));
+  padding: var(--space-3-5) var(--space-5);
+  border-top: 1px solid var(--line);
+}
+#recurring-dialog .form-actions .btn { min-width: 0; }
+#recurring-dialog input[disabled], #recurring-dialog select[disabled] { color: var(--ink-warm); background: var(--surface-soft); }
+
 /* pending */
 
 .pending-panel { overflow: hidden; }
@@ -3477,7 +3513,9 @@ body:has(#indexes-view:not([hidden])) .wrap {
   #plans-view #plan-account-dialog,
   #plans-view #plan-link-dialog,
   #accounts-view #transfer-dialog,
-  #accounts-view #transfer-undo-dialog { margin: auto; }
+  #accounts-view #transfer-undo-dialog,
+  #accounts-view #recurring-dialog,
+  #accounts-view #recurring-confirm-dialog { margin: auto; }
   #change-dialog .change-body { max-height: none; overflow: visible; }
   .purpose-dialog-body { max-height: none; }
   .purpose-account-list { flex: none; overflow: visible; }
@@ -3900,6 +3938,115 @@ body:has(#indexes-view:not([hidden])) .wrap {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+
+  /* 周期计划：计划列表和执行记录都改成卡片。 */
+  #accounts-view .recurring-panel .ph > span { display: none; }
+  #accounts-view .recurring-panel .table-wrap { overflow: visible; }
+  #accounts-view .recurring-table,
+  #accounts-view .recurring-runs-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    table-layout: auto;
+  }
+  #accounts-view .recurring-table thead,
+  #accounts-view .recurring-runs-table thead { display: none; }
+  #accounts-view .recurring-table tbody,
+  #accounts-view .recurring-runs-table tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+  }
+  #accounts-view .recurring-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name toggle"
+      "route route"
+      "type amount"
+      "day start"
+      "action action";
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #accounts-view .recurring-runs-table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "month status"
+      "plan plan"
+      "date amount"
+      "action action";
+    align-items: center;
+    gap: var(--space-1-5) var(--space-3);
+    padding: var(--space-2-5) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface-soft);
+  }
+  #accounts-view .recurring-table tbody tr:hover td,
+  #accounts-view .recurring-runs-table tbody tr:hover td { background: transparent; }
+  #accounts-view .recurring-table td,
+  #accounts-view .recurring-runs-table td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: left;
+    white-space: normal;
+  }
+  #accounts-view .recurring-table td[data-label]::before,
+  #accounts-view .recurring-runs-table td[data-label]::before {
+    display: block;
+    margin-bottom: var(--space-0-5);
+    color: var(--muted);
+    font-size: var(--text-xs);
+    font-weight: 500;
+    content: attr(data-label);
+  }
+  #accounts-view .recurring-table td:nth-child(1) { grid-area: name; }
+  #accounts-view .recurring-table td:nth-child(2) { grid-area: type; }
+  #accounts-view .recurring-table td:nth-child(3) { grid-area: route; }
+  #accounts-view .recurring-table td:nth-child(4) { grid-area: amount; text-align: right; }
+  #accounts-view .recurring-table td:nth-child(5) { grid-area: day; }
+  #accounts-view .recurring-table td:nth-child(6) { grid-area: start; }
+  #accounts-view .recurring-table td:nth-child(7) { grid-area: toggle; justify-self: end; text-align: right; }
+  #accounts-view .recurring-table td:nth-child(8) { grid-area: action; }
+  #accounts-view .recurring-table td:nth-child(4)[data-label]::before { text-align: right; }
+  #accounts-view .recurring-runs-table td:nth-child(1) { grid-area: month; }
+  #accounts-view .recurring-runs-table td:nth-child(2) { grid-area: plan; }
+  #accounts-view .recurring-runs-table td:nth-child(3) { grid-area: status; text-align: right; }
+  #accounts-view .recurring-runs-table td:nth-child(4) { grid-area: date; }
+  #accounts-view .recurring-runs-table td:nth-child(5) { grid-area: amount; text-align: right; }
+  #accounts-view .recurring-runs-table td:nth-child(6) { grid-area: action; }
+  #accounts-view .recurring-runs-table td:nth-child(3)[data-label]::before,
+  #accounts-view .recurring-runs-table td:nth-child(5)[data-label]::before { text-align: right; }
+  #accounts-view .recurring-table td.recurring-actions,
+  #accounts-view .recurring-runs-table td.recurring-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1);
+  }
+  #accounts-view .recurring-table td.recurring-actions[data-label]::before,
+  #accounts-view .recurring-runs-table td.recurring-actions[data-label]::before {
+    display: none;
+  }
+  #accounts-view .recurring-table td.recurring-actions .btn + .btn { margin-left: 0; }
+  #accounts-view .recurring-panel .recurring-plan-note,
+  #accounts-view .recurring-panel .recurring-reason {
+    max-width: none;
+    overflow: visible;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  #accounts-view .recurring-runs-title { margin: var(--space-3) var(--space-3) 0; }
 
   /* 设置：接入授权表格改成卡片，说明折叠；备份列表保持紧凑表格。 */
   .grant-table-wrap { overflow: visible; }

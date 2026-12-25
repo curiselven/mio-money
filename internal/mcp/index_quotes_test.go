@@ -108,7 +108,7 @@ func TestMCPReadOnlyIndexQuotes(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	server := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, true, true)
+	server := mioserver.NewReadOnlyServer(domain.NewService(st, 0), st, nil, true, true, true, true, true, true)
 	a, b := sdk.NewInMemoryTransports()
 	if _, err := server.Connect(ctx, a, nil); err != nil {
 		t.Fatal(err)

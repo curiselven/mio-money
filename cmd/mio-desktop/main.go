@@ -45,11 +45,20 @@ func main() {
 	defer st.Close()
 
 	svc := domain.NewService(st, *maxChange/100)
-	if result, err := svc.SyncLoans(context.Background(), time.Now().Format("2006-01-02"), ""); err != nil {
+	today := time.Now().Format("2006-01-02")
+	if result, err := svc.SyncLoans(context.Background(), today, ""); err != nil {
 		log.Printf("loan sync: %v", err)
 	} else if result.Created > 0 {
 		log.Printf("loan sync: wrote %d snapshots", result.Created)
 	}
+	if result, err := svc.SyncRecurringPlans(context.Background(), today); err != nil {
+		log.Printf("recurring sync: %v", err)
+	} else if result.Generated > 0 {
+		log.Printf("recurring sync: wrote %d runs (%d pending)", result.Generated, result.Pending)
+	}
+	syncCtx, stopRecurringSync := context.WithCancel(context.Background())
+	defer stopRecurringSync()
+	go startRecurringSyncLoop(syncCtx, recurringSyncInterval, svc)
 	pending := NewPendingService(svc)
 	overview := NewOverviewService(svc)
 	changes := NewChangeService(svc)
@@ -59,6 +68,7 @@ func main() {
 	plans := NewPlanService(svc)
 	cashFlows := NewCashFlowService(svc)
 	transfers := NewTransferService(svc)
+	recurring := NewRecurringService(svc)
 	app := application.New(application.Options{
 		Name: "Mio",
 		Services: []application.Service{
@@ -74,6 +84,7 @@ func main() {
 			application.NewService(plans),
 			application.NewService(cashFlows),
 			application.NewService(transfers),
+			application.NewService(recurring),
 			application.NewService(NewDataService(st, *dbPath)),
 			application.NewService(NewGrantService(st, *mcpAddr)),
 			application.NewService(newMCPService(*dbPath, *mcpAddr, svc, st)),

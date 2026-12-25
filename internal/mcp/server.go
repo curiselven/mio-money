@@ -22,6 +22,7 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 	bindPlanTools(server, svc)
 	bindCashFlowTools(server, svc)
 	bindTransferTools(server, svc)
+	bindRecurringTools(server, svc)
 
 	sdk.AddTool(server, &sdk.Tool{
 		Name:        "submit_purpose_change",
@@ -176,8 +177,9 @@ func NewServer(svc *domain.Service, st *store.Store) *sdk.Server {
 // false for databases older than the investment-plan migration, where the
 // plan tables do not exist yet; quotes is false before index_quotes exists;
 // history is false before index_daily exists; cashFlows is false before
-// cash_flows exists; transfers is false before the transfers table exists.
-func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans, quotes, history, cashFlows, transfers bool) *sdk.Server {
+// cash_flows exists; transfers is false before the transfers table exists;
+// recurring is false before recurring_plans exists.
+func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClientRecorder, plans, quotes, history, cashFlows, transfers, recurring bool) *sdk.Server {
 	server := queryServer(svc, recorder)
 	bindContentTools(server, st, false)
 	if plans {
@@ -194,6 +196,9 @@ func NewReadOnlyServer(svc *domain.Service, st *store.Store, recorder GrantClien
 	}
 	if transfers {
 		bindTransferReadTool(server, svc)
+	}
+	if recurring {
+		bindRecurringReadTools(server, svc)
 	}
 	return server
 }

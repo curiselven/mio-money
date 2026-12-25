@@ -84,9 +84,23 @@ type Repo interface {
 	AddAudit(ctx context.Context, e AuditEntry) error
 
 	InsertTransfer(ctx context.Context, t *Transfer, fromSnapshot, toSnapshot *Snapshot, fromBaseID, toBaseID string, entries []AuditEntry) error
+	InsertTransferWithRun(ctx context.Context, t *Transfer, fromSnapshot, toSnapshot *Snapshot, fromBaseID, toBaseID string, entries []AuditEntry, run *RecurringRun) error
 	GetTransfer(ctx context.Context, id string) (*Transfer, error)
 	ListTransfers(ctx context.Context, limit int) ([]Transfer, error)
 	UndoTransfer(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []AuditEntry) (bool, error)
+	UndoTransferWithRun(ctx context.Context, transferID, fromAccountID, fromSnapshotID, toAccountID, toSnapshotID string, at time.Time, entries []AuditEntry, runID string) (bool, error)
+
+	CreateRecurringPlan(ctx context.Context, plan *RecurringPlan) error
+	UpdateRecurringPlan(ctx context.Context, plan *RecurringPlan) error
+	DeleteRecurringPlan(ctx context.Context, id string) (bool, error)
+	GetRecurringPlan(ctx context.Context, id string) (*RecurringPlan, error)
+	ListRecurringPlans(ctx context.Context) ([]RecurringPlan, error)
+	GetRecurringRun(ctx context.Context, id string) (*RecurringRun, error)
+	GetRecurringRunForMonth(ctx context.Context, planID, month string) (*RecurringRun, error)
+	ListRecurringRuns(ctx context.Context, planID string, limit int) ([]RecurringRun, error)
+	InsertRecurringRun(ctx context.Context, run *RecurringRun) error
+	InsertRecurringSnapshot(ctx context.Context, sn *Snapshot, baseID string, entry AuditEntry, run *RecurringRun) error
+	UndoRecurringDeposit(ctx context.Context, accountID, snapshotID, runID string, at time.Time, entry AuditEntry) (bool, error)
 
 	GetLoan(ctx context.Context, accountID string) (*LoanTerms, error)
 	ListLoans(ctx context.Context) ([]LoanTerms, error)
