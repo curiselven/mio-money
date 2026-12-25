@@ -353,3 +353,66 @@ func TestUpdateCashFlowPreservesExternalID(t *testing.T) {
 		t.Fatalf("updated = %+v", updated)
 	}
 }
+
+// 预览与导入共用校验和去重，但预览不写入，且允许整份文件一次预览。
+func TestPreviewCashFlowImportDoesNotWrite(t *testing.T) {
+	svc := cashFlowService(t)
+	ctx := context.Background()
+	batch := domain.SubmitCashFlowsInput{Source: "微信账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A", Direction: "expense",
+			Category: "商户消费", AmountCents: 1_250, ExternalID: "wechat:42001"},
+		{Month: "2026-11", OccurredOn: "2026-11-09", Member: "示例成员A", Direction: "income",
+			Category: "微信红包", AmountCents: 10_000, ExternalID: "wechat:42002"},
+		{Month: "2026-11", OccurredOn: "2026-11-10", Member: "示例成员A", Direction: "expense",
+			Category: "生活", AmountCents: 500, Note: "无单号"},
+		{Month: "2026-11", OccurredOn: "2026-11-10", Member: "示例成员A", Direction: "expense",
+			Category: "生活", AmountCents: 500, Note: "无单号"},
+	}}
+	preview, err := svc.PreviewCashFlowImport(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(preview.Imported) != 3 || preview.Duplicates != 1 {
+		t.Fatalf("preview = imported %d duplicates %d", len(preview.Imported), preview.Duplicates)
+	}
+	list, err := svc.ListCashFlows(ctx, domain.CashFlowQuery{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Items) != 0 {
+		t.Fatalf("preview wrote rows: %+v", list.Items)
+	}
+
+	first, err := svc.ImportCashFlows(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Imported) != len(preview.Imported) || first.Duplicates != preview.Duplicates {
+		t.Fatalf("import = %+v, preview = %+v", first, preview)
+	}
+	second, err := svc.PreviewCashFlowImport(ctx, batch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Imported) != 0 || second.Duplicates != 4 {
+		t.Fatalf("second preview = imported %d duplicates %d", len(second.Imported), second.Duplicates)
+	}
+
+	large := make([]domain.CashFlowInput, domain.MaxCashFlowBatch+1)
+	for i := range large {
+		large[i] = domain.CashFlowInput{Month: "2026-11", OccurredOn: "2026-11-08", Member: "示例成员A",
+			Direction: "expense", Category: "生活", AmountCents: int64(i + 1)}
+	}
+	largePreview, err := svc.PreviewCashFlowImport(ctx, domain.SubmitCashFlowsInput{Source: "银行账单", Items: large})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(largePreview.Imported) != len(large) {
+		t.Fatalf("large preview imported = %d", len(largePreview.Imported))
+	}
+	if _, err := svc.PreviewCashFlowImport(ctx, domain.SubmitCashFlowsInput{Source: "银行账单", Items: []domain.CashFlowInput{
+		{Month: "2026-11", Member: "示例成员X", Direction: "expense", Category: "生活", AmountCents: 1},
+	}}); err == nil || !strings.Contains(err.Error(), "不存在") {
+		t.Fatalf("bad member preview error = %v", err)
+	}
+}

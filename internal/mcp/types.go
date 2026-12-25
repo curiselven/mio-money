@@ -258,6 +258,13 @@ type SubmitCashFlowsInput struct {
 	Items  []CashFlowInput `json:"items" jsonschema:"records to write; the whole batch is validated before the first write, at most 500 items"`
 }
 
+type ImportCashFlowCSVInput struct {
+	Path   string `json:"path" jsonschema:"absolute path of a local CSV bill file exported by WeChat Pay, Alipay or a bank"`
+	Member string `json:"member" jsonschema:"family member display name; must already exist in family members"`
+	Source string `json:"source,omitempty" jsonschema:"optional bill source: wechat, alipay or bank; omit to auto-detect from the header"`
+	DryRun bool   `json:"dry_run,omitempty" jsonschema:"true parses and previews without writing; default false"`
+}
+
 // The filter fields are repeated instead of embedded: the MCP schema
 // generator does not flatten embedded structs.
 type ListCashFlowsInput struct {

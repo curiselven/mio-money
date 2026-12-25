@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/curiselven/mio-money/internal/billimport"
 	"github.com/curiselven/mio-money/internal/domain"
 	"github.com/curiselven/mio-money/internal/httpserver"
 	mioserver "github.com/curiselven/mio-money/internal/mcp"
@@ -49,14 +50,21 @@ func main() {
 	sessionIdle := flag.Duration("session-idle", httpserver.DefaultSessionIdle, "expire idle HTTP MCP sessions after this duration")
 	loanSync := flag.Bool("loan-sync", false, "generate loan snapshots for elapsed payment dates, print a JSON summary and exit")
 	recurringSync := flag.Bool("recurring-sync", false, "generate due recurring plan snapshots, print a JSON summary and exit")
+	importBill := flag.String("import-bill", "", "import a WeChat, Alipay or bank CSV bill, print a JSON summary and exit")
+	importMember := flag.String("member", "", "family member name for --import-bill")
+	importSource := flag.String("source", "", "bill source for --import-bill: wechat, alipay or bank; omit to auto-detect")
+	importDryRun := flag.Bool("dry-run", false, "parse and preview --import-bill without writing")
 	flag.Parse()
 
 	if *maxChange < 0 {
 		log.Fatal("--max-change must be >= 0")
 	}
+	if *importBill != "" && *importMember == "" {
+		log.Fatal("--import-bill 需要 --member")
+	}
 	if *readOnly {
-		if !*httpMode || *loanSync || *recurringSync || *allow != httpserver.DefaultAllow || *sessionIdle != httpserver.DefaultSessionIdle {
-			log.Fatal("--read-only requires --http, loopback access and 30m session idle, and cannot run loan sync or recurring sync")
+		if !*httpMode || *loanSync || *recurringSync || *importBill != "" || *allow != httpserver.DefaultAllow || *sessionIdle != httpserver.DefaultSessionIdle {
+			log.Fatal("--read-only requires --http, loopback access and 30m session idle, and cannot run loan sync, recurring sync or import-bill")
 		}
 		token, err := httpserver.ReadToken(*dbPath)
 		if err != nil {
@@ -110,6 +118,14 @@ func main() {
 		}
 		return
 	}
+	if *importBill != "" {
+		if err := writeImportBill(context.Background(), svc, billimport.ImportOptions{
+			Path: *importBill, Member: *importMember, Source: *importSource, DryRun: *importDryRun,
+		}, os.Stdout); err != nil {
+			log.Fatalf("import bill: %v", err)
+		}
+		return
+	}
 	if result, err := svc.SyncLoans(context.Background(), time.Now().Format("2006-01-02"), ""); err != nil {
 		log.Printf("loan sync: %v", err)
 	} else if result.Created > 0 {
@@ -132,6 +148,18 @@ func main() {
 	if err := mioserver.NewServer(svc, st).Run(context.Background(), &mcp.StdioTransport{}); err != nil {
 		log.Fatalf("mcp server: %v", err)
 	}
+}
+
+// writeImportBill imports or previews one bill CSV and writes the JSON summary
+// used by --import-bill.
+func writeImportBill(ctx context.Context, svc *domain.Service, opts billimport.ImportOptions, out io.Writer) error {
+	summary, err := billimport.ImportFile(ctx, svc, opts)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(out)
+	enc.SetIndent("", "  ")
+	return enc.Encode(summary)
 }
 
 // writeRecurringSync runs the due check once and writes the JSON summary used

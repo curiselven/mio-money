@@ -5,6 +5,7 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/curiselven/mio-money/internal/billimport"
 	"github.com/curiselven/mio-money/internal/domain"
 )
 
@@ -97,5 +98,18 @@ func bindCashFlowTools(server *sdk.Server, svc *domain.Service) {
 			return nil, DeleteCashFlowOutput{}, err
 		}
 		return nil, DeleteCashFlowOutput{ID: in.ID, Deleted: true}, nil
+	})
+
+	sdk.AddTool(server, &sdk.Tool{
+		Name:        "import_cash_flow_csv",
+		Description: "Import a local CSV bill exported by WeChat Pay, Alipay or a bank into family income/expense records (收支), using the same parsing and deduplication rules as the desktop 导入账单 dialog. path is an absolute local file path; member must already exist in family members (add members in the desktop 账户管理). source is optional (wechat, alipay or bank); omit it to auto-detect from the header. The server detects UTF-8 or falls back to GBK, normalizes dates to YYYY-MM-DD, maps 收/支 or 借贷标志 to income/expense, converts yuan amounts to integer cents, skips 不计收支/中性交易 rows and reports unparseable rows with reasons. dry_run=true parses and previews without writing; imported is then 0 and would_import is the number of rows that would be written. Repeated calls on the same file never duplicate rows: rows with an external order id dedupe on (external_id, direction, amount_cents), and rows without one dedupe on (occurred_on, amount_cents, direction, member, category, note). Only cash_flows is written. Returns source, source_label, path, member, dry_run, header_line, rows_total, imported, would_import (dry run only), skipped_duplicate, skipped_excluded, skipped_invalid, up to 5 invalid_examples {line, reason}, months (sorted YYYY-MM covered by parseable rows) and up to 5 sample rows.",
+	}, func(ctx context.Context, _ *sdk.CallToolRequest, in ImportCashFlowCSVInput) (*sdk.CallToolResult, billimport.ImportSummary, error) {
+		summary, err := billimport.ImportFile(ctx, svc, billimport.ImportOptions{
+			Path: in.Path, Member: in.Member, Source: in.Source, DryRun: in.DryRun,
+		})
+		if err != nil {
+			return nil, billimport.ImportSummary{}, err
+		}
+		return nil, *summary, nil
 	})
 }

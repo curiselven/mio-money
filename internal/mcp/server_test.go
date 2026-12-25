@@ -48,7 +48,7 @@ func TestToolsRoundTrip(t *testing.T) {
 		"reconcile_loan_history", "get_purpose_progress", "submit_purpose_change", "confirm_purpose_change", "reject_purpose_change",
 		"get_plan_progress", "set_plan_targets", "set_plan_units", "link_plan_holding", "set_fund_category", "set_fund_index",
 		"submit_index_quotes", "get_index_quotes", "submit_index_history", "get_index_history", "set_index_code",
-		"submit_cash_flows", "list_cash_flows", "get_cash_flow_summary", "update_cash_flow", "delete_cash_flow",
+		"submit_cash_flows", "list_cash_flows", "get_cash_flow_summary", "update_cash_flow", "delete_cash_flow", "import_cash_flow_csv",
 		"create_transfer", "list_transfers", "undo_transfer",
 		"list_recurring_plans", "create_recurring_plan", "update_recurring_plan", "delete_recurring_plan",
 		"run_due_recurring_plans", "list_recurring_runs", "undo_recurring_run", "skip_recurring_month",

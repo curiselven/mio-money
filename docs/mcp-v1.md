@@ -133,6 +133,7 @@ Mio 只负责存数据、校验和计算；识图、读券商这类采集工作�
 | Mio 桌面自启 | 完整读写工具集，共用桌面的数据库和异常阈值 | 桌面启动入口执行一次 | 桌面启动时执行一次，之后每 30 分钟检查一次；也可调用 `run_due_recurring_plans` 立即执行 |
 | `mio`（stdio）或 `mio --http` | 完整读写工具集 | CLI 启动入口执行一次 | 不在启动时自动执行；用 `mio --recurring-sync` 或 MCP 的 `run_due_recurring_plans` 触发 |
 | `mio --http --read-only` | SQLite 只读连接，开放资产查询和已启用的文库查询 | 跳过 | 跳过 |
+| `mio --import-bill <csv> --member <成员> [--source <来源>] [--dry-run]` | 一次性解析并导入或预览一份账单 CSV，只写 `cash_flows`，打印 JSON 摘要后退出；不启动 MCP 服务 | 跳过 | 跳过 |
 
 桌面默认在后台监听 `127.0.0.1:7420`。设置里的「启动时自动开启 MCP」只影响下次启动：关闭时写入数据库同目录的 `mcp-autostart.disabled`，本次启动的服务继续运行，已建立的授权也不会被撤销；重新开启会在下次启动时删除该标记。桌面自启服务的空闲会话在 30 分钟后过期。
 
@@ -191,6 +192,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `submit_cash_flows(source, items)` | 写入家庭收入、支出和内部转账，`items` 每项为 `{month, occurred_on?, member, direction, category, amount_cents, note?}`；整批（最多 500 条）校验通过后才写入，任一条不合法则一条都不写。返回 `{"created": [...], "count": n}` |
 | `update_cash_flow(id, ...)` | 替换一条收支记录的可编辑字段，校验规则同 `submit_cash_flows`；id 不存在时明确报错 |
 | `delete_cash_flow(id)` | 删除一条收支记录；id 不存在时明确报错。返回 `{"id": ..., "deleted": true}` |
+| `import_cash_flow_csv(path, member, source?, dry_run?)` | 导入本机微信、支付宝或银行导出的 CSV 账单到收支，规则同桌面「导入账单」：`path` 为绝对路径，`member` 须已登记，`source` 可选 `wechat` / `alipay` / `bank`（省略自动识别），金额元转整数分，UTF-8 失败回退 GBK。`dry_run: true` 只解析去重预览不写库。返回 `source`、`source_label`、`path`、`member`、`dry_run`、`header_line`、`rows_total`、`imported`、`would_import`（仅 dry_run）、`skipped_duplicate`、`skipped_excluded`、`skipped_invalid`、`invalid_examples`、`months` 和 `sample`。有外部单号按 (单号, 方向, 金额) 判重，无单号按 (日期, 金额, 方向, 成员, 类别, 备注) 判重；重复调用同一文件不重复入库。只在可写服务提供 |
 | `create_recurring_plan(name, kind, from_account_id?, to_account_id, amount_cents, day_of_month, start_month?, note?)` | 新建每月固定日执行的周期计划；`kind` 为 `transfer`（需要转出和转入账户）或 `deposit`（只需入账账户）。创建时不写快照，返回计划 |
 | `update_recurring_plan(plan_id, name?, amount_cents?, day_of_month?, start_month?, note?, active?)` | 修改规则或启停；省略的字段保持不变，`note` 传空字符串可清除。只影响还没有执行记录的月份，已生成的历史不重算；返回更新后的计划 |
 | `delete_recurring_plan(plan_id)` | 只删除规则，保留已生成的执行记录、快照和转账；返回 `{"id": ..., "deleted": true}` |
@@ -586,7 +588,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 
 `get_plan_progress` 的合计 = 且慢手填 + 外部关联；差额 = 目标 − 合计，正数表示还差，负数表示超出；完成度 = 合计 ÷ 目标，目标为 0 或账户没有基准份数时不返回百分比。品种先按类别 1→8 排列（未分类最后），组内按目标份数从大到小，目标相同再按合计份数从大到小，再按基金代码。每个品种带全局类别 `category`（0 表示未分类）和 `category_name`；类别按基金代码保存，桌面端和 `set_fund_category` 修改后所有计划账户同时生效。每个品种还带 `index_name`（空字符串表示无指数，如主动基金、货币基金、主动债券）；指数按基金代码全局保存，桌面端和 `set_fund_index` 修改后所有计划账户同时生效。每个计划账户的 `index_groups` 把所有跟踪同一指数的品种汇总成一行，字段为 `index_name`、`target_units`、`my_units`、`external_units`、`total_units`、`gap_units`、`market_value_cents` 和 `percent`（口径与品种相同，没有基准份数或目标为 0 时省略）；组值等于组内品种逐项相加，`market_value_cents` 是计划账户自身快照里的持仓金额、不含外部持仓；按目标份数从大到小、目标相同再按合计份数、再按指数名称排序，`index_name` 为空的无指数组始终排在最后（可以为空）。每个品种还带长赢账户最新已确认快照里的当前持仓 `quantity` 和 `market_value_cents`，与手填、外部份数各自的统计口径分开。品类来自长赢账户最新已确认快照、目标、手填份数和外部关联的并集：`in_snapshot: false` 表示当前快照里已没有这只基金，但手填份数仍保留并计入合计。外部持仓只读取对应账户最新已确认快照；快照里找不到该代码时标记 `missing` 并排除它自己的份数，提示主人解除关联或更新快照。同一 (外部账户, 基金代码) 可以有多条关联，每条按 (计划账户, 品种) 唯一；重复关联同一品种会报错，解除也只按这条关联解除，不影响同一持仓挂在别的计划上的份数。
 
-只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`，完成迁移 0030（`transfers`）后才暴露 `list_transfers`，完成迁移 0031（`recurring_plans`、`recurring_plan_runs`）后才暴露 `list_recurring_plans` 和 `list_recurring_runs`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0031 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`，0029 给 `snapshots` 增加 `transfer_cents`，0030 新增 `transfers`，0031 新增 `recurring_plans` 和 `recurring_plan_runs`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow`、`delete_cash_flow`、`create_transfer`、`undo_transfer`、`create_recurring_plan`、`update_recurring_plan`、`delete_recurring_plan`、`run_due_recurring_plans`、`undo_recurring_run` 和 `skip_recurring_month` 只在可写服务中提供。
+只读 CLI 只在数据库完成迁移 0021（含 `plan_fund_categories`、`plan_fund_indexes`，以及 0019 的可空 `plan_accounts.base_units` 和按四列唯一的 `plan_holding_links`、`plan_targets`、`plan_units` 等表）后暴露 `get_plan_progress`，完成迁移 0023（`index_quotes`）后才暴露 `get_index_quotes`，完成迁移 0025（`index_daily`）后才暴露 `get_index_history`，完成迁移 0027（`cash_flows`）后才暴露 `list_cash_flows` 和 `get_cash_flow_summary`，完成迁移 0030（`transfers`）后才暴露 `list_transfers`，完成迁移 0031（`recurring_plans`、`recurring_plan_runs`）后才暴露 `list_recurring_plans` 和 `list_recurring_runs`；旧库仍可查询原有资产工具，需要先启动桌面完成迁移。只读 CLI 可打开迁移 0012 到 0031 的数据库（0026 新增 `index_codes`，0027 新增 `cash_flows`，0028 给 `cash_flows` 增加导入单号 `external_id`，0029 给 `snapshots` 增加 `transfer_cents`，0030 新增 `transfers`，0031 新增 `recurring_plans` 和 `recurring_plan_runs`；0027 的库仍可读取收支，只是单号为空），`set_index_code`、`submit_cash_flows`、`update_cash_flow`、`delete_cash_flow`、`import_cash_flow_csv`、`create_transfer`、`undo_transfer`、`create_recurring_plan`、`update_recurring_plan`、`delete_recurring_plan`、`run_due_recurring_plans`、`undo_recurring_run` 和 `skip_recurring_month` 只在可写服务中提供。
 
 ### 指数行情
 
@@ -708,6 +710,64 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 整批写入前先整体校验：`source` 非空、`items` 非空且不超过 500 条、月份格式、`occurred_on` 合法且属于该月、`direction` 枚举、`category` 去空格后非空、`amount_cents` 为正且不超上限、`member` 存在于 `family_members`。任一项不合法时整批拒绝，错误信息以 `items[i]` 指出位置，一条都不会写入。`update_cash_flow` 用同一套校验，`id` 不存在时返回明确错误。
 
 桌面端「导入账单」在浏览器解析 CSV 后按 500 条分批走同一套校验写入，并跳过已有记录：有外部单号的行按 (单号, 方向, 金额) 判重，没有单号的银行行按 (日期, 金额, 方向, 成员, 类别, 备注) 判重。`submit_cash_flows` 不做去重，手工录入和 Agent 写入仍可提交完全相同的两笔。
+
+### MCP 与 CLI 导入账单（2026-12-25）
+
+`import_cash_flow_csv(path, member, source?, dry_run?)` 让自动化（例如 Orca 每月定时把导出的账单 CSV 交给 Mio）直接导入收支。服务端解析与去重规则和桌面「导入账单」一致，使用同一批微信 / 支付宝 / 银行、GBK、引号与错误样例对照 Go 与 `cash_flow_import.mjs` 的输出完全相同。
+
+- `path`：本机 CSV 文件的绝对路径，必填；相对路径、文件不存在、读取失败或空文件都会给出明确的中文错误。
+- `member`：家庭成员显示名，必填；必须已在「账户管理」登记（不区分大小写，写入和返回使用登记表里的写法）。
+- `source`：可选 `wechat`、`alipay` 或 `bank`；省略（或 `auto`）时按表头自动识别微信、支付宝或银行，识别不了或指定来源缺少必需列时明确报错。
+- `dry_run`：默认 `false`；`true` 只解析、校验和去重预览，不写数据库。
+
+解析规则：先严格按 UTF-8 解码，失败回退 GB18030（兼容 GBK，和浏览器 `TextDecoder("gbk")` 一致）；CSV 支持 BOM、`\r\n`、引号字段、转义双引号和字段内换行，跳过空行，遇到「共 N 笔」「收入合计：」等汇总行即停止读取。金额由服务端从元换算为整数分（去掉 `¥`、`￥` 和千分位，支持全角负号/正号）；日期归一化为 `YYYY-MM-DD`；方向按 `收/支`、借贷标志、金额正负或收入/支出金额分列换算为 `income` / `expense`；类别超过 40 字归为「其他」；备注为交易对方加商品/摘要说明，最多 200 字；外部单号写成 `来源:单号`，最多 160 字。`不计收支`、`中性交易` 行跳过并计入 `skipped_excluded`；无法解析的行计入 `skipped_invalid`，并在 `invalid_examples` 给出前 5 条的行号与原因。
+
+写入与去重：非 `dry_run` 时每 500 条一批调用与桌面相同的 `ImportCashFlows`，有外部单号的行按 (external_id, direction, amount_cents) 判重，没有单号的银行行按 (occurred_on, amount_cents, direction, member, category, note) 判重，同时比对库里已有记录和同一批内的重复行；同一文件重复调用不会重复入库。只写 `cash_flows`（`source` 为 `微信账单`、`支付宝账单` 或 `银行账单`），不动其他表。`--read-only` 服务不暴露本工具。
+
+返回字段：
+
+| 字段 | 说明 |
+|---|---|
+| source / source_label | 识别或指定的来源（`wechat` / `alipay` / `bank`）及中文标签（`微信账单` 等） |
+| path / member / dry_run | 实际读取的文件绝对路径、登记表里的成员名、是否试运行 |
+| header_line | 表头所在行号（从 1 起） |
+| rows_total | 表头之后的数据行数（不含空行，遇到汇总行停止） |
+| imported | 实际写入条数；`dry_run` 时为 0 |
+| would_import | 仅 `dry_run` 返回：按当前库去重后将会写入的条数 |
+| skipped_duplicate | 因重复而跳过的条数（含同批重复） |
+| skipped_excluded | 不计收支 / 中性交易跳过的条数 |
+| skipped_invalid | 无法解析的行数 |
+| invalid_examples | 前 5 条无法解析的行 `{line, reason}` |
+| months | 可解析行涉及的月份 `YYYY-MM`，去重升序 |
+| sample | 前 5 条实际写入或将会写入的样例（`occurred_on`、`direction`、`category`、`amount_cents`、`note`、`external_id`） |
+
+调用示例（试运行）：
+
+```json
+{"path": "/tmp/bills/wechat-2026-01.csv", "member": "我", "dry_run": true}
+```
+
+返回示例：
+
+```json
+{
+  "source": "wechat", "source_label": "微信账单",
+  "path": "/tmp/bills/wechat-2026-01.csv", "member": "我", "dry_run": true,
+  "header_line": 13, "rows_total": 5, "imported": 0, "would_import": 2,
+  "skipped_duplicate": 0, "skipped_excluded": 1, "skipped_invalid": 2,
+  "invalid_examples": [
+    {"line": 17, "reason": "金额无法解析：12.345"},
+    {"line": 18, "reason": "日期无法解析：2026-02-30 12:00:00"}
+  ],
+  "months": ["2026-01"],
+  "sample": [
+    {"occurred_on": "2026-01-05", "direction": "expense", "category": "商户消费", "amount_cents": 1250,
+     "note": "虚构超市 虚构商品,大包装", "external_id": "wechat:4200000000000000001"}
+  ]
+}
+```
+
+CLI 等价用法：`mio --db <数据库> --import-bill <csv 路径> --member <成员> [--source wechat|alipay|bank] [--dry-run]`，把同一份 JSON 摘要打印到标准输出后退出；`--import-bill` 需要 `--member`，与 `--read-only` 互斥。
 
 写入示例：
 

@@ -3,11 +3,14 @@ package mcp_test
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/curiselven/mio-money/internal/billimport"
 	"github.com/curiselven/mio-money/internal/domain"
 	mioserver "github.com/curiselven/mio-money/internal/mcp"
 	"github.com/curiselven/mio-money/internal/store"
@@ -112,7 +115,8 @@ func TestMCPCashFlowsRoundTripAndReadOnlyGating(t *testing.T) {
 			names[tool.Name] = true
 		}
 		if names["list_cash_flows"] != tc.want || names["get_cash_flow_summary"] != tc.want ||
-			names["submit_cash_flows"] || names["update_cash_flow"] || names["delete_cash_flow"] {
+			names["submit_cash_flows"] || names["update_cash_flow"] || names["delete_cash_flow"] ||
+			names["import_cash_flow_csv"] {
 			t.Fatalf("cash_flows=%v tools = %v", tc.cashFlows, names)
 		}
 		if tc.want {
@@ -177,6 +181,107 @@ func TestMCPSubmitCashFlowsRejectsBadBatch(t *testing.T) {
 		t.Fatalf("rejected batches wrote rows: %+v", rows)
 	}
 }
+
+// 防止 MCP 的导入工具绕过校验、dry_run 写库、重复导入重复入库或暴露给只读服务。
+func TestMCPImportCashFlowCSV(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(filepath.Join(t.TempDir(), "mcp_import.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	for _, name := range []string{"示例成员A"} {
+		if _, err := st.AddFamilyMember(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc := domain.NewService(st, 0)
+	server := mioserver.NewServer(svc, st)
+	a, b := sdk.NewInMemoryTransports()
+	if _, err := server.Connect(ctx, a, nil); err != nil {
+		t.Fatal(err)
+	}
+	session, err := sdk.NewClient(&sdk.Implementation{Name: "fixture", Version: "1"}, nil).Connect(ctx, b, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	path := filepath.Join(t.TempDir(), "wechat.csv")
+	if err := os.WriteFile(path, []byte(wechatCSVForMCP), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var dry billimport.ImportSummary
+	call(t, session, "import_cash_flow_csv", map[string]any{
+		"path": path, "member": "示例成员A", "dry_run": true,
+	}, &dry)
+	if !dry.DryRun || dry.Source != "wechat" || dry.SourceLabel != "微信账单" || dry.Imported != 0 ||
+		dry.WouldImport == nil || *dry.WouldImport != 2 || dry.RowsTotal != 5 ||
+		dry.SkippedExcluded != 1 || dry.SkippedInvalid != 2 || dry.SkippedDuplicate != 0 {
+		t.Fatalf("dry = %+v", dry)
+	}
+	var list mioserver.ListCashFlowsOutput
+	call(t, session, "list_cash_flows", map[string]any{}, &list)
+	if len(list.Items) != 0 {
+		t.Fatalf("dry run wrote rows: %+v", list.Items)
+	}
+
+	var first billimport.ImportSummary
+	call(t, session, "import_cash_flow_csv", map[string]any{
+		"path": path, "member": "示例成员A",
+	}, &first)
+	if first.Imported != 2 || first.WouldImport != nil || first.SkippedDuplicate != 0 || len(first.Sample) != 2 {
+		t.Fatalf("first = %+v", first)
+	}
+	call(t, session, "list_cash_flows", map[string]any{}, &list)
+	if len(list.Items) != 2 || list.Items[0].Source != "微信账单" || list.Items[0].ExternalID == "" {
+		t.Fatalf("list = %+v", list)
+	}
+
+	var again billimport.ImportSummary
+	call(t, session, "import_cash_flow_csv", map[string]any{
+		"path": path, "member": "示例成员A",
+	}, &again)
+	if again.Imported != 0 || again.SkippedDuplicate != 2 {
+		t.Fatalf("again = %+v", again)
+	}
+
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"missing member", map[string]any{"path": path, "member": "不存在成员"}, "不存在"},
+		{"missing file", map[string]any{"path": filepath.Join(t.TempDir(), "missing.csv"), "member": "示例成员A"}, "账单文件不存在"},
+		{"relative path", map[string]any{"path": "wechat.csv", "member": "示例成员A"}, "绝对路径"},
+		{"bad source", map[string]any{"path": path, "member": "示例成员A", "source": "other"}, "不支持的账单来源"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := session.CallTool(ctx, &sdk.CallToolParams{Name: "import_cash_flow_csv", Arguments: tc.args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !result.IsError || !strings.Contains(errorContent(t, result), tc.want) {
+				t.Fatalf("result = %+v", result)
+			}
+		})
+	}
+	call(t, session, "list_cash_flows", map[string]any{}, &list)
+	if len(list.Items) != 2 {
+		t.Fatalf("errors changed rows: %+v", list.Items)
+	}
+}
+
+const wechatCSVForMCP = `微信支付账单明细,,,,,,,,
+共2笔记录,,,,,,,,
+交易时间,交易类型,交易对方,商品,收/支,金额(元),支付方式,当前状态,交易单号,商户单号,备注
+2026-01-05 12:30:45,商户消费,虚构超市,"虚构商品,大包装",支出,¥12.50,零钱,支付成功,4200000000000000001,1000000001,/
+2026-01-10 09:00:00,微信红包,示例好友,/,收入,¥100.00,零钱,已存入零钱,4200000000000000002,/,/
+2026-01-12 18:20:00,零钱通转入,零钱通,转入零钱通,不计收支,¥50.00,零钱,支付成功,4200000000000000003,/,/
+2026-01-13 08:00:00,商户消费,虚构小店,虚构商品B,支出,12.345,零钱,支付成功,4200000000000000004,/,/
+2026-02-30 12:00:00,商户消费,虚构小店,虚构商品C,支出,10.00,零钱,支付成功,4200000000000000005,/,/
+`
 
 func errorContent(t *testing.T, result *sdk.CallToolResult) string {
 	t.Helper()

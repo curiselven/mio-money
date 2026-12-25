@@ -230,6 +230,17 @@ func (s *Service) cashFlowMemberResolver(ctx context.Context) (func(string) (str
 	}, nil
 }
 
+// ResolveCashFlowMember returns the registered family member name matching
+// value, so callers can validate a member before an import preview with no
+// rows to validate.
+func (s *Service) ResolveCashFlowMember(ctx context.Context, value string) (string, error) {
+	resolveMember, err := s.cashFlowMemberResolver(ctx)
+	if err != nil {
+		return "", err
+	}
+	return resolveMember(value)
+}
+
 // validateCashFlowInput turns one submitted record into a stored record.
 // Timestamps and source are filled by the caller.
 func validateCashFlowInput(in CashFlowInput, resolveMember func(string) (string, error)) (CashFlow, error) {
@@ -306,13 +317,19 @@ func (s *Service) prepareCashFlowRows(ctx context.Context, in SubmitCashFlowsInp
 	if len(in.Items) > MaxCashFlowBatch {
 		return nil, fmt.Errorf("单批最多 %d 条记录", MaxCashFlowBatch)
 	}
+	return s.validateCashFlowRows(ctx, source, in.Items)
+}
+
+// validateCashFlowRows validates and fills rows without imposing the per-batch
+// limit, so a whole bill file can be previewed at once.
+func (s *Service) validateCashFlowRows(ctx context.Context, source string, items []CashFlowInput) ([]CashFlow, error) {
 	resolveMember, err := s.cashFlowMemberResolver(ctx)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now().UTC()
-	rows := make([]CashFlow, len(in.Items))
-	for i, item := range in.Items {
+	rows := make([]CashFlow, len(items))
+	for i, item := range items {
 		row, err := validateCashFlowInput(item, resolveMember)
 		if err != nil {
 			return nil, fmt.Errorf("items[%d]: %w", i, err)
@@ -339,19 +356,13 @@ func (s *Service) SubmitCashFlows(ctx context.Context, in SubmitCashFlowsInput) 
 	return rows, nil
 }
 
-// ImportCashFlows validates a bill batch like SubmitCashFlows, then skips rows
-// that already exist. Rows with an order id match on (external_id, direction,
-// amount_cents); rows without one match on the full imported tuple. Skipped
-// rows are counted, not written, so importing the same file twice writes
-// nothing the second time.
-func (s *Service) ImportCashFlows(ctx context.Context, in SubmitCashFlowsInput) (*CashFlowImportResult, error) {
-	rows, err := s.prepareCashFlowRows(ctx, in)
-	if err != nil {
-		return nil, err
-	}
+// filterDuplicateCashFlows keeps the first occurrence of each row not already
+// stored, using the same external order key and composite tuple as the desktop
+// preview.
+func (s *Service) filterDuplicateCashFlows(ctx context.Context, rows []CashFlow) ([]CashFlow, int, error) {
 	existing, err := s.repo.ListCashFlows(ctx, CashFlowQuery{})
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	seenExternal := map[string]bool{}
 	seenComposite := map[string]bool{}
@@ -381,10 +392,46 @@ func (s *Service) ImportCashFlows(ctx context.Context, in SubmitCashFlowsInput) 
 		}
 		kept = append(kept, row)
 	}
+	return kept, duplicates, nil
+}
+
+// ImportCashFlows validates a bill batch like SubmitCashFlows, then skips rows
+// that already exist. Rows with an order id match on (external_id, direction,
+// amount_cents); rows without one match on the full imported tuple. Skipped
+// rows are counted, not written, so importing the same file twice writes
+// nothing the second time.
+func (s *Service) ImportCashFlows(ctx context.Context, in SubmitCashFlowsInput) (*CashFlowImportResult, error) {
+	rows, err := s.prepareCashFlowRows(ctx, in)
+	if err != nil {
+		return nil, err
+	}
+	kept, duplicates, err := s.filterDuplicateCashFlows(ctx, rows)
+	if err != nil {
+		return nil, err
+	}
 	if len(kept) > 0 {
 		if err := s.repo.InsertCashFlows(ctx, kept); err != nil {
 			return nil, err
 		}
+	}
+	return &CashFlowImportResult{Imported: kept, Duplicates: duplicates}, nil
+}
+
+// PreviewCashFlowImport validates and deduplicates a bill batch exactly like
+// ImportCashFlows without writing anything. It accepts any number of items so
+// a whole file can be previewed in one call.
+func (s *Service) PreviewCashFlowImport(ctx context.Context, in SubmitCashFlowsInput) (*CashFlowImportResult, error) {
+	source, err := validateCashFlowSource(in.Source)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.validateCashFlowRows(ctx, source, in.Items)
+	if err != nil {
+		return nil, err
+	}
+	kept, duplicates, err := s.filterDuplicateCashFlows(ctx, rows)
+	if err != nil {
+		return nil, err
 	}
 	return &CashFlowImportResult{Imported: kept, Duplicates: duplicates}, nil
 }
