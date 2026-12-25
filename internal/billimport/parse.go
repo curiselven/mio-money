@@ -72,6 +72,7 @@ type sourceSpec struct {
 	label         string
 	date          []string
 	direction     []string
+	status        []string
 	amount        []string
 	splitIncome   []string
 	splitExpense  []string
@@ -109,6 +110,7 @@ var sourceSpecs = map[Source]sourceSpec{
 		label:         sourceLabelAlipay,
 		date:          []string{"交易时间", "付款时间", "交易创建时间"},
 		direction:     []string{"收/支"},
+		status:        []string{"交易状态"},
 		amount:        []string{"金额", "金额(元)"},
 		category:      []string{"交易分类", "类型"},
 		counterparty:  []string{"交易对方"},
@@ -382,6 +384,7 @@ func detectSource(headers map[string]int) detectResult {
 type columnSet struct {
 	date         []int
 	direction    []int
+	status       []int
 	amount       []int
 	splitIncome  []int
 	splitExpense []int
@@ -736,6 +739,14 @@ func parseStandardRow(source Source, cols columnSet, cells []string) rowResult {
 		return invalidRow(fmt.Sprintf("方向无法识别：%s", shown))
 	}
 
+	// 支付宝「交易关闭 / 已关闭」的订单并没有真实发生收支，和「不计收支」一样跳过。
+	if source == SourceAlipay {
+		switch firstRaw(cells, cols.status) {
+		case "交易关闭", "已关闭":
+			return rowResult{status: rowSkip}
+		}
+	}
+
 	dateRaw := firstRaw(cells, cols.date)
 	if dateRaw == "" {
 		return invalidRow("日期为空")
@@ -861,6 +872,7 @@ func Parse(text, source string) (*Parsed, error) {
 	cols := columnSet{
 		date:         columnIndexes(found.headers, spec.date),
 		direction:    columnIndexes(found.headers, spec.direction),
+		status:       columnIndexes(found.headers, spec.status),
 		amount:       columnIndexes(found.headers, spec.amount),
 		splitIncome:  columnIndexes(found.headers, spec.splitIncome),
 		splitExpense: columnIndexes(found.headers, spec.splitExpense),

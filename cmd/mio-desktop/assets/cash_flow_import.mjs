@@ -25,6 +25,7 @@ const sourceSpecs = {
     label: cashFlowImportSourceLabels.wechat,
     date: ["交易时间"],
     direction: ["收/支"],
+    status: [],
     amount: ["金额(元)", "金额"],
     splitIncome: [],
     splitExpense: [],
@@ -40,6 +41,7 @@ const sourceSpecs = {
     label: cashFlowImportSourceLabels.alipay,
     date: ["交易时间", "付款时间", "交易创建时间"],
     direction: ["收/支"],
+    status: ["交易状态"],
     amount: ["金额", "金额(元)"],
     splitIncome: [],
     splitExpense: [],
@@ -58,6 +60,7 @@ const sourceSpecs = {
     label: cashFlowImportSourceLabels.bank,
     date: ["交易日期", "交易时间", "记账日期", "入账日期", "日期"],
     direction: ["收/支", "收支", "借贷标志", "借贷方向", "借贷", "方向"],
+    status: [],
     amount: ["交易金额", "金额", "发生额", "金额(元)"],
     splitIncome: ["收入金额", "贷方金额", "存入金额"],
     splitExpense: ["支出金额", "借方金额", "取出金额"],
@@ -352,6 +355,12 @@ function parseStandardRow(source, cols, cells) {
   const direction = directionRaw === "支出" ? "expense" : directionRaw === "收入" ? "income" : "";
   if (!direction) return { status: "invalid", reason: `方向无法识别：${directionRaw || "空"}` };
 
+  // 支付宝「交易关闭 / 已关闭」的订单并没有真实发生收支，和「不计收支」一样跳过。
+  if (source === "alipay") {
+    const status = firstRaw(cells, cols.status);
+    if (status === "交易关闭" || status === "已关闭") return { status: "skip" };
+  }
+
   const dateRaw = firstRaw(cells, cols.date);
   if (!dateRaw) return { status: "invalid", reason: "日期为空" };
   const occurredOn = normalizeImportDate(dateRaw);
@@ -437,6 +446,7 @@ export function parseCashFlowCsv(text, { source = "auto" } = {}) {
   const cols = {
     date: columnIndexes(found.headers, spec.date),
     direction: columnIndexes(found.headers, spec.direction),
+    status: columnIndexes(found.headers, spec.status),
     amount: columnIndexes(found.headers, spec.amount),
     splitIncome: columnIndexes(found.headers, spec.splitIncome),
     splitExpense: columnIndexes(found.headers, spec.splitExpense),

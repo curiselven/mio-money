@@ -37,6 +37,25 @@ const alipayOldCsv = `支付宝交易记录明细查询
 共3笔记录
 `;
 
+// 支付宝「交易关闭 / 已关闭」的订单没有真实发生收支：收/支 为支出或收入时跳过，
+// 与「不计收支」同属跳过；其他方向和其他来源保持原有行为。
+const alipayClosedCsv = `支付宝交易记录明细查询
+账号:[示例账号]
+---------------------------------交易记录明细列表------------------------------------
+交易号,商家订单号,交易创建时间,付款时间,最近修改时间,交易来源地,类型,交易对方,商品名称,金额（元）,收/支,交易状态,服务费（元）,成功退款（元）,备注,资金状态
+2026010122001000000011,SHOP201,2026-01-01 09:00:00,,2026-01-01 09:01:00,支付宝网站,即时到账交易,虚构铁路,虚构车票,553.00,支出,交易关闭,0.00,0.00,,等待付款
+2026010222001000000012,,2026-01-02 10:00:00,,2026-01-02 10:01:00,支付宝网站,转账,示例好友,虚构退款,120.00,收入,交易关闭,0.00,0.00,,等待付款
+2026010322001000000013,SHOP203,2026-01-03 11:00:00,,2026-01-03 11:01:00,支付宝网站,即时到账交易,虚构打车,虚构行程,28.50,支出,已关闭,0.00,0.00,,等待付款
+2026010422001000000014,SHOP204,2026-01-04 12:00:00,,2026-01-04 12:01:00,支付宝网站,即时到账交易,虚构单车,虚构骑行,abc,支出,交易关闭,0.00,0.00,,等待付款
+2026010522001000000015,SHOP205,2026-01-05 13:00:00,,2026-01-05 13:01:00,支付宝网站,即时到账交易,虚构超市,虚构商品,66.60,支出,交易成功,0.00,0.00,,已支出
+2026010622001000000016,,2026-01-06 14:00:00,,2026-01-06 14:01:00,支付宝网站,转账,示例好友,转账,50.00,不计收支,交易关闭,0.00,0.00,,等待付款
+2026010722001000000017,SHOP207,2026-01-07 15:00:00,,2026-01-07 15:01:00,支付宝网站,即时到账交易,虚构公司,虚构报销,300.00,收入,交易成功,0.00,0.00,,已收入
+2026010822001000000018,SHOP208,2026-01-08 16:00:00,,2026-01-08 16:01:00,支付宝网站,即时到账交易,虚构商户,虚构商品,20.00,,交易关闭,0.00,0.00,,等待付款
+2026010922001000000019,SHOP209,2026-01-09 17:00:00,,2026-01-09 17:01:00,支付宝网站,即时到账交易,虚构商户,虚构退款,20.00,收入,退款成功,0.00,0.00,,已收入
+------------------------------------------------------------------------------------
+共9笔记录
+`;
+
 // 这段 GBK 字节由 Python 以 gb18030 编码生成，模拟支付宝导出的 GBK CSV；
 // 测试先经 decodeCsvBytes 回退解码，再验证新版表头解析。
 const alipayNewGbkBase64 = "1qe4trGmvbvS17zHwrzD98+4sunRrwrVy7rFOlvKvsD91cu6xV0KLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tvbvS17zHwrzD98+4wdCx7S0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLS0tLQq9u9LXyrG85Cy9u9LXt9bA4Cy9u9LXttS3vSy21Le91cu6xSzJzMa3y7XD9yzK1S/Wpyy98LbuLMrVL7i2v+63vcq9LL270tfXtMysLL270te2qbWlusUsycy80raptaW6xSyxuNeiCjIwMjYtMDEtMDggMDg6MTU6MDAsss3S+8PAyrMs0Om5ubLNzPwscmVzdCoqKkBleGFtcGxlLmNvbSzQ6bm5zNeyzSzWp7P2LDM1LjgwLNPgtu6xpiy9u9LXs8m5piwyMDI2MDEwODIyMDAxMDAwMDAwMDAxLDIwMjYwMTA4MDAwMDEsCjIwMjYtMDEtMDkgMTA6MDA6MDAs16rVy7rssPwsyr7A/brD09EsZnJpZW5kKioqQGV4YW1wbGUuY29tLNeq1csssru8xsrV1qcsMjAwLjAwLNPgtu4svbvS17PJuaYsMjAyNjAxMDkyMjAwMTAwMDAwMDAwMiwsCjIwMjYtMDEtMTUgMjA6MDA6MDAsuaTXysrVyOss0Om5ubmry74sY29ycCoqKkBleGFtcGxlLmNvbSzQ6bm51MLQvSzK1cjrLDEwMDAwLjAwLNPgtu6xpiy9u9LXs8m5piwyMDI2MDExNTIyMDAxMDAwMDAwMDAzLCwK";
@@ -126,6 +145,60 @@ test("alipay old header maps 类型/商品名称 and falls back to create time",
   assert.equal(income.amount_cents, 30000);
   assert.equal(income.note, "虚构公司 虚构服务");
   assert.equal(income.external_id, "alipay:2026010322001000000003");
+});
+
+test("alipay 交易关闭/已关闭 rows with 支出 or 收入 are skipped, not invalid", () => {
+  const parsed = parseCashFlowCsv(alipayClosedCsv);
+  assert.equal(parsed.source, "alipay");
+  assert.equal(parsed.header_line, 4);
+  assert.equal(parsed.total, 9);
+  assert.equal(parsed.skipped_not_included, 5);
+  assert.equal(parsed.invalid.length, 1);
+  assert.equal(parsed.invalid[0].line, 12);
+  assert.match(parsed.invalid[0].reason, /方向无法识别/);
+  assert.equal(parsed.rows.length, 3);
+
+  const [expense, firstIncome, secondIncome] = parsed.rows;
+  assert.equal(expense.line, 9);
+  assert.equal(expense.occurred_on, "2026-01-05");
+  assert.equal(expense.direction, "expense");
+  assert.equal(expense.amount_cents, 6660);
+  assert.equal(expense.note, "虚构超市 虚构商品");
+  assert.equal(expense.external_id, "alipay:2026010522001000000015");
+
+  assert.equal(firstIncome.line, 11);
+  assert.equal(firstIncome.direction, "income");
+  assert.equal(firstIncome.amount_cents, 30000);
+  assert.equal(firstIncome.external_id, "alipay:2026010722001000000017");
+
+  assert.equal(secondIncome.line, 13);
+  assert.equal(secondIncome.direction, "income");
+  assert.equal(secondIncome.amount_cents, 2000);
+  assert.equal(secondIncome.external_id, "alipay:2026010922001000000019");
+});
+
+test("交易状态 only changes Alipay behaviour", () => {
+  const bank = parseCashFlowCsv(`交易日期,交易金额,收/支,交易对方,摘要,交易状态,交易流水号
+2026-07-01,-88.00,支出,虚构商户,消费,交易关闭,BK202607010001
+2026-07-02,12.00,收入,虚构商户,退款,已关闭,BK202607020001
+`);
+  assert.equal(bank.source, "bank");
+  assert.equal(bank.total, 2);
+  assert.equal(bank.skipped_not_included, 0);
+  assert.equal(bank.rows.length, 2);
+  assert.equal(bank.rows[0].direction, "expense");
+  assert.equal(bank.rows[0].amount_cents, 8800);
+  assert.equal(bank.rows[1].direction, "income");
+  assert.equal(bank.rows[1].amount_cents, 1200);
+
+  const wechat = parseCashFlowCsv(`交易时间,交易类型,交易对方,商品,收/支,金额(元),交易状态,商户单号
+2026-08-01 10:00:00,商户消费,虚构超市,虚构商品,支出,12.50,交易关闭,1000000009
+`);
+  assert.equal(wechat.source, "wechat");
+  assert.equal(wechat.skipped_not_included, 0);
+  assert.equal(wechat.rows.length, 1);
+  assert.equal(wechat.rows[0].direction, "expense");
+  assert.equal(wechat.rows[0].amount_cents, 1250);
 });
 
 test("bank CSV maps direction from 收/支, 借贷标志, sign and split columns", () => {

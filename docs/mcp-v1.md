@@ -192,7 +192,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | `submit_cash_flows(source, items)` | 写入家庭收入、支出和内部转账，`items` 每项为 `{month, occurred_on?, member, direction, category, amount_cents, note?}`；整批（最多 500 条）校验通过后才写入，任一条不合法则一条都不写。返回 `{"created": [...], "count": n}` |
 | `update_cash_flow(id, ...)` | 替换一条收支记录的可编辑字段，校验规则同 `submit_cash_flows`；id 不存在时明确报错 |
 | `delete_cash_flow(id)` | 删除一条收支记录；id 不存在时明确报错。返回 `{"id": ..., "deleted": true}` |
-| `import_cash_flow_csv(path, member, source?, dry_run?)` | 导入本机微信、支付宝或银行导出的 CSV 账单到收支，规则同桌面「导入账单」：`path` 为绝对路径，`member` 须已登记，`source` 可选 `wechat` / `alipay` / `bank`（省略自动识别），金额元转整数分，UTF-8 失败回退 GBK。`dry_run: true` 只解析去重预览不写库。返回 `source`、`source_label`、`path`、`member`、`dry_run`、`header_line`、`rows_total`、`imported`、`would_import`（仅 dry_run）、`skipped_duplicate`、`skipped_excluded`、`skipped_invalid`、`invalid_examples`、`months` 和 `sample`。有外部单号按 (单号, 方向, 金额) 判重，无单号按 (日期, 金额, 方向, 成员, 类别, 备注) 判重；重复调用同一文件不重复入库。只在可写服务提供 |
+| `import_cash_flow_csv(path, member, source?, dry_run?)` | 导入本机微信、支付宝或银行导出的 CSV 账单到收支，规则同桌面「导入账单」：`path` 为绝对路径，`member` 须已登记，`source` 可选 `wechat` / `alipay` / `bank`（省略自动识别），金额元转整数分，UTF-8 失败回退 GBK。`dry_run: true` 只解析去重预览不写库。返回 `source`、`source_label`、`path`、`member`、`dry_run`、`header_line`、`rows_total`、`imported`、`would_import`（仅 dry_run）、`skipped_duplicate`、`skipped_excluded`、`skipped_invalid`、`invalid_examples`、`months` 和 `sample`。支付宝 `收/支` 为 `支出` 或 `收入`、`交易状态` 为 `交易关闭` / `已关闭` 的行按不计收支跳过并计入 `skipped_excluded`。有外部单号按 (单号, 方向, 金额) 判重，无单号按 (日期, 金额, 方向, 成员, 类别, 备注) 判重；重复调用同一文件不重复入库。只在可写服务提供 |
 | `create_recurring_plan(name, kind, from_account_id?, to_account_id, amount_cents, day_of_month, start_month?, note?)` | 新建每月固定日执行的周期计划；`kind` 为 `transfer`（需要转出和转入账户）或 `deposit`（只需入账账户）。创建时不写快照，返回计划 |
 | `update_recurring_plan(plan_id, name?, amount_cents?, day_of_month?, start_month?, note?, active?)` | 修改规则或启停；省略的字段保持不变，`note` 传空字符串可清除。只影响还没有执行记录的月份，已生成的历史不重算；返回更新后的计划 |
 | `delete_recurring_plan(plan_id)` | 只删除规则，保留已生成的执行记录、快照和转账；返回 `{"id": ..., "deleted": true}` |
@@ -720,7 +720,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 - `source`：可选 `wechat`、`alipay` 或 `bank`；省略（或 `auto`）时按表头自动识别微信、支付宝或银行，识别不了或指定来源缺少必需列时明确报错。
 - `dry_run`：默认 `false`；`true` 只解析、校验和去重预览，不写数据库。
 
-解析规则：先严格按 UTF-8 解码，失败回退 GB18030（兼容 GBK，和浏览器 `TextDecoder("gbk")` 一致）；CSV 支持 BOM、`\r\n`、引号字段、转义双引号和字段内换行，跳过空行，遇到「共 N 笔」「收入合计：」等汇总行即停止读取。金额由服务端从元换算为整数分（去掉 `¥`、`￥` 和千分位，支持全角负号/正号）；日期归一化为 `YYYY-MM-DD`；方向按 `收/支`、借贷标志、金额正负或收入/支出金额分列换算为 `income` / `expense`；类别超过 40 字归为「其他」；备注为交易对方加商品/摘要说明，最多 200 字；外部单号写成 `来源:单号`，最多 160 字。`不计收支`、`中性交易` 行跳过并计入 `skipped_excluded`；无法解析的行计入 `skipped_invalid`，并在 `invalid_examples` 给出前 5 条的行号与原因。
+解析规则：先严格按 UTF-8 解码，失败回退 GB18030（兼容 GBK，和浏览器 `TextDecoder("gbk")` 一致）；CSV 支持 BOM、`\r\n`、引号字段、转义双引号和字段内换行，跳过空行，遇到「共 N 笔」「收入合计：」等汇总行即停止读取。金额由服务端从元换算为整数分（去掉 `¥`、`￥` 和千分位，支持全角负号/正号）；日期归一化为 `YYYY-MM-DD`；方向按 `收/支`、借贷标志、金额正负或收入/支出金额分列换算为 `income` / `expense`；类别超过 40 字归为「其他」；备注为交易对方加商品/摘要说明，最多 200 字；外部单号写成 `来源:单号`，最多 160 字。`不计收支`、`中性交易` 行跳过并计入 `skipped_excluded`；支付宝账单里 `收/支` 为 `支出` 或 `收入`、`交易状态` 为 `交易关闭` 或 `已关闭` 的订单（例如未支付超时关闭的火车票、打车订单）同样跳过并计入 `skipped_excluded`，其他状态（`交易成功`、`支付成功`、`退款成功` 等）照常导入，微信和银行账单不看这一列；无法解析的行计入 `skipped_invalid`，并在 `invalid_examples` 给出前 5 条的行号与原因。
 
 写入与去重：非 `dry_run` 时每 500 条一批调用与桌面相同的 `ImportCashFlows`，有外部单号的行按 (external_id, direction, amount_cents) 判重，没有单号的银行行按 (occurred_on, amount_cents, direction, member, category, note) 判重，同时比对库里已有记录和同一批内的重复行；同一文件重复调用不会重复入库。只写 `cash_flows`（`source` 为 `微信账单`、`支付宝账单` 或 `银行账单`），不动其他表。`--read-only` 服务不暴露本工具。
 
@@ -735,7 +735,7 @@ HTTP 请求的凭据是「授权」（grant），不再比对单一共享 token�
 | imported | 实际写入条数；`dry_run` 时为 0 |
 | would_import | 仅 `dry_run` 返回：按当前库去重后将会写入的条数 |
 | skipped_duplicate | 因重复而跳过的条数（含同批重复） |
-| skipped_excluded | 不计收支 / 中性交易跳过的条数 |
+| skipped_excluded | 不计收支 / 中性交易跳过的条数，以及支付宝 `交易状态` 为 `交易关闭` / `已关闭` 的支出或收入订单 |
 | skipped_invalid | 无法解析的行数 |
 | invalid_examples | 前 5 条无法解析的行 `{line, reason}` |
 | months | 可解析行涉及的月份 `YYYY-MM`，去重升序 |

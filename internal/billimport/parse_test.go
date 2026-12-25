@@ -120,6 +120,79 @@ func TestParseAlipayOldHeader(t *testing.T) {
 	}
 }
 
+// 支付宝「交易关闭 / 已关闭」的订单没有真实发生收支：收/支 为支出或收入时跳过，
+// 与「不计收支」同属跳过；其他方向和其他来源保持原有行为。
+const alipayClosedCSV = `支付宝交易记录明细查询
+账号:[示例账号]
+---------------------------------交易记录明细列表------------------------------------
+交易号,商家订单号,交易创建时间,付款时间,最近修改时间,交易来源地,类型,交易对方,商品名称,金额（元）,收/支,交易状态,服务费（元）,成功退款（元）,备注,资金状态
+2026010122001000000011,SHOP201,2026-01-01 09:00:00,,2026-01-01 09:01:00,支付宝网站,即时到账交易,虚构铁路,虚构车票,553.00,支出,交易关闭,0.00,0.00,,等待付款
+2026010222001000000012,,2026-01-02 10:00:00,,2026-01-02 10:01:00,支付宝网站,转账,示例好友,虚构退款,120.00,收入,交易关闭,0.00,0.00,,等待付款
+2026010322001000000013,SHOP203,2026-01-03 11:00:00,,2026-01-03 11:01:00,支付宝网站,即时到账交易,虚构打车,虚构行程,28.50,支出,已关闭,0.00,0.00,,等待付款
+2026010422001000000014,SHOP204,2026-01-04 12:00:00,,2026-01-04 12:01:00,支付宝网站,即时到账交易,虚构单车,虚构骑行,abc,支出,交易关闭,0.00,0.00,,等待付款
+2026010522001000000015,SHOP205,2026-01-05 13:00:00,,2026-01-05 13:01:00,支付宝网站,即时到账交易,虚构超市,虚构商品,66.60,支出,交易成功,0.00,0.00,,已支出
+2026010622001000000016,,2026-01-06 14:00:00,,2026-01-06 14:01:00,支付宝网站,转账,示例好友,转账,50.00,不计收支,交易关闭,0.00,0.00,,等待付款
+2026010722001000000017,SHOP207,2026-01-07 15:00:00,,2026-01-07 15:01:00,支付宝网站,即时到账交易,虚构公司,虚构报销,300.00,收入,交易成功,0.00,0.00,,已收入
+2026010822001000000018,SHOP208,2026-01-08 16:00:00,,2026-01-08 16:01:00,支付宝网站,即时到账交易,虚构商户,虚构商品,20.00,,交易关闭,0.00,0.00,,等待付款
+2026010922001000000019,SHOP209,2026-01-09 17:00:00,,2026-01-09 17:01:00,支付宝网站,即时到账交易,虚构商户,虚构退款,20.00,收入,退款成功,0.00,0.00,,已收入
+------------------------------------------------------------------------------------
+共9笔记录
+`
+
+func TestParseAlipayClosedStatusSkipsRows(t *testing.T) {
+	parsed, err := Parse(alipayClosedCSV, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Source != SourceAlipay || parsed.HeaderLine != 4 || parsed.Total != 9 ||
+		parsed.SkippedNotIncluded != 5 || len(parsed.Invalid) != 1 || len(parsed.Rows) != 3 {
+		t.Fatalf("parsed = %+v", parsed)
+	}
+	if parsed.Invalid[0].Line != 12 || !strings.Contains(parsed.Invalid[0].Reason, "方向无法识别") {
+		t.Fatalf("invalid = %+v", parsed.Invalid)
+	}
+	expense, firstIncome, secondIncome := parsed.Rows[0], parsed.Rows[1], parsed.Rows[2]
+	if expense.Line != 9 || expense.OccurredOn != "2026-01-05" || expense.Direction != "expense" ||
+		expense.AmountCents != 6660 || expense.Note != "虚构超市 虚构商品" ||
+		expense.ExternalID != "alipay:2026010522001000000015" {
+		t.Fatalf("expense = %+v", expense)
+	}
+	if firstIncome.Line != 11 || firstIncome.Direction != "income" || firstIncome.AmountCents != 30000 ||
+		firstIncome.ExternalID != "alipay:2026010722001000000017" {
+		t.Fatalf("firstIncome = %+v", firstIncome)
+	}
+	if secondIncome.Line != 13 || secondIncome.Direction != "income" || secondIncome.AmountCents != 2000 ||
+		secondIncome.ExternalID != "alipay:2026010922001000000019" {
+		t.Fatalf("secondIncome = %+v", secondIncome)
+	}
+}
+
+func TestParseClosedStatusOnlyAffectsAlipay(t *testing.T) {
+	bank, err := Parse(`交易日期,交易金额,收/支,交易对方,摘要,交易状态,交易流水号
+2026-07-01,-88.00,支出,虚构商户,消费,交易关闭,BK202607010001
+2026-07-02,12.00,收入,虚构商户,退款,已关闭,BK202607020001
+`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bank.Source != SourceBank || bank.Total != 2 || bank.SkippedNotIncluded != 0 || len(bank.Rows) != 2 ||
+		bank.Rows[0].Direction != "expense" || bank.Rows[0].AmountCents != 8800 ||
+		bank.Rows[1].Direction != "income" || bank.Rows[1].AmountCents != 1200 {
+		t.Fatalf("bank = %+v", bank)
+	}
+
+	wechat, err := Parse(`交易时间,交易类型,交易对方,商品,收/支,金额(元),交易状态,商户单号
+2026-08-01 10:00:00,商户消费,虚构超市,虚构商品,支出,12.50,交易关闭,1000000009
+`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wechat.Source != SourceWeChat || wechat.SkippedNotIncluded != 0 || len(wechat.Rows) != 1 ||
+		wechat.Rows[0].Direction != "expense" || wechat.Rows[0].AmountCents != 1250 {
+		t.Fatalf("wechat = %+v", wechat)
+	}
+}
+
 func TestParseBankCSV(t *testing.T) {
 	withDirection, err := Parse(`交易日期,交易金额,收/支,交易对方,摘要,备注,交易流水号
 2026-02-01,-128.50,支出,虚构超市,消费,虚构备注,BK202602010001
